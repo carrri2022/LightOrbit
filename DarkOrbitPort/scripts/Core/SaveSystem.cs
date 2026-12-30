@@ -61,6 +61,8 @@ namespace DarkOrbitPort.Core
         public bool ControllerProfileLocked { get; set; } = false;
         public bool VibrationEnabled { get; set; } = true;
         public Dictionary<string, string> JoyBindings { get; set; } = new Dictionary<string, string>();
+        public float MusicVolume { get; set; } = 0.8f;
+        public float SfxVolume { get; set; } = 1f;
         // True when this file only stores controller settings before a game save exists.
         public bool SettingsOnly { get; set; }
     }
@@ -129,7 +131,8 @@ namespace DarkOrbitPort.Core
         }
 
         /// <summary>Stores controller profile, vibration and joypad bindings in savegame.json.</summary>
-        public static bool SaveControllerSettings(int profile, bool locked, bool vibration, Dictionary<string, string> bindings)
+        public static bool SaveControllerSettings(int profile, bool locked, bool vibration, Dictionary<string, string> bindings,
+            float musicVolume = -1f, float sfxVolume = -1f)
         {
             try
             {
@@ -138,6 +141,8 @@ namespace DarkOrbitPort.Core
                 d.ControllerProfileLocked = locked;
                 d.VibrationEnabled = vibration;
                 d.JoyBindings = bindings ?? new Dictionary<string, string>();
+                if (musicVolume >= 0f) d.MusicVolume = musicVolume;
+                if (sfxVolume >= 0f) d.SfxVolume = sfxVolume;
                 return Save(d);
             }
             catch (Exception e)

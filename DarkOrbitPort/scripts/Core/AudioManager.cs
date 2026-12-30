@@ -23,6 +23,7 @@ namespace DarkOrbitPort.Core
         private int _next;
         private string _ambientKey = "";
         private string _musicKey = "";
+        private float _engineLevel, _engineTarget;
         // Original cSoundManager plays effects, ambience and music at full 127/127 volume.
         public float SfxVolume = 1f;
         public float AmbientVolume = 1f;
@@ -69,16 +70,49 @@ namespace DarkOrbitPort.Core
         public void PlayMusic(string key, float volume = 1f)
         {
             if (string.IsNullOrEmpty(key)) { StopMusic(); return; }
-            if (key == _musicKey && _music.Playing) return;
+            if (key == _musicKey && _music.Playing)
+            {
+                _music.VolumeDb = Mathf.LinearToDb(Mathf.Clamp(MusicVolume * volume, 0.0001f, 1.2f));
+                return;
+            }
             _musicKey = key;
             _music.Stop();
             _music.Stream = null;
-            if (SfxVolume <= 0.001f) return;
+            if (MusicVolume <= 0.001f) return;
             var st = Assets.SoundLoop("music/" + key);
             if (st == null) return;
             _music.Stream = st;
             _music.VolumeDb = Mathf.LinearToDb(Mathf.Clamp(MusicVolume * volume, 0.0001f, 1.2f));
             _music.Play();
+        }
+
+        /// <summary>Applies the Music and SFX sliders to every live audio channel at once.</summary>
+        public void ApplyVolumes()
+        {
+            MusicVolume = Mathf.Clamp(MusicVolume, 0f, 1f);
+            SfxVolume = Mathf.Clamp(SfxVolume, 0f, 1f);
+            AmbientVolume = SfxVolume;
+            if (_musicKey != "" && _music.Stream != null)
+            {
+                if (MusicVolume > 0.001f)
+                {
+                    _music.VolumeDb = Mathf.LinearToDb(Mathf.Clamp(MusicVolume, 0.0001f, 1.2f));
+                    if (!_music.Playing) _music.Play();
+                }
+                else _music.Stop();
+            }
+            if (_ambient.Stream != null)
+            {
+                _ambient.VolumeDb = Mathf.LinearToDb(Mathf.Max(0.0001f, AmbientVolume));
+                if (SfxVolume > 0.001f && !_ambient.Playing) _ambient.Play();
+                else if (SfxVolume <= 0.001f) _ambient.Stop();
+            }
+            if (_bgLoop.Stream != null)
+            {
+                _bgLoop.VolumeDb = Mathf.LinearToDb(Mathf.Max(0.0001f, AmbientVolume));
+                if (SfxVolume > 0.001f && !_bgLoop.Playing) _bgLoop.Play();
+                else if (SfxVolume <= 0.001f) _bgLoop.Stop();
+            }
         }
 
         public void StopMusic()
@@ -120,6 +154,23 @@ namespace DarkOrbitPort.Core
 
         public override void _Process(double delta)
         {
+            float edt = (float)delta;
+            _engineLevel = Mathf.MoveToward(_engineLevel, _engineTarget, 2.4f * edt);
+            if (_engineLevel > 0.025f && SfxVolume > 0.001f)
+            {
+                if (_engine.Stream == null) _engine.Stream = Assets.SoundLoop("sounds/effects/thrust");
+                if (_engine.Stream != null)
+                {
+                    if (!_engine.Playing) _engine.Play();
+                    float vol = Mathf.Clamp(0.38f * _engineLevel * SfxVolume, 0.0001f, 1f);
+                    _engine.VolumeDb = Mathf.LinearToDb(vol);
+                    _engine.PitchScale = 0.85f + 0.35f * _engineLevel;
+                }
+            }
+            else if (_engine.Playing)
+            {
+                _engine.Stop();
+            }
             for (int i = 0; i < _pool.Count; i++)
             {
                 if (!_posTracked[i]) continue;
@@ -306,18 +357,7 @@ namespace DarkOrbitPort.Core
         public void SetEngine(float ratio)
         {
             ratio = Mathf.Clamp(ratio, 0f, 1f);
-            if (ratio > 0.03f && SfxVolume > 0.001f)
-            {
-                if (_engine.Stream == null) _engine.Stream = Assets.SoundLoop("sounds/effects/thrust");
-                if (_engine.Stream == null) return;
-                if (!_engine.Playing) _engine.Play();
-                float vol = Mathf.Clamp((70f / 127f) * ratio * SfxVolume, 0.0001f, 1f);
-                _engine.VolumeDb = Mathf.LinearToDb(vol);
-            }
-            else if (_engine.Playing)
-            {
-                _engine.Stop();
-            }
+            _engineTarget = ratio > 0.03f ? ratio : 0f;
         }
     }
 }

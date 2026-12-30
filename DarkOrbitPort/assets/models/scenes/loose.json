@@ -1,0 +1,79 @@
+{
+ "actors": [],
+ "colliders": [],
+ "name": "loose",
+ "parts": [
+  {
+   "boundsMax": [
+    512.0,
+    128.0,
+    414.0
+   ],
+   "boundsMin": [
+    -510.0,
+    -60.0,
+    -611.0
+   ],
+   "faces": 5,
+   "material": "diamonds",
+   "mesh": "Default",
+   "obj": "buildings/loose_Default_diamonds",
+   "texture": "diamonds",
+   "tris": 10
+  },
+  {
+   "boundsMax": [
+    512.0,
+    128.0,
+    -611.0
+   ],
+   "boundsMin": [
+    -510.0,
+    -60.0,
+    -611.0
+   ],
+   "faces": 1,
+   "material": "metal2",
+   "mesh": "Default",
+   "obj": "buildings/loose_Default_metal2",
+   "texture": "metal2",
+   "tris": 2
+  },
+  {
+   "boundsMax": [
+    156.453,
+    4.0,
+    433.391
+   ],
+   "boundsMin": [
+    -56.922,
+    -25.156,
+    49.531
+   ],
+   "faces": 10,
+   "material": "circuitry",
+   "mesh": "loose",
+   "obj": "buildings/loose_loose_circuitry",
+   "texture": "circuitry",
+   "tris": 31
+  },
+  {
+   "boundsMax": [
+    156.734,
+    4.0,
+    433.391
+   ],
+   "boundsMin": [
+    -57.953,
+    -25.156,
+    49.531
+   ],
+   "faces": 45,
+   "material": "panel_128",
+   "mesh": "loose",
+   "obj": "buildings/loose_loose_panel_128",
+   "texture": "panel_128",
+   "tris": 96
+  }
+ ]
+}

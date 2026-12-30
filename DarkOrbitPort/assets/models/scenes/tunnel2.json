@@ -1,0 +1,206 @@
+{
+ "actors": [],
+ "colliders": [
+  {
+   "boundsMax": [
+    22.0,
+    25.0,
+    350.0
+   ],
+   "boundsMin": [
+    -26.0,
+    -24.0,
+    168.0
+   ],
+   "faces": 27,
+   "material": "circuitry",
+   "mesh": "clipelectro3",
+   "obj": "buildings/tunnel2_clipelectro3_circuitry",
+   "texture": "circuitry",
+   "tris": 116
+  },
+  {
+   "boundsMax": [
+    19.0,
+    25.0,
+    350.0
+   ],
+   "boundsMin": [
+    -23.0,
+    20.0,
+    168.0
+   ],
+   "faces": 28,
+   "material": "fadeout",
+   "mesh": "clipelectro3",
+   "obj": "buildings/tunnel2_clipelectro3_fadeout",
+   "texture": "fadeout",
+   "tris": 78
+  },
+  {
+   "boundsMax": [
+    25.0,
+    25.0,
+    367.031
+   ],
+   "boundsMin": [
+    -30.0,
+    -24.0,
+    168.0
+   ],
+   "faces": 279,
+   "material": "panel_128",
+   "mesh": "clipelectro3",
+   "obj": "buildings/tunnel2_clipelectro3_panel_128",
+   "texture": "panel_128",
+   "tris": 638
+  }
+ ],
+ "name": "tunnel2",
+ "parts": [
+  {
+   "boundsMax": [
+    27.719,
+    -18.0,
+    76.0
+   ],
+   "boundsMin": [
+    -27.719,
+    -31.172,
+    -116.0
+   ],
+   "faces": 13,
+   "material": "Ribbon",
+   "mesh": "Default",
+   "obj": "buildings/tunnel2_Default_Ribbon",
+   "texture": "Ribbon",
+   "tris": 31
+  },
+  {
+   "boundsMax": [
+    48.0,
+    40.0,
+    24.0
+   ],
+   "boundsMin": [
+    -80.0,
+    16.0,
+    -132.0
+   ],
+   "faces": 14,
+   "material": "brownoval",
+   "mesh": "Default",
+   "obj": "buildings/tunnel2_Default_brownoval",
+   "texture": "brownoval",
+   "tris": 31
+  },
+  {
+   "boundsMax": [
+    36.0,
+    40.0,
+    36.0
+   ],
+   "boundsMin": [
+    -36.0,
+    -18.0,
+    -116.0
+   ],
+   "faces": 10,
+   "material": "concrete",
+   "mesh": "Default",
+   "obj": "buildings/tunnel2_Default_concrete",
+   "texture": "concrete",
+   "tris": 26
+  },
+  {
+   "boundsMax": [
+    512.0,
+    128.0,
+    414.0
+   ],
+   "boundsMin": [
+    -510.0,
+    -60.0,
+    -611.0
+   ],
+   "faces": 229,
+   "material": "diamonds",
+   "mesh": "Default",
+   "obj": "buildings/tunnel2_Default_diamonds",
+   "texture": "diamonds",
+   "tris": 614
+  },
+  {
+   "boundsMax": [
+    48.0,
+    4.0,
+    16.0
+   ],
+   "boundsMin": [
+    -80.0,
+    0.0,
+    16.0
+   ],
+   "faces": 3,
+   "material": "greengrill",
+   "mesh": "Default",
+   "obj": "buildings/tunnel2_Default_greengrill",
+   "texture": "greengrill",
+   "tris": 6
+  },
+  {
+   "boundsMax": [
+    48.0,
+    18.0,
+    76.0
+   ],
+   "boundsMin": [
+    -80.0,
+    -36.0,
+    -132.0
+   ],
+   "faces": 21,
+   "material": "grillbars128",
+   "mesh": "Default",
+   "obj": "buildings/tunnel2_Default_grillbars128",
+   "texture": "grillbars128",
+   "tris": 45
+  },
+  {
+   "boundsMax": [
+    512.0,
+    128.0,
+    24.0
+   ],
+   "boundsMin": [
+    -510.0,
+    -60.0,
+    -611.0
+   ],
+   "faces": 62,
+   "material": "metal2",
+   "mesh": "Default",
+   "obj": "buildings/tunnel2_Default_metal2",
+   "texture": "metal2",
+   "tris": 161
+  },
+  {
+   "boundsMax": [
+    48.0,
+    0.0,
+    71.984
+   ],
+   "boundsMin": [
+    -80.0,
+    -24.0,
+    0.0
+   ],
+   "faces": 11,
+   "material": "tarnish2",
+   "mesh": "Default",
+   "obj": "buildings/tunnel2_Default_tarnish1",
+   "texture": "tarnish1",
+   "tris": 27
+  }
+ ]
+}

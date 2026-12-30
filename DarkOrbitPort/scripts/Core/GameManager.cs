@@ -100,6 +100,8 @@ namespace DarkOrbitPort.Core
         private float _dockFromHeading;
         private const float DockAnimTime = 0.8f;
         private Vector3 _camBase = new Vector3(-27f, 70f, -40f);
+        private Vector3 _camLook;
+        private bool _camLookInit;
         private float _zoom = 1f;
         private bool _camSnap = true;
         private float _pendingLevelTimer;
@@ -166,6 +168,13 @@ namespace DarkOrbitPort.Core
 
             Audio = new AudioManager { Name = "Audio" };
             AddChild(Audio);
+            var savedSettings = SaveSystem.LoadRaw();
+            if (savedSettings != null)
+            {
+                Audio.MusicVolume = Mathf.Clamp(savedSettings.MusicVolume, 0f, 1f);
+                Audio.SfxVolume = Mathf.Clamp(savedSettings.SfxVolume, 0.001f, 1f);
+                Audio.ApplyVolumes();
+            }
 
             Camera = new Camera3D { Name = "MainCamera", Fov = 55f, Near = 0.5f, Far = 5000f, Current = true };
             AddChild(Camera);
@@ -575,7 +584,16 @@ namespace DarkOrbitPort.Core
         {
             if (Controls == null) return;
             SaveSystem.SaveControllerSettings((int)Controls.Profile, Controls.ProfileLocked,
-                Controls.VibrationEnabled, Controls.ExportJoyBindings());
+                Controls.VibrationEnabled, Controls.ExportJoyBindings(), Audio.MusicVolume, Audio.SfxVolume);
+        }
+
+        public void SetAudioVolumes(float music, float sfx)
+        {
+            if (Audio == null) return;
+            Audio.MusicVolume = Mathf.Clamp(music, 0f, 1f);
+            Audio.SfxVolume = Mathf.Clamp(sfx, 0f, 1f);
+            Audio.ApplyVolumes();
+            SaveInputSettings();
         }
 
         private void OnJoyConnectionChanged(long device, bool connected)
@@ -721,17 +739,27 @@ namespace DarkOrbitPort.Core
             bool dockedCam = State == GameState.RepairBay && _currentBay != null;
             Vector3 offset = dockedCam ? _currentBay.CamOffset : _camBase * _zoom;
             Vector3 target = Player.Pos + offset;
-            Vector3 look = dockedCam ? Player.Pos + new Vector3(0f, 1f, 0f) : Player.Pos + Player.Forward * 15f + new Vector3(0f, 2f, 0f);
-            if (_camSnap || State == GameState.Transition)
+            // Original camControl: the camera sits behind and above, and its look target
+            // trails forward with smoothed velocity so terrain ahead stays in frame at speed.
+            float speedAhead = dockedCam ? 0f : Mathf.Clamp(Player.CurSpeed * 0.38f, -6f, 22f);
+            Vector3 wantLook = dockedCam
+                ? Player.Pos + new Vector3(0f, 1f, 0f)
+                : Player.Pos + Player.Forward * (15f + speedAhead) + new Vector3(0f, 2f, 0f);
+            if (_camSnap || State == GameState.Transition || !_camLookInit)
             {
                 Camera.Position = target;
+                _camLook = wantLook;
+                _camLookInit = true;
                 _camSnap = false;
             }
             else
             {
                 float k = 1f - MathF.Exp(-10f * dt);
                 Camera.Position = Camera.Position.Lerp(target, k);
+                float lk = 1f - MathF.Exp(-5.5f * dt);
+                _camLook = _camLook.Lerp(wantLook, lk);
             }
+            Vector3 look = _camLook;
             Vector3 shake = Vector3.Zero;
             if (Shake > 0.001f)
             {
@@ -988,16 +1016,16 @@ namespace DarkOrbitPort.Core
                 env.FogDensity = 1f;
                 env.FogLightEnergy = 1f;
             }
-            // The first (ice) level is dark away from the player's ship lights: keep
-            // ambient very low and let the ship headlight and bay lights reveal the
-            // ground and nearby objects.  Other non-fog levels keep the normal light.
-            bool darkLevel = !fog && LevelIndex == 1;
-            env.AmbientLightColor = new Color(0.36f, 0.44f, 0.66f);
-            env.AmbientLightEnergy = fog ? 0.34f : (darkLevel ? 0.17f : 0.34f);
+            // Bright, crisp original-style lighting for every sector.  Ice, ravines, maze
+            // and hub all get strong sky ambient plus a directional key so no terrain is
+            // muddy or near-black.  The ship headlight and bay lamps add local highlights.
+            env.AmbientLightColor = new Color(0.58f, 0.66f, 0.82f);
+            env.AmbientLightEnergy = fog ? 0.52f : 0.68f;
             if (KeyLight != null)
             {
-                KeyLight.LightColor = new Color(0.8f, 0.86f, 1f);
-                KeyLight.LightEnergy = fog ? 0.14f : (darkLevel ? 0.07f : 0.12f);
+                KeyLight.LightColor = new Color(0.92f, 0.95f, 1f);
+                KeyLight.LightEnergy = fog ? 0.32f : 0.55f;
+                KeyLight.RotationDegrees = new Vector3(-48f, 32f, 0f);
             }
         }
 
@@ -1037,10 +1065,26 @@ namespace DarkOrbitPort.Core
                 var room = Assets.ModelScene("modbay");
                 if (room != null)
                 {
-                    WorldRoot.AddChild(room);
-                    room.Position = o.Position;
-                    room.RotationDegrees = o.Rotation;
-                    RegisterCatwalkRooms(room, room, desc);
+                    var bayNode = new Node3D { Name = "ModBay", Position = o.Position, RotationDegrees = o.Rotation };
+                    bayNode.AddChild(room);
+                    // Dedicated local bay lighting: warm-white work lamps over the shell and
+                    // a cool spot on the octagonal landing pad so the RepairbayFloor is crisp.
+                    var lampA = new OmniLight3D
+                    {
+                        Name = "BayLampCeiling", Position = new Vector3(0f, 26f, 0f),
+                        LightColor = new Color(0.9f, 0.95f, 1f), LightEnergy = 3.2f, OmniRange = 95f, OmniAttenuation = 0.7f,
+                    };
+                    bayNode.AddChild(lampA);
+                    var padLamp = new SpotLight3D
+                    {
+                        Name = "BayPadLight", Position = new Vector3(0f, 46f, -16f),
+                        RotationDegrees = new Vector3(-62f, 0f, 0f),
+                        LightColor = new Color(1f, 0.95f, 0.85f), LightEnergy = 5f,
+                        SpotRange = 110f, SpotAngle = 52f, SpotAngleAttenuation = 0.45f, SpotAttenuation = 0.8f,
+                    };
+                    bayNode.AddChild(padLamp);
+                    WorldRoot.AddChild(bayNode);
+                    RegisterCatwalkRooms(room, bayNode, desc);
                     AddSceneColliders("modbay", o.Position, o.Rotation);
                 }
                 return;
@@ -1079,7 +1123,14 @@ namespace DarkOrbitPort.Core
             {
                 // Original teleporter building scene (models/buildings/ModTransporter*.wssc).
                 WorldRoot.AddChild(new TransporterGate(this, o));
-                AddSceneColliders("modtransporter", o.Position, o.Rotation);
+                string tscene = desc switch
+                {
+                    "ModTransporter2" => "modtransporter2",
+                    "ModTransporter3" => "modtransporter3",
+                    "ModTransporter4" => "modtransporter4",
+                    _ => "modtransporter",
+                };
+                AddSceneColliders(tscene, o.Position, o.Rotation);
                 GateCount++;
                 return;
             }
@@ -1109,6 +1160,26 @@ namespace DarkOrbitPort.Core
                     WorldRoot.AddChild(bnode);
                     RegisterCatwalkRooms(bscene, bnode, desc);
                     AddSceneColliders(desc.ToLowerInvariant(), o.Position, o.Rotation);
+                    return;
+                }
+            }
+            // Boss-sector corridor and loose tunnel architecture (.wssc scenes).
+            string tunnelScene = desc switch
+            {
+                "Tunnel" => "tunnel",
+                "Tunnel2" => "tunnel2",
+                "Tunnelpieces" => "loose",
+                _ => null,
+            };
+            if (tunnelScene != null)
+            {
+                var tscene = Assets.ModelScene(tunnelScene);
+                if (tscene != null)
+                {
+                    var tnode = new Node3D { Name = desc, Position = o.Position, RotationDegrees = o.Rotation };
+                    tnode.AddChild(tscene);
+                    WorldRoot.AddChild(tnode);
+                    AddSceneColliders(tunnelScene, o.Position, o.Rotation);
                     return;
                 }
             }
@@ -1149,7 +1220,42 @@ namespace DarkOrbitPort.Core
                 (MathF.Abs(o.Scaling.X - 1f) + MathF.Abs(o.Scaling.Y - 1f) + MathF.Abs(o.Scaling.Z - 1f)) > 0.01f)
                 node.Scale = o.Scaling;
             node.AddChild(new MeshInstance3D { Mesh = meshObj, MaterialOverride = mat, Name = rel });
+            // Closed steel doors, walls and spires are solid like CollisionFunctions/SlidingDoor.
+            string lowerRel = rel.ToLowerInvariant();
+            if (lowerRel.Contains("door") || lowerRel.Contains("wall") || lowerRel.Contains("spire") || lowerRel.Contains("column"))
+            {
+                AddObjColliders(meshObj, o.Position, o.Rotation,
+                    (MathF.Abs(o.Scaling.X) + MathF.Abs(o.Scaling.Y) + MathF.Abs(o.Scaling.Z) > 0.01f &&
+                     (MathF.Abs(o.Scaling.X - 1f) + MathF.Abs(o.Scaling.Y - 1f) + MathF.Abs(o.Scaling.Z - 1f)) > 0.01f) ? o.Scaling : Vector3.One);
+            }
             return true;
+        }
+
+        /// <summary>Adds triangle collision for a static .wt prop mesh at its map transform.</summary>
+        public void AddObjColliders(ArrayMesh mesh, Vector3 pos, Vector3 rotDeg, Vector3 scale)
+        {
+            if (mesh == null || mesh.GetSurfaceCount() == 0) return;
+            var arrays = mesh.SurfaceGetArrays(0);
+            if (arrays.Count <= (int)Godot.Mesh.ArrayType.Vertex) return;
+            var verts = arrays[(int)Godot.Mesh.ArrayType.Vertex].AsVector3Array();
+            if (verts == null || verts.Length < 3) return;
+            var idx = arrays.Count > (int)Godot.Mesh.ArrayType.Index
+                ? arrays[(int)Godot.Mesh.ArrayType.Index].AsInt32Array() : new int[0];
+            var basis = Basis.FromEuler(new Vector3(Mathf.DegToRad(rotDeg.X), Mathf.DegToRad(rotDeg.Y), Mathf.DegToRad(rotDeg.Z)));
+            Vector3 xf(Vector3 v) => pos + basis * (v * scale);
+            if (idx != null && idx.Length >= 3)
+            {
+                for (int i = 0; i + 2 < idx.Length; i += 3)
+                {
+                    if ((uint)idx[i] >= (uint)verts.Length || (uint)idx[i + 1] >= (uint)verts.Length || (uint)idx[i + 2] >= (uint)verts.Length) continue;
+                    _worldColliderTris.Add(new[] { xf(verts[idx[i]]), xf(verts[idx[i + 1]]), xf(verts[idx[i + 2]]) });
+                }
+            }
+            else
+            {
+                for (int i = 0; i + 2 < verts.Length; i += 3)
+                    _worldColliderTris.Add(new[] { xf(verts[i]), xf(verts[i + 1]), xf(verts[i + 2]) });
+            }
         }
 
         private Dictionary<string, int> _diagDescs = new Dictionary<string, int>();
@@ -1876,17 +1982,20 @@ namespace DarkOrbitPort.Core
                 mat.BlendMode = BaseMaterial3D.BlendModeEnum.Add;
                 mat.EmissionEnabled = true;
                 mat.Emission = col;
-                mat.EmissionEnergyMultiplier = 1.5f;
+                mat.EmissionEnergyMultiplier = 2.4f;
                 var quad = Models.Part(root, new QuadMesh { Size = new Vector2(1f, 1f) }, Vector3.Zero, mat, null, new Vector3(size * 1.5f, size * 1.5f, 1f));
                 quad.Name = "Shot";
             }
-            var core = Models.Sphere(root, 0.5f, Vector3.Zero, Models.Flat(col));
-            core.Scale = new Vector3(p.Radius * 1.15f, p.Radius * 0.8f, p.Radius * 1.9f);
+            var coreMat = Models.Flat(new Color(Mathf.Min(1f, col.R * 0.6f + 0.4f), Mathf.Min(1f, col.G * 0.6f + 0.4f), Mathf.Min(1f, col.B * 0.6f + 0.4f)), true, true);
+            coreMat.BlendMode = BaseMaterial3D.BlendModeEnum.Add;
+            var core = Models.Sphere(root, 0.5f, Vector3.Zero, coreMat);
+            core.Scale = new Vector3(p.Radius * 1.35f, p.Radius * 0.95f, p.Radius * 2.5f);
             core.Name = "Core";
-            var haloMat = Models.Mat(null, new Color(col.R, col.G, col.B, 0.28f), 1f, true, true, false, false, false);
+            var haloMat = Models.Mat(null, new Color(col.R, col.G, col.B, 0.34f), 1f, true, true, false, false, false);
             haloMat.ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded;
+            haloMat.BlendMode = BaseMaterial3D.BlendModeEnum.Add;
             var halo = Models.Sphere(root, 0.5f, Vector3.Zero, haloMat);
-            halo.Scale = new Vector3(p.Radius * 2.2f, p.Radius * 1.2f, p.Radius * 2.8f);
+            halo.Scale = new Vector3(p.Radius * 2.7f, p.Radius * 1.5f, p.Radius * 3.5f);
             halo.Name = "Halo";
         }
 
@@ -2027,6 +2136,7 @@ namespace DarkOrbitPort.Core
                 if (p.Kind == ProjectileKind.Nuke || p.SplashRadius > 0f) ExplodeProjectile(p, p.Pos, false);
                 else
                 {
+                    SparkFx(p.Pos, ItemColor(p.Weapon, new Color(1f, 0.9f, 0.55f)), 1.15f);
                     ExplosionFx(p.Pos, 1.6f, 0.25f);
                     KillProjectile(p);
                 }
@@ -2053,6 +2163,7 @@ namespace DarkOrbitPort.Core
                     ExplodeProjectile(p, p.Pos, false);
                     return;
                 }
+                SparkFx(p.Pos, ItemColor(p.Weapon, new Color(1f, 0.9f, 0.55f)), 1.35f);
                 ExplosionFx(p.Pos, 2f, 0.25f);
                 if (!p.Piercing)
                 {
@@ -2068,6 +2179,7 @@ namespace DarkOrbitPort.Core
                 {
                     p.HitParts.Add(part);
                     Boss.HitPart(part, p.Damage, this);
+                    SparkFx(p.Pos, ItemColor(p.Weapon, new Color(1f, 0.9f, 0.55f)), 1.5f);
                     ExplosionFx(p.Pos, 2.4f, 0.3f);
                     if (splash)
                     {
@@ -2087,6 +2199,7 @@ namespace DarkOrbitPort.Core
         {
             if (p.Pos.X < 0f || p.Pos.X > Map.WorldWidth || p.Pos.Z < 0f || p.Pos.Z > Map.WorldHeight || Map.TerrainBlocks(p.Pos.X, p.Pos.Z, Map.PlayHeight))
             {
+                SparkFx(p.Pos, new Color(1f, 0.55f, 0.35f), 1.1f);
                 ExplosionFx(p.Pos, 1.4f, 0.22f);
                 KillProjectile(p);
                 return;
@@ -2096,6 +2209,8 @@ namespace DarkOrbitPort.Core
             float r = p.Radius + 2.3f;
             if (dx * dx + dz * dz <= r * r)
             {
+                SparkFx(p.Pos, new Color(1f, 0.7f, 0.45f), 1.4f);
+                SpawnRing(Player.Pos, 5.5f, new Color(0.55f, 0.8f, 1f), 0.22f);
                 Player.HitFor(p.Damage, this);
                 ExplosionFx(p.Pos, 2.2f, 0.28f);
                 KillProjectile(p);
@@ -2852,6 +2967,38 @@ namespace DarkOrbitPort.Core
             return true;
         }
 
+        /// <summary>True when an owned item is currently installed on the player ship.</summary>
+        public bool IsEquipped(int itemId)
+        {
+            var item = Items.Get(itemId);
+            var p = Player;
+            if (item == null || p == null) return false;
+            if (item.IsPrimary) return p.Primary[0] == itemId || p.Primary[1] == itemId || p.Primary[2] == itemId || p.Primary[3] == itemId;
+            if (item.IsSecondary) return p.Secondary[0].ItemId == itemId || p.Secondary[1].ItemId == itemId || p.Secondary[2].ItemId == itemId;
+            if (item.IsHull) return p.HullId == itemId;
+            if (item.IsEngine) return p.EngineId == itemId;
+            if (item.IsShield) return p.ShieldId == itemId;
+            return false;
+        }
+
+        /// <summary>Reclaim: sells one unequipped owned item back for half its build cost.</summary>
+        public bool SellItem(int itemId)
+        {
+            var item = Items.Get(itemId);
+            if (item == null || !IsOwned(itemId)) { Audio.Play("sounds/bay/beep3", 0.5f); BaySay("Only owned items can be reclaimed."); return false; }
+            if (IsEquipped(itemId)) { Audio.Play("sounds/bay/beep3", 0.5f); BaySay("Unequip " + item.Name + " before you reclaim it."); return false; }
+            if (item.IsCargo)
+            {
+                Player.CargoBonus = Mathf.Max(0, Player.CargoBonus - Mathf.RoundToInt(item.Res > 0f ? item.Res : 50f));
+            }
+            Player.Owned.Remove(itemId);
+            int refund = Mathf.Max(1, Mathf.FloorToInt(PriceOf(item) * 0.5f));
+            Stash += refund;
+            Audio.Play("sounds/bay/beep", 0.55f);
+            BaySay("Reclaimed " + item.Name + " for " + refund + " Malidium.");
+            return true;
+        }
+
         // ------------------------------------------------------------------ fx
 
         public void ExplosionFx(Vector3 pos, float size, float life = 0.7f)
@@ -2874,6 +3021,24 @@ namespace DarkOrbitPort.Core
             float baseScale = size * 2.2f;
             node.Scale = Vector3.One * baseScale * 0.4f;
             _fx.Add(new FxItem { Node = node, Mat = mat, Age = 0f, Life = Mathf.Max(0.12f, life), BaseScale = baseScale, Grow = 0.6f, Color = Colors.White, Alpha = 1f, Explosion = true });
+        }
+
+        /// <summary>Short bright spark flash on weapon impacts (original fx_Spark).</summary>
+        public void SparkFx(Vector3 pos, Color? tint = null, float size = 1f)
+        {
+            Color col = tint ?? new Color(1f, 0.88f, 0.55f);
+            var mat = Models.Flat(new Color(col.R, col.G, col.B, 0.95f), true, true);
+            mat.BlendMode = BaseMaterial3D.BlendModeEnum.Add;
+            var node = new Node3D { Name = "Spark", Position = pos + new Vector3(0f, 1.0f, 0f) };
+            FxRoot.AddChild(node);
+            for (int i = 0; i < 5; i++)
+            {
+                float a = i * 72f * Mathf.Pi / 180f;
+                Vector3 off = new Vector3(Mathf.Cos(a), 0.15f + (i % 2) * 0.2f, Mathf.Sin(a)) * (1.1f * size);
+                var sp = Models.Sphere(node, 0.24f * size, off, mat);
+                sp.Scale = new Vector3(1.2f, 0.5f, 1.8f);
+            }
+            _fx.Add(new FxItem { Node = node, Mat = mat, Age = 0f, Life = 0.16f, BaseScale = 1f, Grow = 1.8f, Color = col, Alpha = 0.95f, Explosion = true });
         }
 
         public void SpawnBeam(Vector3 a, Vector3 b, Color color, float life = 0.08f, float thickness = 0.42f)
@@ -3153,6 +3318,8 @@ namespace DarkOrbitPort.Core
                 d.VibrationEnabled = Controls.VibrationEnabled;
                 d.JoyBindings = Controls.ExportJoyBindings();
             }
+            d.MusicVolume = Audio.MusicVolume;
+            d.SfxVolume = Audio.SfxVolume;
             bool ok = SaveSystem.Save(d);
             GD.Print($"[DarkOrbit] Save {(ok ? "OK" : "FAILED")} -> {SaveSystem.SavePath} level={d.LevelIndex} stash={d.Stash} kills={d.TotalKills}");
             return ok;
@@ -3172,6 +3339,8 @@ namespace DarkOrbitPort.Core
             var d = new SaveData();
             WriteProgress(d);
             Player.WriteSave(d);
+            d.MusicVolume = Audio.MusicVolume;
+            d.SfxVolume = Audio.SfxVolume;
             bool ok = SaveSystem.Save(d);
             GD.Print($"[DarkOrbit] Save {(ok ? "OK" : "FAILED")} (pause) -> {SaveSystem.SavePath}");
             return ok;
@@ -3186,11 +3355,15 @@ namespace DarkOrbitPort.Core
             MenuUi.Close();
             BayUi.Close();
             NameEntryReset();
+            Audio.MusicVolume = Mathf.Clamp(d.MusicVolume, 0f, 1f);
+            Audio.SfxVolume = Mathf.Clamp(d.SfxVolume, 0.001f, 1f);
+            Audio.ApplyVolumes();
             LoadLevel(Mathf.Clamp(d.LevelIndex, 1, 5));
             Player.ApplySave(d, this);
             State = GameState.Playing;
             _zoom = 1f;
             _camSnap = true;
+            _camLookInit = false;
             _dockCooldown = 1.5f;
             GD.Print($"[DarkOrbit] Loaded save: level={LevelIndex} difficulty={DifficultyIndex} stash={Stash} hull={Player.Hull}/{Player.MaxHull}");
             return true;

@@ -18,7 +18,14 @@ namespace DarkOrbitPort.World
             Position = o.Position;
             RotationDegrees = o.Rotation;
 
-            var scene = Assets.ModelScene("modtransporter");
+            string sceneName = (o.Desc ?? "") switch
+            {
+                "ModTransporter2" => "modtransporter2",
+                "ModTransporter3" => "modtransporter3",
+                "ModTransporter4" => "modtransporter4",
+                _ => "modtransporter",
+            };
+            var scene = Assets.ModelScene(sceneName);
             if (scene != null)
             {
                 AddChild(scene);

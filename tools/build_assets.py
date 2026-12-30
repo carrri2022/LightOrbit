@@ -490,6 +490,15 @@ def convert(rel: str, raw: bytes, out_dir: str, stats: Dict[str, int], models_ma
             "models/buildings/moddoorb1.wssc": ("moddoorb1", (8.0, 0.0, 2.0)),
             "models/buildings/moddoorb2.wssc": ("moddoorb2", (8.0, 0.0, 2.0)),
             "models/buildings/modtower.wssc": ("modtower", (8.0, 0.0, 2.0)),
+            "models/buildings/modtransporter2.wssc": ("modtransporter2", (8.0, 0.0, 2.0)),
+            "models/buildings/modtransporter3.wssc": ("modtransporter3", (8.0, 0.0, 2.0)),
+            "models/buildings/modtransporter4.wssc": ("modtransporter4", (8.0, 0.0, 2.0)),
+            # Boss-sector corridor and loose tunnel pieces (Tunnel/Tunnel2/Tunnelpieces).
+            "models/buildings/tunnel.wssc": ("tunnel", (8.0, 0.0, 2.0)),
+            "models/buildings/tunnel2.wssc": ("tunnel2", (8.0, 0.0, 2.0)),
+            "models/buildings/loose.wssc": ("loose", (8.0, 0.0, 2.0)),
+            # Ending1.wssc in the retail archive has a corrupt chunk header; Ending2 is unused
+            # by any map object, so both are skipped (the scripted ending uses generated Fx).
             # BaseAlpha's landing-pad part (local x77 y35 z-30) is authored around a
             # non-zero pivot; shift it so the pad sits on the RepairBay map object
             # (world 279, 18, 148) like the original base (height and floor aligned).

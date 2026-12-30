@@ -1,0 +1,206 @@
+{
+ "actors": [],
+ "colliders": [
+  {
+   "boundsMax": [
+    34.0,
+    10.0,
+    -6.0
+   ],
+   "boundsMin": [
+    2.0,
+    -8.0,
+    -10.0
+   ],
+   "faces": 42,
+   "material": "DAM2",
+   "mesh": "clip",
+   "obj": "buildings/modtransporter4_clip_dam2",
+   "texture": "dam2",
+   "tris": 120
+  },
+  {
+   "boundsMax": [
+    33.0,
+    10.0,
+    16.0
+   ],
+   "boundsMin": [
+    3.0,
+    -22.0,
+    -32.0
+   ],
+   "faces": 94,
+   "material": "gdoor",
+   "mesh": "clip",
+   "obj": "buildings/modtransporter4_clip_gdoor",
+   "texture": "gdoor",
+   "tris": 270
+  },
+  {
+   "boundsMax": [
+    31.0,
+    10.0,
+    0.766
+   ],
+   "boundsMin": [
+    5.0,
+    -2.0,
+    -16.766
+   ],
+   "faces": 20,
+   "material": "light_64",
+   "mesh": "clip",
+   "obj": "buildings/modtransporter4_clip_light_64",
+   "texture": "light_64",
+   "tris": 40
+  },
+  {
+   "boundsMax": [
+    34.0,
+    5.0,
+    -7.0
+   ],
+   "boundsMin": [
+    2.0,
+    4.0,
+    -9.0
+   ],
+   "faces": 8,
+   "material": "paintB3",
+   "mesh": "clip",
+   "obj": "buildings/modtransporter4_clip_paintB3",
+   "texture": "paintB3",
+   "tris": 16
+  },
+  {
+   "boundsMax": [
+    32.469,
+    6.0,
+    16.0
+   ],
+   "boundsMin": [
+    3.531,
+    -22.0,
+    -32.0
+   ],
+   "faces": 40,
+   "material": "panel_128",
+   "mesh": "clip",
+   "obj": "buildings/modtransporter4_clip_panel_128",
+   "texture": "panel_128",
+   "tris": 106
+  }
+ ],
+ "name": "modtransporter4",
+ "parts": [
+  {
+   "boundsMax": [
+    236.0,
+    183.0,
+    244.0
+   ],
+   "boundsMin": [
+    -236.0,
+    -143.0,
+    -260.0
+   ],
+   "faces": 37,
+   "material": "Catwalk",
+   "mesh": "Default",
+   "obj": "buildings/modtransporter4_Default_Catwalk",
+   "texture": "Catwalk",
+   "tris": 94
+  },
+  {
+   "boundsMax": [
+    11.0,
+    3.0,
+    11.0
+   ],
+   "boundsMin": [
+    -11.016,
+    -2.0,
+    -11.0
+   ],
+   "faces": 21,
+   "material": "crate",
+   "mesh": "Default",
+   "obj": "buildings/modtransporter4_Default_crate",
+   "texture": "crate",
+   "tris": 65
+  },
+  {
+   "boundsMax": [
+    9.0,
+    -2.0,
+    9.0
+   ],
+   "boundsMin": [
+    -9.0,
+    -8.0,
+    -9.0
+   ],
+   "faces": 12,
+   "material": "DAM2",
+   "mesh": "Default",
+   "obj": "buildings/modtransporter4_Default_dam2",
+   "texture": "dam2",
+   "tris": 24
+  },
+  {
+   "boundsMax": [
+    6.297,
+    -8.0,
+    6.297
+   ],
+   "boundsMin": [
+    -6.297,
+    -8.0,
+    -6.297
+   ],
+   "faces": 1,
+   "material": "pad",
+   "mesh": "Default",
+   "obj": "buildings/modtransporter4_Default_pad",
+   "texture": "pad",
+   "tris": 10
+  },
+  {
+   "boundsMax": [
+    11.0,
+    -2.0,
+    11.0
+   ],
+   "boundsMin": [
+    -11.0,
+    -2.0,
+    -11.0
+   ],
+   "faces": 12,
+   "material": "paintB3",
+   "mesh": "Default",
+   "obj": "buildings/modtransporter4_Default_paintB3",
+   "texture": "paintB3",
+   "tris": 39
+  },
+  {
+   "boundsMax": [
+    20.0,
+    3.0,
+    20.0
+   ],
+   "boundsMin": [
+    -20.016,
+    -12.0,
+    -20.0
+   ],
+   "faces": 77,
+   "material": "tech_blue",
+   "mesh": "Default",
+   "obj": "buildings/modtransporter4_Default_tech_blue",
+   "texture": "tech_blue",
+   "tris": 205
+  }
+ ]
+}

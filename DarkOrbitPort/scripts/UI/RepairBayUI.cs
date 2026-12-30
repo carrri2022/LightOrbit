@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using Godot;
 using DarkOrbitPort.Core;
+using DarkOrbitPort.Data;
 
 namespace DarkOrbitPort.UI
 {
@@ -68,9 +69,11 @@ namespace DarkOrbitPort.UI
         private int _descScroll;
         private int _rowSig = -1;
         private string _descKey = "";
-        // Gamepad / flight stick navigation state: 0 inventory, 1 tabs, 2 build, 3 exit.
+        // Gamepad / flight stick navigation state: 0 inventory, 1 tabs, 2 build, 3 reclaim, 4 exit.
         private int _navZone;
         private int _tabIdx;
+        private int _dragId;
+        private bool _mouseHeld;
 
         private sealed class DescLine
         {
@@ -94,6 +97,8 @@ namespace DarkOrbitPort.UI
             _desc.Clear();
             _navZone = 0;
             _tabIdx = 0;
+            _dragId = 0;
+            _mouseHeld = false;
         }
 
         public void Close()
@@ -252,6 +257,26 @@ namespace DarkOrbitPort.UI
 
             Vector2 m = ToVirtual(GetGlobalMousePosition());
             bool click = Gm.Controls != null && Gm.Controls.UiLeftClicked;
+            bool mouseDown = Input.IsMouseButtonPressed(MouseButton.Left);
+            // Finish a drag-and-drop of an owned item onto a ship slot.
+            if (_mouseHeld && !mouseDown && _dragId > 0)
+            {
+                int hullSel = Mathf.Clamp(Gm.Player.HullId - 600, 1, 4);
+                if (_slots.TryGetValue(hullSel, out var dragCells))
+                {
+                    for (int i = 0; i < 14; i++)
+                    {
+                        if (dragCells[i].X <= 0 || dragCells[i].Y <= 0) continue;
+                        var r = new Rect2(EqX + dragCells[i].X * Cell, EqY + EqTop + dragCells[i].Y * Cell, Cell, Cell);
+                        if (!r.HasPoint(m)) continue;
+                        EquipItemToSlot(_dragId, i);
+                        break;
+                    }
+                }
+                _dragId = 0;
+            }
+            if (!mouseDown) _dragId = 0;
+            _mouseHeld = mouseDown;
 
             if (Input.IsMouseButtonPressed(MouseButton.WheelDown) || Input.IsMouseButtonPressed(MouseButton.WheelUp))
             {
@@ -286,6 +311,7 @@ namespace DarkOrbitPort.UI
                 {
                     _selectedId = _rows[row];
                     _descScroll = 0;
+                    if (IsHeld(_selectedId)) _dragId = _selectedId;
                     // Original /Sounds/Bay/select.
                     Gm.Audio.Play("sounds/bay/beep", 0.45f, 0.03f);
                 }
@@ -332,11 +358,7 @@ namespace DarkOrbitPort.UI
                 }
                 else Gm.BuyItem(_selectedId);
             }
-            if (click && new Rect2(BuyX, SellY, BuyW, SellH).HasPoint(m))
-            {
-                Gm.Audio.Play("sounds/bay/menudown", 0.45f);
-                Gm.BaySay("Reclaim is not available in this port.");
-            }
+            if (click && new Rect2(BuyX, SellY, BuyW, SellH).HasPoint(m)) TryReclaim();
 
             // Exit
             if (click && new Rect2(ExitX, ExitY, ExitW, ExitH).HasPoint(m))
@@ -376,7 +398,7 @@ namespace DarkOrbitPort.UI
 
             void MoveZone(int d)
             {
-                _navZone = ((_navZone + d) % 4 + 4) % 4;
+                _navZone = ((_navZone + d) % 5 + 5) % 5;
                 if (_navZone == 1) _tabIdx = Mathf.Clamp(_tabIdx, 0, TabCats.Length - 1);
                 Gm.Audio.Play("sounds/bay/beep6", 0.32f, 0.02f);
             }
@@ -453,6 +475,10 @@ namespace DarkOrbitPort.UI
             }
             else if (_navZone == 3)
             {
+                if (confirm) { Gm.Audio.Play("sounds/bay/beep4", 0.42f, 0.03f); TryReclaim(); }
+            }
+            else if (_navZone == 4)
+            {
                 if (confirm) { Gm.Audio.Play("sounds/bay/beep4", 0.42f, 0.03f); Gm.LeaveRepairBay(); return; }
             }
             if (back) { Gm.Audio.Play("sounds/bay/beep4", 0.42f, 0.03f); Gm.LeaveRepairBay(); }
@@ -490,9 +516,10 @@ namespace DarkOrbitPort.UI
             _listScroll = Mathf.Clamp(to, 0, maxScroll);
         }
 
-        private void EquipToSlot(int slot)
+        private void EquipToSlot(int slot) => EquipItemToSlot(_selectedId, slot);
+
+        private void EquipItemToSlot(int sel, int slot)
         {
-            int sel = _selectedId;
             var item = Gm.Items.Get(sel);
             if (item == null || !IsHeld(sel)) return;
             if (slot <= 3 && item.IsPrimary) Gm.EquipPrimary(slot, sel);
@@ -501,6 +528,25 @@ namespace DarkOrbitPort.UI
             else if (slot == 12 && item.IsShield) Gm.EquipShield(sel);
             else if (slot == 13 && item.IsHull) Gm.EquipHull(sel);
             else Gm.BaySay("This item does not fit that slot.");
+        }
+
+        private void TryReclaim()
+        {
+            Gm.Audio.Play("sounds/bay/beep4", 0.42f, 0.03f);
+            if (_selectedId <= 0) { Gm.BaySay("Select an item in the inventory first."); return; }
+            Gm.SellItem(_selectedId);
+        }
+
+        private static bool FitsSlot(ItemDef it, int slot)
+        {
+            if (it == null) return false;
+            if (slot <= 3) return it.IsPrimary;
+            if (slot <= 6) return it.IsSecondary;
+            if (slot <= 10) return false;
+            if (slot == 11) return it.IsEngine;
+            if (slot == 12) return it.IsShield;
+            if (slot == 13) return it.IsHull;
+            return false;
         }
 
         // ---------------------------------------------------------------- description text
@@ -554,9 +600,46 @@ namespace DarkOrbitPort.UI
             float shownQty = it.IsSecondary ? Mathf.Max(1f, qty) : 1f;
             AddDesc(it.Name, 12, Blue);
             string per = shownQty > 1f ? BayMsg("descpane/perpiece", " /pc") : "";
-            string cost = BayMsg("descpane/buildcost", "Bld: ") + Num(it.Cost) + per +
-                          BayMsg("descpane/reccost", " Rec: ") + Num(Mathf.Floor(it.Cost * 0.5f)) + per;
+            string cost = "Malidium cost: " + Num(it.Cost) + per + "   Reclaim: " + Num(Mathf.Floor(it.Cost * 0.5f)) + per;
             AddDesc(cost, 10, BlueDim);
+            var equipped = EquippedItemFor(it);
+            if (equipped != null && equipped.Id != it.Id && IsHeld(it.Id))
+            {
+                void Delta(string label, float newVal, float oldVal)
+                {
+                    float d = newVal - oldVal;
+                    if (Mathf.Abs(d) < 0.01f) return;
+                    AddDesc(label + " " + (d > 0f ? "+" : "") + Num(d), 10, d > 0f ? new Color(0.55f, 1f, 0.62f) : new Color(1f, 0.6f, 0.55f));
+                }
+                if (it.IsPrimary || it.IsSecondary)
+                {
+                    Delta("Damage", it.Damage, equipped.Damage);
+                    Delta("Recharge", it.Delay > 0f ? 1000f / Mathf.Max(1f, it.Delay) : it.Delay, equipped.Delay > 0f ? 1000f / Mathf.Max(1f, equipped.Delay) : equipped.Delay);
+                    Delta("Energy", it.Energy, equipped.Energy);
+                }
+                else if (it.IsShield)
+                {
+                    Delta("Shield HP", it.Hp, equipped.Hp);
+                    Delta("Recharge", it.Recharge, equipped.Recharge);
+                }
+                else if (it.IsEngine)
+                {
+                    Delta("Speed", it.MaxVel, equipped.MaxVel);
+                    Delta("Turn", it.TurnVel, equipped.TurnVel);
+                    Delta("Energy", it.Res, equipped.Res);
+                    Delta("Recharge", it.Recharge, equipped.Recharge);
+                }
+                else if (it.IsHull)
+                {
+                    Delta("Hull HP", it.Hp, equipped.Hp);
+                    Delta("Cargo", it.Res, equipped.Res);
+                    Delta("Handling", it.MassAdjust, equipped.MassAdjust);
+                }
+            }
+            else if (it.IsCargo && IsHeld(it.Id))
+            {
+                AddDesc("Cargo +" + Num(it.Res > 0f ? it.Res : 50f), 10, new Color(0.55f, 1f, 0.62f));
+            }
             if (it.IsPrimary || it.IsSecondary)
             {
                 if (it.Delay > 0f)
@@ -598,6 +681,26 @@ namespace DarkOrbitPort.UI
             if (!string.IsNullOrEmpty(it.Desc)) AddWrapped(it.Desc, 10, new Color(0.82f, 0.86f, 0.92f), 197f);
             int maxScroll = Mathf.Max(0, _desc.Count - DescVisibleLines);
             _descScroll = Mathf.Clamp(_descScroll, 0, maxScroll);
+        }
+
+        private ItemDef EquippedItemFor(ItemDef it)
+        {
+            var p = Gm.Player;
+            if (it.IsPrimary)
+            {
+                int id = p.Primary[0] != 0 ? p.Primary[0] : 0;
+                for (int i = 1; i < 4; i++) if (p.Primary[i] != 0 && (id == 0 || p.Primary[i] == it.Id)) id = p.Primary[i];
+                return id > 0 ? Gm.Items.Get(id) : null;
+            }
+            if (it.IsSecondary)
+            {
+                for (int i = 0; i < 3; i++) if (p.Secondary[i].ItemId == it.Id && p.Secondary[i].ItemId != 0) return it;
+                for (int i = 0; i < 3; i++) if (p.Secondary[i].ItemId != 0) return Gm.Items.Get(p.Secondary[i].ItemId);
+            }
+            if (it.IsShield) return Gm.Items.Get(p.ShieldId);
+            if (it.IsEngine) return Gm.Items.Get(p.EngineId);
+            if (it.IsHull) return Gm.Items.Get(p.HullId);
+            return null;
         }
 
         // ---------------------------------------------------------------- drawing
@@ -643,6 +746,14 @@ namespace DarkOrbitPort.UI
             // No overlay ship: the real 3D ship is docked in the world and the bay camera
             // frames it in this centre gap, like the original cRBay screen.
 
+            // Subtle dark backing plates: keep the original composite.wpg panels and art,
+            // but give text/lists contrast over the bright live 3D ship and bay behind them.
+            DrawRect(new Rect2(EqX, EqY, EqW, 262f), new Color(0.01f, 0.03f, 0.07f, 0.38f), true);
+            DrawRect(new Rect2(DescX, DescY, DpW + 20f, 106f), new Color(0.01f, 0.03f, 0.07f, 0.42f), true);
+            DrawRect(new Rect2(InvX, InvY, InvW, InvTop + InvH + 20f), new Color(0.01f, 0.03f, 0.07f, 0.40f), true);
+            DrawRect(new Rect2(TabX, InvY, TabW, TabCats.Length * TabH), new Color(0.01f, 0.03f, 0.07f, 0.35f), true);
+            DrawRect(new Rect2(BuyX, BuyY, BuyW, BuyH + SellH), new Color(0.01f, 0.03f, 0.07f, 0.35f), true);
+
             // Same stacking as the original game camera: equipped panel first, then the
             // description pane on top of it (they overlap between y = 229 and y = 244).
             DrawEquipped(m);
@@ -651,6 +762,11 @@ namespace DarkOrbitPort.UI
             DrawTabs(m);
             DrawBuySell(m);
             DrawExit(m);
+            if (_dragId > 0 && _mouseHeld)
+            {
+                string did = _dragId + "i";
+                if (Src(did).Size.X > 0f) DrawTextureRectRegion(_sheet, new Rect2(m.X - 10f, m.Y - 10f, 20f, 20f), Src(did), Colors.White);
+            }
 
             // Bay messages (buy/equip feedback) at the top centre gap between the panels.
             float nx = DW * 0.5f - 210f;
@@ -666,7 +782,9 @@ namespace DarkOrbitPort.UI
                 if (sel != null && IsHeld(sel.Id) && (sel.IsPrimary || sel.IsSecondary || sel.IsShield || sel.IsEngine || sel.IsHull))
                     Center("Click a slot on your ship, or press A, to install this item.", nx, 14f, 420f, 22f, 11, BlueDim);
                 else if (sel != null && Gm.Controls != null && Gm.Controls.IsJoypadActive)
-                    Center("D-Pad: move   Left/Right: switch panel   A: equip/buy   B: exit", nx, 14f, 420f, 22f, 11, BlueDim);
+                    Center("D-Pad: move   Left/Right: switch panel   A: equip/buy/reclaim   B: exit", nx, 14f, 420f, 22f, 11, BlueDim);
+                else if (sel != null && IsHeld(sel.Id))
+                    Center("Click, drag onto a slot, or press A to install.", nx, 14f, 420f, 22f, 11, BlueDim);
             }
 
             DrawSetTransform(Vector2.Zero, 0f, Vector2.One);
@@ -710,8 +828,13 @@ namespace DarkOrbitPort.UI
                 var it = Gm.Items.Get(id);
                 if (it == null) continue;
                 bool held = IsHeld(id);
+                if (r == hoverRow)
+                    DrawRect(new Rect2(RowX, ry, RowW, RowH), new Color(1f, 1f, 1f, 0.13f), true);
                 if (_selectedId == id)
-                    DrawRect(new Rect2(RowX, ry, RowW, RowH), new Color(0.45f, 0.7f, 1f, 0.16f), true);
+                {
+                    DrawRect(new Rect2(RowX, ry, RowW, RowH), new Color(0.45f, 0.7f, 1f, 0.22f), true);
+                    DrawRect(new Rect2(RowX, ry, RowW, RowH), new Color(0.7f, 0.9f, 1f, 0.85f), false, 1f);
+                }
                 Spr(id + "i", RowX, ry + 7f, held ? Colors.White : new Color(0.5f, 0.5f, 0.52f));
                 Center("[" + Quantity(id) + "]", RowX + 24f, ry, 48f, RowH, 11, held ? Yellow : new Color(0.52f, 0.55f, 0.6f));
                 Spr(held ? id + "s" : id + "w", RowX + 73f, ry, held ? Colors.White : new Color(0.8f, 0.8f, 0.8f));
@@ -737,6 +860,8 @@ namespace DarkOrbitPort.UI
             foreach (int id in p.Owned) if (id == 801 || id == 802) cargo.Add(id);
             cargo.Sort();
 
+            var selItem = _selectedId > 0 ? Gm.Items.Get(_selectedId) : null;
+            bool selHeld = _selectedId > 0 && IsHeld(_selectedId);
             for (int i = 0; i < 14; i++)
             {
                 if (cells[i].X <= 0 || cells[i].Y <= 0) continue;
@@ -752,8 +877,12 @@ namespace DarkOrbitPort.UI
 
                 string icon = itemId > 100 && itemId % 100 > 0 && Src(itemId + "i").Size.X > 0f ? itemId + "i" : "blankicon";
                 Spr(icon, x, y);
-                if (new Rect2(x, y, Cell, Cell).HasPoint(m))
-                    DrawRect(new Rect2(x, y, Cell, Cell), new Color(1f, 1f, 1f, 0.3f), false, 1f);
+                var slotRect = new Rect2(x, y, Cell, Cell);
+                bool compatible = selHeld && selItem != null && FitsSlot(selItem, i);
+                if (compatible)
+                    DrawRect(slotRect.Grow(1f), new Color(0.4f, 1f, 0.65f, 0.9f), false, 1.4f);
+                if (slotRect.HasPoint(m))
+                    DrawRect(slotRect.Grow(1f), new Color(1f, 1f, 1f, 0.75f), false, 1.6f);
             }
         }
 
@@ -783,15 +912,16 @@ namespace DarkOrbitPort.UI
             Spr("buy", BuyX, BuyY);
             Center(BayMsg("buysell/build", "Build"), BuyX, BuyY, BuyW, BuyH, 12,
                 !unlocked ? Dim : (buyHov ? Hl : new Color(0.68f, 0.82f, 0.96f)));
-            bool sellHov = new Rect2(BuyX, SellY, BuyW, SellH).HasPoint(m);
+            bool sellHov = new Rect2(BuyX, SellY, BuyW, SellH).HasPoint(m) || _navZone == 3;
+            bool canSell = hasSel && Gm.IsOwned(_selectedId) && !Gm.IsEquipped(_selectedId);
             Spr("sell", BuyX, SellY);
             Center(BayMsg("buysell/reclaim", "Reclaim"), BuyX, SellY, BuyW, SellH, 12,
-                sellHov ? Hl : new Color(0.55f, 0.6f, 0.68f));
+                !canSell ? Dim : (sellHov ? Hl : new Color(0.68f, 0.82f, 0.96f)));
         }
 
         private void DrawExit(Vector2 m)
         {
-            bool hov = new Rect2(ExitX, ExitY, ExitW, ExitH).HasPoint(m) || _navZone == 3;
+            bool hov = new Rect2(ExitX, ExitY, ExitW, ExitH).HasPoint(m) || _navZone == 4;
             Spr("help", ExitX, ExitY);
             Center(BayMsg("exit/exit", "Exit"), ExitX, ExitY, ExitW, ExitH, 13, hov ? Hl : Grey);
         }

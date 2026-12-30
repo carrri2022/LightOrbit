@@ -73,6 +73,7 @@ namespace DarkOrbitPort.Entities
         private OmniLight3D _shipPointLight;
         private Node3D _visual;
         private MeshInstance3D _engineGlow;
+        private MeshInstance3D _contrailL, _contrailR;
         private Vector3 _glowBase = Vector3.One;
         private MeshInstance3D _shieldBubble;
         private readonly MeshInstance3D[] _mounts = new MeshInstance3D[4];
@@ -200,6 +201,25 @@ namespace DarkOrbitPort.Entities
             }
             _visual = Models.PlayerShipVisual(HullId, out _engineGlow, out _shieldBubble);
             _glowBase = _engineGlow != null ? _engineGlow.Scale : Vector3.One;
+            _contrailL = null;
+            _contrailR = null;
+            // Original fx_Contrail: twin glowing additive ribbons behind the engine nozzles.
+            float rear = HullId switch { 602 => -3.6f, 603 => -2.4f, 604 => -3.5f, _ => -2.35f };
+            Color trailCol = HullId switch
+            {
+                602 => new Color(0.35f, 0.72f, 1f, 0.55f),
+                603 => new Color(0.3f, 0.95f, 1f, 0.55f),
+                604 => new Color(0.7f, 0.45f, 1f, 0.55f),
+                _ => new Color(0.45f, 0.8f, 1f, 0.55f),
+            };
+            _contrailL = Models.Part(_visual, new BoxMesh { Size = new Vector3(0.32f, 0.12f, 12f) }, new Vector3(-0.62f, 0.05f, rear - 5.6f), Models.Flat(trailCol, true, true), null, Vector3.One);
+            _contrailL.Name = "ContrailL";
+            var tl = _contrailL.MaterialOverride as StandardMaterial3D;
+            if (tl != null) tl.BlendMode = BaseMaterial3D.BlendModeEnum.Add;
+            _contrailR = Models.Part(_visual, new BoxMesh { Size = new Vector3(0.32f, 0.12f, 12f) }, new Vector3(0.62f, 0.05f, rear - 5.6f), Models.Flat(trailCol, true, true), null, Vector3.One);
+            _contrailR.Name = "ContrailR";
+            var tr = _contrailR.MaterialOverride as StandardMaterial3D;
+            if (tr != null) tr.BlendMode = BaseMaterial3D.BlendModeEnum.Add;
             AddChild(_visual);
             RebuildMounts(gm);
         }
@@ -989,6 +1009,21 @@ namespace DarkOrbitPort.Entities
                 float p = 0.7f + ThrottlePct * 0.85f + Mathf.Sin(t * 31f) * 0.07f;
                 _engineGlow.Visible = !IsDead;
                 _engineGlow.Scale = new Vector3(_glowBase.X * p, _glowBase.Y * p, _glowBase.Z * p);
+            }
+            if (_contrailL != null && _contrailR != null)
+            {
+                float thr = Mathf.Max(ThrottlePct, Mathf.Clamp(Velocity.Length() / Mathf.Max(1f, MaxVel), 0f, 1f));
+                bool show = !IsDead && thr > 0.04f;
+                _contrailL.Visible = show;
+                _contrailR.Visible = show;
+                if (show)
+                {
+                    float len = 0.35f + thr * 1.35f;
+                    float wob = 1f + Mathf.Sin(gm.GameTime * 37f) * 0.05f;
+                    var s = new Vector3(1f + thr * 0.4f, 1f, len * wob);
+                    _contrailL.Scale = s;
+                    _contrailR.Scale = s;
+                }
             }
             if (_shieldBubble != null)
             {

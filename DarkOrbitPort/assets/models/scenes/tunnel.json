@@ -1,0 +1,278 @@
+{
+ "actors": [],
+ "colliders": [
+  {
+   "boundsMax": [
+    32.0,
+    -13.609,
+    266.0
+   ],
+   "boundsMin": [
+    -16.0,
+    -39.109,
+    80.0
+   ],
+   "faces": 16,
+   "material": "circuitry",
+   "mesh": "clipelecA",
+   "obj": "buildings/tunnel_clipelecA_circuitry",
+   "texture": "circuitry",
+   "tris": 63
+  },
+  {
+   "boundsMax": [
+    -6.844,
+    -15.734,
+    266.0
+   ],
+   "boundsMin": [
+    -16.0,
+    -40.141,
+    80.0
+   ],
+   "faces": 14,
+   "material": "fadeout",
+   "mesh": "clipelecA",
+   "obj": "buildings/tunnel_clipelecA_fadeout",
+   "texture": "fadeout",
+   "tris": 44
+  },
+  {
+   "boundsMax": [
+    32.0,
+    -13.609,
+    288.0
+   ],
+   "boundsMin": [
+    -16.0,
+    -40.141,
+    80.0
+   ],
+   "faces": 158,
+   "material": "panel_128",
+   "mesh": "clipelecA",
+   "obj": "buildings/tunnel_clipelecA_panel_128",
+   "texture": "panel_128",
+   "tris": 393
+  },
+  {
+   "boundsMax": [
+    32.0,
+    45.734,
+    266.0
+   ],
+   "boundsMin": [
+    -16.0,
+    29.0,
+    92.0
+   ],
+   "faces": 19,
+   "material": "circuitry",
+   "mesh": "clipelecB",
+   "obj": "buildings/tunnel_clipelecB_circuitry",
+   "texture": "circuitry",
+   "tris": 62
+  },
+  {
+   "boundsMax": [
+    32.0,
+    43.141,
+    266.0
+   ],
+   "boundsMin": [
+    25.812,
+    30.0,
+    92.0
+   ],
+   "faces": 12,
+   "material": "fadeout",
+   "mesh": "clipelecB",
+   "obj": "buildings/tunnel_clipelecB_fadeout",
+   "texture": "fadeout",
+   "tris": 37
+  },
+  {
+   "boundsMax": [
+    32.0,
+    45.734,
+    285.0
+   ],
+   "boundsMin": [
+    -16.0,
+    29.0,
+    72.0
+   ],
+   "faces": 163,
+   "material": "panel_128",
+   "mesh": "clipelecB",
+   "obj": "buildings/tunnel_clipelecB_panel_128",
+   "texture": "panel_128",
+   "tris": 405
+  },
+  {
+   "boundsMax": [
+    14.0,
+    34.0,
+    232.0
+   ],
+   "boundsMin": [
+    14.0,
+    30.0,
+    228.0
+   ],
+   "faces": 1,
+   "material": "tarnish2",
+   "mesh": "clipelecB",
+   "obj": "buildings/tunnel_clipelecB_tarnish1",
+   "texture": "tarnish1",
+   "tris": 2
+  }
+ ],
+ "name": "tunnel",
+ "parts": [
+  {
+   "boundsMax": [
+    27.719,
+    -18.0,
+    76.0
+   ],
+   "boundsMin": [
+    -27.719,
+    -31.172,
+    -116.0
+   ],
+   "faces": 13,
+   "material": "Ribbon",
+   "mesh": "Default",
+   "obj": "buildings/tunnel_Default_Ribbon",
+   "texture": "Ribbon",
+   "tris": 31
+  },
+  {
+   "boundsMax": [
+    48.0,
+    40.0,
+    24.0
+   ],
+   "boundsMin": [
+    -80.0,
+    16.0,
+    -132.0
+   ],
+   "faces": 14,
+   "material": "brownoval",
+   "mesh": "Default",
+   "obj": "buildings/tunnel_Default_brownoval",
+   "texture": "brownoval",
+   "tris": 31
+  },
+  {
+   "boundsMax": [
+    36.0,
+    40.0,
+    36.0
+   ],
+   "boundsMin": [
+    -36.0,
+    -18.0,
+    -116.0
+   ],
+   "faces": 10,
+   "material": "concrete",
+   "mesh": "Default",
+   "obj": "buildings/tunnel_Default_concrete",
+   "texture": "concrete",
+   "tris": 26
+  },
+  {
+   "boundsMax": [
+    512.0,
+    128.0,
+    414.0
+   ],
+   "boundsMin": [
+    -510.0,
+    -60.0,
+    -611.0
+   ],
+   "faces": 229,
+   "material": "diamonds",
+   "mesh": "Default",
+   "obj": "buildings/tunnel_Default_diamonds",
+   "texture": "diamonds",
+   "tris": 614
+  },
+  {
+   "boundsMax": [
+    48.0,
+    4.0,
+    16.0
+   ],
+   "boundsMin": [
+    -80.0,
+    0.0,
+    16.0
+   ],
+   "faces": 3,
+   "material": "greengrill",
+   "mesh": "Default",
+   "obj": "buildings/tunnel_Default_greengrill",
+   "texture": "greengrill",
+   "tris": 6
+  },
+  {
+   "boundsMax": [
+    48.0,
+    18.0,
+    76.0
+   ],
+   "boundsMin": [
+    -80.0,
+    -36.0,
+    -132.0
+   ],
+   "faces": 21,
+   "material": "grillbars128",
+   "mesh": "Default",
+   "obj": "buildings/tunnel_Default_grillbars128",
+   "texture": "grillbars128",
+   "tris": 45
+  },
+  {
+   "boundsMax": [
+    512.0,
+    128.0,
+    24.0
+   ],
+   "boundsMin": [
+    -510.0,
+    -60.0,
+    -611.0
+   ],
+   "faces": 62,
+   "material": "metal2",
+   "mesh": "Default",
+   "obj": "buildings/tunnel_Default_metal2",
+   "texture": "metal2",
+   "tris": 161
+  },
+  {
+   "boundsMax": [
+    48.0,
+    0.0,
+    71.984
+   ],
+   "boundsMin": [
+    -80.0,
+    -24.0,
+    0.0
+   ],
+   "faces": 11,
+   "material": "tarnish2",
+   "mesh": "Default",
+   "obj": "buildings/tunnel_Default_tarnish1",
+   "texture": "tarnish1",
+   "tris": 27
+  }
+ ]
+}

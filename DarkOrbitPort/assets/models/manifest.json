@@ -1133,6 +1133,12 @@
   "scene": "scenes/hub.json",
   "source": "models/buildings/Hub.wssc"
  },
+ "scenes/loose": {
+  "faces": 61,
+  "parts": 4,
+  "scene": "scenes/loose.json",
+  "source": "models/buildings/Loose.wssc"
+ },
  "scenes/modbay": {
   "faces": 305,
   "parts": 7,
@@ -1186,6 +1192,36 @@
   "parts": 6,
   "scene": "scenes/modtransporter.json",
   "source": "models/buildings/ModTransporter.wssc"
+ },
+ "scenes/modtransporter2": {
+  "faces": 160,
+  "parts": 6,
+  "scene": "scenes/modtransporter2.json",
+  "source": "models/buildings/ModTransporter2.wssc"
+ },
+ "scenes/modtransporter3": {
+  "faces": 160,
+  "parts": 6,
+  "scene": "scenes/modtransporter3.json",
+  "source": "models/buildings/ModTransporter3.wssc"
+ },
+ "scenes/modtransporter4": {
+  "faces": 160,
+  "parts": 6,
+  "scene": "scenes/modtransporter4.json",
+  "source": "models/buildings/ModTransporter4.wssc"
+ },
+ "scenes/tunnel": {
+  "faces": 363,
+  "parts": 8,
+  "scene": "scenes/tunnel.json",
+  "source": "models/buildings/Tunnel.wssc"
+ },
+ "scenes/tunnel2": {
+  "faces": 363,
+  "parts": 8,
+  "scene": "scenes/tunnel2.json",
+  "source": "models/buildings/Tunnel2.wssc"
  },
  "ships/weapons/beamlaser.wt": {
   "boundsMax": [

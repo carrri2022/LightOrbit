@@ -265,9 +265,28 @@ namespace DarkOrbitPort.UI
                         if (over) _focus = i;
                         if (over && click) { Click(); ActivatePause(i); return; }
                     }
-                    if (up) MoveFocus(-1, 6);
-                    if (down) MoveFocus(1, 6);
-                    if (confirm) { Click(); ActivatePause(_focus); break; }
+                    for (int si = 0; si < 2; si++)
+                    {
+                        Rect2 sr = PauseSliderRect(s, si);
+                        bool over = sr.HasPoint(m);
+                        Note("pauseslider" + si, over);
+                        if (over) _focus = 6 + si;
+                        if (over && click)
+                        {
+                            float v = Mathf.Clamp((m.X - sr.Position.X) / sr.Size.X, 0f, 1f);
+                            SetPauseSlider(si, v);
+                            return;
+                        }
+                    }
+                    if (up) MoveFocus(-1, 8);
+                    if (down) MoveFocus(1, 8);
+                    if ((left || right) && _focus >= 6)
+                    {
+                        float cur = _focus == 6 ? Gm.Audio.MusicVolume : Gm.Audio.SfxVolume;
+                        SetPauseSlider(_focus - 6, Mathf.Clamp(Mathf.Round((cur + (right ? 0.1f : -0.1f)) * 10f) / 10f, 0f, 1f));
+                        return;
+                    }
+                    if (confirm && _focus < 6) { Click(); ActivatePause(_focus); break; }
                     if (back) { Click(); Gm.ResumeFromPause(); return; }
                     break;
                 case MenuScreen.Controls:
@@ -387,9 +406,24 @@ namespace DarkOrbitPort.UI
         }
         private static Rect2 PauseBtn(Vector2 s, int i)
         {
-            float h = 470f;
-            float y0 = s.Y * 0.5f - h * 0.5f + 92f;
-            return new Rect2(s.X * 0.5f - 175f, y0 + i * 58f, 350f, 46f);
+            float h = 590f;
+            float y0 = s.Y * 0.5f - h * 0.5f + 78f;
+            return new Rect2(s.X * 0.5f - 175f, y0 + i * 52f, 350f, 42f);
+        }
+
+        private static Rect2 PauseSliderRect(Vector2 s, int i)
+        {
+            float h = 590f;
+            float y0 = s.Y * 0.5f - h * 0.5f + 408f + i * 62f;
+            return new Rect2(s.X * 0.5f - 175f, y0 + 22f, 350f, 16f);
+        }
+
+        private void SetPauseSlider(int index, float value)
+        {
+            float music = Gm.Audio.MusicVolume, sfx = Gm.Audio.SfxVolume;
+            if (index == 0) music = value; else sfx = value;
+            Gm.SetAudioVolumes(music, sfx);
+            Gm.Audio.Play("sounds/bay/beep6", 0.35f, 0.02f);
         }
 
         private void DrawBackdrop(Vector2 s, float tint = 0.55f)
@@ -540,10 +574,10 @@ namespace DarkOrbitPort.UI
         private void DrawPause(Vector2 s, Vector2 m)
         {
             DrawRect(new Rect2(Vector2.Zero, s), new Color(0f, 0.01f, 0.04f, 0.62f), true);
-            float w = 450f, h = 470f;
+            float w = 450f, h = 590f;
             Rect2 panel = new Rect2(s.X * 0.5f - w * 0.5f, s.Y * 0.5f - h * 0.5f, w, h);
             Ui.Panel(this, panel, new Color(0.03f, 0.06f, 0.13f, 0.96f), new Color(0.5f, 0.72f, 0.98f, 0.9f), 2f);
-            Ui.TextShadow(this, new Vector2(panel.Position.X, panel.Position.Y + 52f), "PAUSED", 38, new Color(1f, 0.86f, 0.45f), HorizontalAlignment.Center, w);
+            Ui.TextShadow(this, new Vector2(panel.Position.X, panel.Position.Y + 48f), "PAUSED", 36, new Color(1f, 0.86f, 0.45f), HorizontalAlignment.Center, w);
             string[] labels =
             {
                 T("menus/main/resume", "Resume"), T("menus/main/save", "Save"), T("menus/main/load", "Load"),
@@ -555,6 +589,20 @@ namespace DarkOrbitPort.UI
                 Rect2 r = PauseBtn(s, i);
                 bool enabled = i != 2 || hasSave;
                 Ui.Button(this, r, labels[i], Hover(m, r) || _focus == i, enabled, i == 0, 19);
+            }
+            string[] sliders = { "MUSIC VOLUME", "SFX VOLUME" };
+            float[] vals = { Gm.Audio.MusicVolume, Gm.Audio.SfxVolume };
+            for (int si = 0; si < 2; si++)
+            {
+                Rect2 sr = PauseSliderRect(s, si);
+                bool hov = sr.Grow(6f).HasPoint(m) || _focus == 6 + si;
+                Ui.Text(this, new Vector2(panel.Position.X + 55f, sr.Position.Y - 9f), sliders[si], 15, hov ? new Color(1f, 0.88f, 0.5f) : new Color(0.78f, 0.86f, 0.98f));
+                Ui.Text(this, new Vector2(panel.Position.X + 50f, sr.Position.Y - 9f), Mathf.RoundToInt(vals[si] * 100f) + "%", 15, hov ? new Color(1f, 0.88f, 0.5f) : new Color(0.78f, 0.86f, 0.98f), HorizontalAlignment.Right, w - 100f);
+                Ui.Panel(this, sr, new Color(0.1f, 0.15f, 0.24f, 0.95f), hov ? new Color(0.7f, 0.9f, 1f) : new Color(0.35f, 0.5f, 0.7f, 0.8f), 1.5f);
+                float fill = Mathf.Clamp(vals[si], 0f, 1f) * sr.Size.X;
+                if (fill > 1f) DrawRect(new Rect2(sr.Position.X, sr.Position.Y, fill, sr.Size.Y), new Color(0.42f, 0.72f, 1f, 0.9f), true);
+                float kx = sr.Position.X + fill;
+                DrawRect(new Rect2(kx - 4f, sr.Position.Y - 5f, 8f, sr.Size.Y + 10f), hov ? Colors.White : new Color(0.8f, 0.9f, 1f), true);
             }
             // Original hud.setPausedMessage: paused1 + pause key + paused2 (messages.cfg /hud).
             string p1 = Gm.Scripts.HudText("paused1"); if (string.IsNullOrEmpty(p1)) p1 = "-PAUSED- Press ";

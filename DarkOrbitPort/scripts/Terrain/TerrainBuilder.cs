@@ -16,7 +16,9 @@ namespace DarkOrbitPort.Terrain
         // Sheet layout shared with tools/terrain_bake.py (8x8 tiles of 64 px on a 512 px sheet).
         private const int AtlasCols = 8;
         private const int AtlasTiles = AtlasCols * AtlasCols;
-        private const float UvInset = 0.5f;     // TTILESET.AddTile half pixel inset
+        // Wider inset than the original 0.5 px: mipmap filtering then cannot sample the
+        // neighbouring 64x64 atlas tile and darken the seam between terrain tiles.
+        private const float UvInset = 1.5f;
 
         public static Node3D Build(MapData map)
         {
@@ -165,6 +167,7 @@ namespace DarkOrbitPort.Terrain
                 // headlight, so distant enemies stay hidden in the darkness.  The
                 // baked tile texture and map vertex colours are the albedo.
                 var mat = Models.Mat(tex, Colors.White, 0.95f, unshaded: false);
+                mat.Roughness = 0.92f;
                 mat.VertexColorUseAsAlbedo = true;
                 mat.CullMode = BaseMaterial3D.CullModeEnum.Disabled;
                 mat.TextureFilter = BaseMaterial3D.TextureFilterEnum.LinearWithMipmapsAnisotropic;
