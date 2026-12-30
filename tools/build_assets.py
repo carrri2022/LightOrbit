@@ -7,7 +7,8 @@ DarkOrbitPort/assets:
     textures/  PNG/JPEG textures (original names, .wjp -> .jpg, .wpg -> .png)
                plus RGBA projectile sprites merged from <image> + <image>_alpha
     audio/     WAV sound effects (from .wwv containers)
-    models/    Wavefront OBJ + MTL for every .wt model (PWT bitfield format)
+    models/    Wavefront OBJ + MTL for every .wt model (PWT bitfield format) and
+               the original .wsgo enemy/boss/landing-pad meshes (VIPM format)
     data/      decoded game configs (items.dat, bayconfig.dat, baybmps.dat,
                messages.cfg, dark.cfg, orbit.cfg, objects.cfg) and binary
                terrain maps (maps/*.dat, DAT101A)
@@ -30,6 +31,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import wld3  # noqa: E402
 import pwt  # noqa: E402
+import wsgo_mesh  # noqa: E402
 import font_medium  # noqa: E402
 import terrain_bake  # noqa: E402
 
@@ -205,6 +207,52 @@ def convert(rel: str, raw: bytes, out_dir: str, stats: Dict[str, int], models_ma
             stats["dat"] += 1
         return
 
+    # WTStudio .wsgo geometry (VIPM): original enemy/boss meshes and the
+    # repair bay landing pad. Other .wsad/.wssc scenes remain unsupported.
+    if ext.lower() == ".wsgo":
+        lrel = rel.replace("\\", "/").lower()
+        base_name = os.path.basename(lrel)
+        enemy_names = ("efighter.wsgo", "ehider.wsgo", "ebonker.wsgo", "eturret.wsgo",
+                       "esapper.wsgo", "ecarrier.wsgo")
+        boss_names = ("ebosseggsac.wsgo", "ebosshead.wsgo", "ebossleftclaw.wsgo",
+                      "ebossleftspawntube.wsgo", "ebossmain.wsgo", "ebossrightclaw.wsgo",
+                      "ebossrightspawntube.wsgo")
+        out_rel = None
+        if lrel.startswith("models/enemies/"):
+            if base_name in enemy_names or base_name in boss_names:
+                out_rel = os.path.join("models", "enemies", os.path.splitext(base_name)[0] + ".obj")
+        elif lrel == "models/resources/landing pad.wsgo":
+            out_rel = os.path.join("models", "buildings", "landingpad.obj")
+        if out_rel:
+            wf, members = decode_wld(raw, rel)
+            if wf is None or not members:
+                stats["failed"] += 1
+                return
+            try:
+                geom, meshes = wsgo_mesh.decode_meshes(members[0][1])
+            except Exception as exc:  # noqa: BLE001
+                print("  ! WSGO parse error %s: %s" % (rel, exc))
+                stats["failed"] += 1
+                return
+            obj_path = os.path.join(out_dir, out_rel)
+            os.makedirs(os.path.dirname(obj_path), exist_ok=True)
+            wsgo_mesh.write_obj(obj_path, meshes, base_name)
+            import numpy as np
+            all_v = np.vstack([m["V"] for m in meshes])
+            models_manifest[os.path.splitext(out_rel.replace("\\", "/"))[0]] = {
+                "obj": out_rel.replace("\\", "/"),
+                "textures": [],
+                "verts": int(len(all_v)),
+                "faces": int(sum(len(m["faces"]) for m in meshes)),
+                "boundsMin": [float(x) for x in all_v.min(0)],
+                "boundsMax": [float(x) for x in all_v.max(0)],
+                "source": rel,
+            }
+            stats["models"] += 1
+        else:
+            stats["skipped"] += 1
+        return
+
     # WTStudio sub-mesh containers (.wsbm) carry the original bitmap skins
     # (enemy hulls, player ship hulls, engine and building textures).
     if ext.lower() == ".wsbm":
@@ -226,7 +274,7 @@ def convert(rel: str, raw: bytes, out_dir: str, stats: Dict[str, int], models_ma
                 stats["skipped"] += 1
         return
 
-    # .wsad / .wssc / .wsmo / .wsgo (WTStudio actor/scene files), .wswv, .cab
+    # .wsad / .wssc / .wsmo (WTStudio actor/scene/motion files), .cab
     stats["skipped"] += 1
 
 

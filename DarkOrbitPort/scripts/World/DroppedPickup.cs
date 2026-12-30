@@ -47,15 +47,21 @@ namespace DarkOrbitPort.World
             }
             else if (dropName.StartsWith("EnergyPower"))
             {
-                model = "models/pickupitems/power1.wt";
-                tex = "models/pickupitems/power1";
+                model = "models/powerups/enginepowerup.wt";
+                tex = "models/powerups/powerups";
+                size = 6.5f;
+            }
+            else if (dropName.StartsWith("ShieldPower"))
+            {
+                model = "models/powerups/shieldpowerup.wt";
+                tex = "models/powerups/powerups";
                 size = 6.5f;
             }
             else
             {
-                // ShieldPower and HealthPower use the second original power pickup model.
-                model = "models/pickupitems/power2.wt";
-                tex = "models/pickupitems/power2";
+                // HealthPower uses its own original pickup model.
+                model = "models/powerups/healthpowerup.wt";
+                tex = "models/powerups/powerups";
                 size = 6.5f;
             }
 

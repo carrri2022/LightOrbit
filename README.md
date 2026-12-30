@@ -116,13 +116,17 @@ Buttons are bound by `scripts/Core/Controls.cs` from the `keys` section of
   - Enemy weapon stats, pain/attack/activate/death sounds and drop tables come
     from `objects.cfg`. On death the game rolls the drop list once and spawns at
     most one collectible or `DroppedRes` crystal patch at the kill point, like
-    `nme.DropStuff`. Energy, shield and health pickups use the original Power1 /
-    Power2 pickup models, rise to the flight plane, spin, and only give their
-    bonus when the player flies into them. Kills do not add cargo directly.
+    `nme.DropStuff`. Energy, shield and health pickups use their original
+    `enginepowerup` / `shieldpowerup` / `healthpowerup` models, rise to the
+    flight plane, spin, and only give their bonus when the player flies into
+    them. Kills do not add cargo directly.
 - **IceBug boss** (`/Bosses/IceBug`): body, head, two claws, two spawn tubes,
   egg sac. Independent hit zones, head bolts, claw swipes, larva spawning,
   egg-sac healing; destroying the body ends the fight and unlocks the launch
-  pads. Uses the original `EBoss*` textures.
+  pads. Uses the original decoded `EBoss*` `.wsgo` meshes and textures.
+- Enemy fighters, bonkers, hiders, turrets and the boss use the original
+  decoded `.wsgo` VIPM geometry from `models/enemies/resources` and
+  `models/enemies/bugboss/resources` with the original per-tier skins.
 - Pickups: Key cards, hull blueprints (`Hull2-4`), engines (`Engine3/4`),
   power cells, techno relic, canister, fusion drop, explosives cache, abandoned
   processor. Unlock triggers (`action 15`) and the hub Hell Cannon gift
@@ -132,10 +136,12 @@ Buttons are bound by `scripts/Core/Controls.cs` from the `keys` section of
 
 ### Repair Bay and economy
 - Fly within about 12 units of the **Repair Bay** map point to dock as in
-  `repairBay.update` (no key press). The ship is pulled in and turns to the bay
-  heading, then hull, shield and energy are fully restored and cargo is banked
-  into Malidium (the single shop currency). Leaving places the ship at the
-  original `shipLeavingOffset` (10, 0, 10) from the bay.
+  `repairBay.update` (no key press). The pad uses the original map model
+  (`models/landing pad.wsad` -> `landing pad.wsgo` VIPM mesh) with the original
+  `RepairbayFloor` texture. The ship is pulled in and turns to the bay heading,
+  then hull, shield and energy are fully restored and cargo is banked into
+  Malidium (the single shop currency). Leaving places the ship at the original
+  `shipLeavingOffset` (10, 0, 10) from the bay.
 - Shop categories: Primary, Secondary, Shields, Engines, Hulls, Cargo pods.
   Buy items that were unlocked by pickups/triggers, equip weapons into allowed
   gun mounts (mount count from `bayconfig.dat`), remove a gun from slot 2-4,
@@ -164,10 +170,10 @@ DarkOrbitPort/
 ├── assets/
 │   ├── data/                  # items.dat bayconfig.dat maps/*.dat cfg/*.cfg
 │   │                          # + baked terrain_<map>.json tile maps
-│   ├── models/                # 64 .wt models as OBJ + MTL + manifest.json
+│   ├── models/                # 64 .wt models + 14 original .wsgo meshes as OBJ + manifest.json
 │   ├── textures/              # 369 original textures (PNG/JPG) + merged RGBA shots
 │   │   └── terrain/           # baked 512x512 terrain tile atlases (8x8 tiles)
-│   └── audio/                 # 102 WAV sounds decoded from .wwv
+│   └── audio/                 # 102 WAV sounds decoded from .wwv + music/*.wav
 ├── scenes/main/Main.tscn      # root scene (see scenes/README.md)
 └── scripts/
     ├── Core/    Assets, AudioManager, Controls, GameManager, Main, Models, SaveSystem
@@ -175,7 +181,7 @@ DarkOrbitPort/
     ├── Terrain/ MapLoader, TerrainBuilder
     ├── Entities/ PlayerController, EnemyAI, BossController
     ├── Combat/  Projectile
-    ├── World/   TriggerZone, Pickup, GroundResource, RepairBay
+    ├── World/   TriggerZone, Pickup, GroundResource, RepairBay, TransporterGate
     └── UI/      UiUtil, BitmapFont, HudLayer, MenuUI, RepairBayUI
 ```
 
@@ -190,6 +196,8 @@ Assets are loaded directly at runtime with `FileAccess` / `Image` /
 | :--- | :--- |
 | `tools/wld3.py` | Decoder for the WLD3 XOR-obfuscated WildTangent container format |
 | `tools/pwt.py` | Decoder for PWT `.wt` model files and Wavefront OBJ exporter |
+| `tools/wsgo_mesh.py` | Decoder for `.wsgo`/`.wbgo` geom VIPM meshes and OBJ exporter |
+| `tools/render_music.py` | Decodes `.wmd` MIDI containers and renders them to WAV with TinySoundFont + a GM SoundFont |
 | `tools/map_parser.py` | Decoder for `maps/*.wdat` (DAT101A terrain) with world-space object positions |
 | `tools/terrain_bake.py` | Reproduces the original `TileTree.getTile` brush blend and bakes 8x8 tile atlases per map |
 | `tools/cfgscript.py` | Python parser for the Dark Orbit config scripts |
@@ -202,23 +210,40 @@ Rebuild every asset from the original archive:
 python3 tools/build_assets.py            # reads Wildtangent_Dark_Orbit_1.0_Setup.zip
 ```
 
-Output of the last run: 369 textures, 102 audio files, 64 models, 13 configs
-(plus the generated `medium.cfg`), 9 data/map files, 13 merged RGBA
-effect/projectile sprites, 77 colour-keyed UI textures, terrain tile atlases
-(15 sheets, 767 tiles) and 6 `terrain_<map>.json` files, 0 failures.
+Output of the last run: 369 textures, 102 audio files, 64 `.wt` + 14 `.wsgo`
+models, 13 configs (plus the generated `medium.cfg`), 9 data/map files,
+13 merged RGBA effect/projectile sprites, 77 colour-keyed UI textures, terrain
+tile atlases (15 sheets, 767 tiles) and 6 `terrain_<map>.json` files, 0
+failures. The 5 `.wmd` songs live in `assets/audio/music/` (rendered
+separately by `tools/render_music.py`).
+
+Music tracks are rendered separately from the original `.wmd` MIDI files
+(requires `tinysoundfont` and a GM SoundFont such as GeneralUser GS):
+
+```bash
+PYTHONPATH=/tmp/pylib python3 tools/render_music.py --out /tmp/music16 \
+  --rate 16000 --sf2 /tmp/sf/GeneralUser-GS.sf2
+cp /tmp/music16/*.wav DarkOrbitPort/assets/audio/music/
+```
 
 Notes on formats:
 
 - `.wt` models use the PWT bitfield format; all 64 models parse with
   `consumed == total`.
-- `.wsad` / `.wssc` / `.wsgo` / `.wsmo` animated actor/buildings containers are
-  not supported, so enemies, the boss, projectiles, buildings (`.wssc` scenes)
-  and the hub station use hand-built procedural meshes with the original
-  `models/*.jpg` skins. Static `.wt` models are rendered directly at true
-  scale from the map data: spires, steel doors, fake walls, power buttons and
-  icons, pickups (keys, canisters, power cells, ship/engine blueprints, the
-  abandoned processor wreck), the ground resource pile / crystal models, the
-  hull 602-604 ship pickup meshes and the repair bay parts.
+- `.wsgo` files use the WildTangent VIPM geometry format. The decoder reads
+  the bone/material header, byte-planar 16-bit quantized positions/normals/UVs
+  and triangle list. Enemies (`EFighter`, `EHider`, `EBonker`, `ETurret`), the
+  IceBug boss parts (`EBossMain`, `EBossHead`, claws, tubes, egg sac) and the
+  Repair Bay landing pad (`models/resources/landing pad.wsgo`) are converted to
+  OBJ and rendered with their original skins. Projectiles, the player hull 601,
+  the hub station and the remaining `.wssc` scene buildings still use
+  procedural meshes with the original textures because `.wssc` scene/BSP data
+  is not decoded.
+- Static `.wt` models are rendered directly at true scale from the map data:
+  spires, steel doors, fake walls, power buttons and icons, pickups (keys,
+  canisters, power cells, ship/engine blueprints, the abandoned processor wreck,
+  the original engine/shield/health power-up drops), the ground resource pile /
+  crystal models, the hull 602-604 ship pickup meshes and the repair bay parts.
 - Enemy skins are the exact original ones from each enemy's `.wsad` actor
   definition (e.g. `IFighter` -> `EFighter_pink`, `IHider2` -> `EHider_green`,
   `ITurret3` -> `ETurret_red`, `MiniBonker` -> `EBonker_yellow`).
@@ -276,11 +301,19 @@ Notes on formats:
     (hum) loop, three shrinking phase-field spheres using the original
     `phasefieldtexture`, a fade to black, then `telepop` when the load screen
     appears. The destination comes from the trigger's `msg` level number.
+  - Local gate triggers (action 12, `ta_teleportStart`) run the same warp
+    effect and move the ship to the linked action 13 (`ta_teleportEnd`)
+    destination with the same `trigLink`, matching `Trigger.findTargetObject`
+    (gates return to the base marker or the boss-area entrance).
   - Repair Bay and menus use the original Bay/Menu sounds: select/buy `beep`,
     equip/unequip `beep3`, bay start `base/startup` and `menu`; menu click
     `beep4`, hover `beep6`, enter `menuup`, exit `menudown`; failed bay actions
     use `beep3` with a text notice.
-  - MIDI music (`sounds/darkorbit*.wmd`) is still skipped.
+  - Music: the five original `sounds/darkorbit*.wmd` MIDI tracks are rendered to
+    looping WAVs (`assets/audio/music/`). Map Trigger action 25 plays the
+    music named by its `SoundHeader` (`/Sounds/Music/fighterboss`, `hiderboss`,
+    `bigboss`, ...), and the ending sequence plays `darkorbit.wmd`, matching
+    `cSoundManager.playMusic` and `TSCRIPTEDSEQUENCE`.
 
 ---
 
@@ -303,26 +336,31 @@ Notes on formats:
 - **No visual review of the UI was possible in the build environment** (no GPU
   or display). All drawing code executes cleanly in the headless smoke test, but
   layout and look should be checked on a real machine.
-- Actor models (`.wsad` / `.wsgo` / `.wsmo`, embedded in `.wssc` scenes) are
-  not decoded: enemies (fighter, bonker, hider, turret), the boss, projectiles,
-  the `.wssc` buildings on the ice map and the hub station are still
-  procedural approximations textured with the original skins. Player hulls
-  602-604 use the original ship pickup `.wt` meshes; hull 601 is procedural.
+- Enemy, boss and Repair Bay landing-pad meshes are the decoded original
+  `.wsgo` geometry. `.wssc` scene/BSP data (the `ModTransporter*.wssc`
+  teleporter buildings, `ModTower`, `ModSpawn`, the hub station and the `ModBay`
+  interior) is still not decoded, so teleporter gates are a textured
+  construction using the original `ModTransporter` material set (`pad`,
+  `gdoor`, `panel_128`, `paintB3`, `tech_blue`, `shield`, `Catwalk`, `light_64`)
+  and the gate positions/rotations from the maps. Player hulls 602-604 use the
+  original ship pickup `.wt` meshes; hull 601 and projectiles are procedural.
 - Static props, spires, doors, fake walls, power buttons, icons and pickups are
   drawn from the original `.wt` meshes at their map position, rotation and
   true scale (no collision on decor props).
 - The hub map hides every terrain patch in the original data, so it is shown
   as a flat station floor; the original hub is a `.wssc` scene.
 - Triggers, switches, camera triggers, moving platforms and `ISleeper` props are
-  gameplay/decorative objects without a rendered model. Local action 12/13
-  teleport pairs and the original teleporter gate meshes (`ModTransporter.wssc`)
-  are not rendered; only the warp sequence and the level-exit teleporter are
-  implemented.
+  gameplay/decorative objects without a rendered model. Local action 12 gate
+  triggers run the warp effect and teleport to the linked action 13 marker;
+  the teleporter gate visuals use the original map positions but approximate
+  the undecoded `.wssc` geometry.
 - Level gating is relaxed: every end-level teleport can be used at any time so
   the whole campaign is always traversable. Unlock triggers still need their
   original flags when the script defines them.
 - Terrain contact slows the ship and pushes it back instead of killing it.
-- MIDI music is not converted; only WAV sound effects and ambience play.
+- Music is rendered from the original MIDI with a General User GS SoundFont
+  at 16 kHz stereo; the in-game playback can be checked only on a machine with
+  audio output (the build environment is headless).
 - The in-flight HUD and the Repair Bay screen now use the original artwork and
   layout (bay pieces from `composite.wpg`, positions from the `rbay` classes).
   The menus (title, difficulty, pause, load, controls, victory, quit confirm)
@@ -330,11 +368,11 @@ Notes on formats:
 - The Repair Bay equips items by selecting an owned item and clicking a slot on
   the ship diagram (the original drags it there); the Reclaim button is shown
   but selling is not implemented. The bay panel art is the original sheet, but
-  the bay building itself (`ModBay.wssc`) is still a simplified pad with the
-  original arm and floor textures.
-  Enemy, boss, projectile and `.wssc` building models are still procedural (see
-  above). `.wsgo` containers unpack to `.wbgo` geometry with a bone hierarchy,
-  but the `.wbgo` vertex layout is not decoded yet.
+  the bay building uses the original `landing pad.wsgo` model with the original
+  floor texture; the undecoded `ModBay.wssc` interior scene is not rendered in
+  world view.
+  Enemy and boss meshes are the original decoded `.wsgo` meshes; projectile and
+  remaining `.wssc` building models are still procedural (see above).
 
 ---
 

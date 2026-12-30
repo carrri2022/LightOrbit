@@ -105,6 +105,7 @@ namespace DarkOrbitPort.Core
         private readonly List<(float Time, Vector3 Pos, float Size)> _delayedFx = new List<(float, Vector3, float)>();
         private bool _smoke;
         private int _smokeStep;
+        public int GateCount;
         private float _smokeTimer;
         public string LoadImage => _loadImage;
         public float TransitionTimer => _pendingLevelTimer;
@@ -112,6 +113,8 @@ namespace DarkOrbitPort.Core
         // Teleporter warp sequence (TSCRIPTEDSEQUENCE tunnel: rings + phase field + fade).
         public float WarpFade { get; private set; }
         private int _warpTarget;
+        private bool _warpLocal;
+        private Vector3 _warpLocalDest;
         private float _warpTimer;
         private readonly List<MeshInstance3D> _warpSpheres = new List<MeshInstance3D>();
         private readonly List<StandardMaterial3D> _warpMats = new List<StandardMaterial3D>();
@@ -744,6 +747,7 @@ namespace DarkOrbitPort.Core
 
         private void ClearLevel()
         {
+            Audio.StopMusic();
             foreach (var e in Enemies) if (IsInstanceValid(e)) e.QueueFree();
             if (Boss != null && IsInstanceValid(Boss)) Boss.QueueFree();
             Boss = null;
@@ -758,6 +762,7 @@ namespace DarkOrbitPort.Core
             _dockingBay = null;
             Bays.Clear();
             Triggers.Clear();
+            GateCount = 0;
             _diagDescs.Clear();
             _delayedFx.Clear();
             foreach (Node n in WorldRoot.GetChildren())
@@ -854,6 +859,13 @@ namespace DarkOrbitPort.Core
                 Enemies.Add(e);
                 return;
             }
+            if (desc.StartsWith("ModTransporter", StringComparison.Ordinal))
+            {
+                // Original teleporter building scene (models/buildings/ModTransporter*.wssc).
+                WorldRoot.AddChild(new TransporterGate(this, o));
+                GateCount++;
+                return;
+            }
             if (o.Has("action"))
             {
                 if (desc == "ISleeper") return;
@@ -937,11 +949,33 @@ namespace DarkOrbitPort.Core
             if (target == LevelIndex && target != 1 && target != 2) return;
             if (State == GameState.Warp || State == GameState.Transition) return;
             _warpTarget = target;
+            _warpLocal = false;
             _warpTimer = 0f;
             WarpFade = 0f;
             State = GameState.Warp;
             Audio.SetEngine(0f);
             Audio.SetWorldAmbient("", null);
+            Audio.Play(Scripts.Sound("/Sounds/Effects/teleport", "sounds/effects/teleport3"), 0.55f, 0.03f);
+            Audio.Play(Scripts.Sound("/Sounds/Effects/telering", "sounds/effects/swosh"), 0.5f, 0.03f);
+            Audio.StartFxLoop(Scripts.Sound("/Sounds/Effects/telehum", "sounds/effects/hum"), 0.35f);
+            SpawnWarpFx();
+        }
+
+        /// <summary>
+        /// Trigger action 12 (ta_teleportStart): original paired gate teleport within the
+        /// current map. The destination is the action 13 (ta_teleportEnd) trigger with the
+        /// same trigLink (see Trigger.findTargetObject). Runs the same tunnel/warp effect
+        /// as a level teleport, then places the ship at the partner trigger.
+        /// </summary>
+        public void StartLocalTeleport(Vector3 dest)
+        {
+            if (State == GameState.Warp || State == GameState.Transition) return;
+            _warpLocal = true;
+            _warpLocalDest = new Vector3(dest.X, Map.PlayHeight, dest.Z);
+            _warpTimer = 0f;
+            WarpFade = 0f;
+            State = GameState.Warp;
+            Audio.SetEngine(0f);
             Audio.Play(Scripts.Sound("/Sounds/Effects/teleport", "sounds/effects/teleport3"), 0.55f, 0.03f);
             Audio.Play(Scripts.Sound("/Sounds/Effects/telering", "sounds/effects/swosh"), 0.5f, 0.03f);
             Audio.StartFxLoop(Scripts.Sound("/Sounds/Effects/telehum", "sounds/effects/hum"), 0.35f);
@@ -1010,10 +1044,20 @@ namespace DarkOrbitPort.Core
             {
                 Audio.StopFxLoop();
                 Audio.Play(Scripts.Sound("/Sounds/Effects/telepop", "sounds/effects/telepop"), 0.6f, 0.03f);
-                int target = _warpTarget;
                 ClearWarpSpheres();
                 WarpFade = 0f;
-                StartLevelTransition(target);
+                if (_warpLocal)
+                {
+                    _warpLocal = false;
+                    Player.Pos = _warpLocalDest;
+                    Player.Velocity = Vector3.Zero;
+                    Player.CurSpeed = 0f;
+                    State = GameState.Playing;
+                }
+                else
+                {
+                    StartLevelTransition(_warpTarget);
+                }
             }
         }
 
@@ -1065,6 +1109,34 @@ namespace DarkOrbitPort.Core
                 GD.Print($"[Smoke] auto-dock flow: docked={docked} state={State} left={left} pos={Player.Pos}");
                 _dockCooldown = 0f;
             }
+            bool meshesOk = Assets.HasModel("enemies/efighter") && Assets.HasModel("enemies/ehider") &&
+                Assets.HasModel("enemies/ebonker") && Assets.HasModel("enemies/eturret") &&
+                Assets.HasModel("enemies/ebossmain") && Assets.HasModel("enemies/ebosseggsac") &&
+                Assets.HasModel("models/buildings/landingpad");
+            bool musicFiles = FileAccess.FileExists("res://assets/audio/music/darkorbit.wav") &&
+                FileAccess.FileExists("res://assets/audio/music/darkorbitboss.wav") &&
+                FileAccess.FileExists("res://assets/audio/music/darkorbitboss2.wav") &&
+                FileAccess.FileExists("res://assets/audio/music/darkorbitboss3.wav") &&
+                FileAccess.FileExists("res://assets/audio/music/darkorbitboss4.wav");
+            string musicBefore = Audio.MusicKey;
+            var mtr = Triggers.Find(t => t.Action == TriggerZone.ActPlayMusic && !t.Fired);
+            if (mtr != null) FireTrigger(mtr);
+            string musicAfter = Audio.MusicKey;
+            var lt = Triggers.Find(t => t.Action == TriggerZone.ActTeleportStart && t.TrigLink != 0);
+            TriggerZone ltDest = lt != null ? Triggers.Find(o => o != lt && o.Action == TriggerZone.ActTeleportEnd && o.TrigLink == lt.TrigLink) : null;
+            bool localTp = false;
+            float localDist = -1f;
+            if (lt != null && ltDest != null)
+            {
+                Vector3 want = ltDest.Pos;
+                FireTrigger(lt);
+                int lf = 0;
+                while (State == GameState.Warp && lf++ < 200) UpdateWarp(1f / 60f);
+                float dx = Player.Pos.X - want.X, dz = Player.Pos.Z - want.Z;
+                localDist = Mathf.Sqrt(dx * dx + dz * dz);
+                localTp = State == GameState.Playing && localDist < 1.5f;
+            }
+            GD.Print($"[Smoke] original assets: meshes={meshesOk} gates={GateCount} musicFiles={musicFiles} musicTrigger={musicBefore}->{musicAfter} localTeleport={localTp} dist={localDist:0.0}");
             StartTeleport(2);
             int wf = 0;
             while (State == GameState.Warp && wf++ < 200) UpdateWarp(1f / 60f);
@@ -1098,12 +1170,29 @@ namespace DarkOrbitPort.Core
             }
         }
 
+        /// <summary>Maps an orbit.cfg music sound path (sounds/darkorbitboss.wmd) to its rendered track key.</summary>
+        public static string MusicKeyForPath(string path)
+        {
+            if (string.IsNullOrEmpty(path)) return "";
+            string p = path.Replace('\\', '/');
+            int slash = p.LastIndexOf('/');
+            if (slash >= 0) p = p.Substring(slash + 1);
+            int dot = p.LastIndexOf('.');
+            if (dot > 0) p = p.Substring(0, dot);
+            p = p.ToLowerInvariant();
+            if (p == "darkorbit" || p == "darkorbitboss" || p == "darkorbitboss2" ||
+                p == "darkorbitboss3" || p == "darkorbitboss4") return p;
+            return "";
+        }
+
         public void TriggerVictory()
         {
             if (State == GameState.Victory) return;
             BossDefeated = true;
             State = GameState.Victory;
             Audio.Play("sounds/effects/powerboost", 0.7f, 0.05f);
+            // Original ending sequence (TSCRIPTEDSEQUENCE): plays sounds/darkorbit.wmd.
+            Audio.PlayMusic("darkorbit");
             MenuUi.Open(MenuScreen.Victory);
             SaveGameInternal(true);
         }
@@ -1910,6 +1999,34 @@ namespace DarkOrbitPort.Core
                     break;
                 case TriggerZone.ActPlaySound:
                     if (!string.IsNullOrEmpty(t.Msg)) Audio.Play(Assets.StripExt(t.Msg), 0.6f, 0.04f);
+                    break;
+                case TriggerZone.ActPlayMusic:
+                {
+                    // Original Trigger action 25: SoundHeader names /Sounds/Music/<key>.
+                    string musicPath = Scripts.Sound(t.SoundHeader, t.SoundHeader);
+                    string key = MusicKeyForPath(musicPath);
+                    if (!string.IsNullOrEmpty(key)) Audio.PlayMusic(key);
+                    break;
+                }
+                case TriggerZone.ActTeleportStart:
+                {
+                    // Original paired gate teleport: action 12 -> matching action 13
+                    // destination trigger with the same trigLink.
+                    TriggerZone dest = null;
+                    foreach (var other in Triggers)
+                    {
+                        if (other != t && other.Action == TriggerZone.ActTeleportEnd &&
+                            t.TrigLink != 0 && other.TrigLink == t.TrigLink)
+                        {
+                            dest = other;
+                            break;
+                        }
+                    }
+                    if (dest != null) StartLocalTeleport(dest.Pos);
+                    break;
+                }
+                case TriggerZone.ActTeleportEnd:
+                    // Destination marker only; the action 12 trigger moves the ship here.
                     break;
                 case TriggerZone.ActUberTrigger:
                     foreach (var other in Triggers)

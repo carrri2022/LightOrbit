@@ -12,6 +12,7 @@ namespace DarkOrbitPort.World
         public float Range;
         public int Action;
         public string Msg = "";
+        public string SoundHeader = "";
         public float MsgTime;
         public bool UseOnce;
         public int ReqFlags, ExclFlags, GiveFlags;
@@ -19,6 +20,7 @@ namespace DarkOrbitPort.World
         public float MiscFloat2;
         public float VecX, VecY, VecZ;
         public int UberLink;
+        public int TrigLink;
         public bool Fired;
         public bool Enabled = true;
 
@@ -43,8 +45,10 @@ namespace DarkOrbitPort.World
         public static bool IsHandledAction(int action)
         {
             return action == ActEndLevel || action == ActBriefing || action == ActBindSpawn ||
+                   action == ActTeleportStart || action == ActTeleportEnd ||
                    action == ActUnlockItem || action == ActGiveItem || action == ActScriptedSeq ||
-                   action == ActGiveFlags || action == ActUberTrigger || action == ActSetCamera;
+                   action == ActGiveFlags || action == ActUberTrigger || action == ActSetCamera ||
+                   action == ActPlayMusic;
         }
 
         public TriggerZone(MapObject o)
@@ -55,6 +59,7 @@ namespace DarkOrbitPort.World
             Range = o.F("range", 0f);
             Action = o.I("action", 0);
             Msg = o.S("msgString", "") ?? "";
+            SoundHeader = o.S("SoundHeader", "") ?? "";
             MsgTime = o.F("msgTime", 0f);
             UseOnce = o.I("useOnce", 0) != 0;
             ReqFlags = o.I("reqFlags", 0);
@@ -66,6 +71,7 @@ namespace DarkOrbitPort.World
             VecY = o.F("miscVecY");
             VecZ = o.F("miscVecZ");
             UberLink = o.I("uberLink", 0);
+            TrigLink = o.I("trigLink", 0);
         }
     }
 }

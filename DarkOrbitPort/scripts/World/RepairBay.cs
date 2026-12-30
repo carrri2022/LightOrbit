@@ -26,16 +26,27 @@ namespace DarkOrbitPort.World
             gm.WorldRoot.AddChild(Node);
             Node.Position = Pos;
 
-            var floorMat = Models.Mat(Assets.Texture("models/RepairbayFloor"), new Color(0.7f, 0.78f, 0.9f), 0.6f);
-            var pad = Models.Cyl(Node, 13f, 14f, 0.7f, new Vector3(0f, -0.4f, 0f), floorMat);
-            pad.Name = "Pad";
-            var armMat = Models.Mat(Assets.Texture("models/RepairBayArm_128"), new Color(0.8f, 0.85f, 0.95f), 0.5f);
-            Models.Box(Node, new Vector3(1.6f, 9f, 1.6f), new Vector3(-13f, 4.5f, -3f), armMat);
-            Models.Box(Node, new Vector3(1.6f, 9f, 1.6f), new Vector3(13f, 4.5f, -3f), armMat);
-            Models.Box(Node, new Vector3(27f, 1.2f, 1.6f), new Vector3(0f, 9.5f, -3f), armMat);
-            var glowMat = Models.Flat(new Color(0.3f, 0.9f, 1f, 0.85f), true, true);
-            Models.Sphere(Node, 1.1f, new Vector3(-11f, 8.8f, -3f), glowMat);
-            Models.Sphere(Node, 1.1f, new Vector3(11f, 8.8f, -3f), glowMat);
+            var floorMat = Models.Mat(Assets.Texture("models/RepairbayFloor"), new Color(0.82f, 0.86f, 0.95f), 0.6f);
+            // Original map Repair Bay object model: models/landing pad.wsad -> landing pad.wsgo
+            // (decoded VIPM octagonal pad with the original RepairbayFloor texture).
+            var padMesh = Assets.ObjMesh("models/buildings/landingpad");
+            if (padMesh != null)
+            {
+                floorMat.CullMode = BaseMaterial3D.CullModeEnum.Disabled;
+                var pad = new MeshInstance3D
+                {
+                    Name = "LandingPad",
+                    Mesh = padMesh,
+                    MaterialOverride = floorMat,
+                    Position = new Vector3(0f, -1.1f, 0f),
+                };
+                Node.AddChild(pad);
+            }
+            else
+            {
+                var pad = Models.Cyl(Node, 13f, 14f, 0.7f, new Vector3(0f, -0.4f, 0f), floorMat);
+                pad.Name = "Pad";
+            }
         }
     }
 }

@@ -217,6 +217,24 @@ namespace DarkOrbitPort.Entities
             var mEye = Models.Flat(new Color(1f, 0.2f, 0.15f), true);
             var mGlow = Models.Flat(Kind == EnemyKind.Hider ? new Color(0.75f, 0.5f, 1f) : new Color(1f, 0.55f, 0.2f), true);
 
+            // Original VIPM enemy geometry decoded from models/enemies/resources/*.wsgo
+            // (EFighter/EHider/EBonker/ETurret, same meshes the original .wsad actors use).
+            string origMeshName = Kind switch
+            {
+                EnemyKind.Fighter => "enemies/efighter",
+                EnemyKind.Bonker => "enemies/ebonker",
+                EnemyKind.Hider => "enemies/ehider",
+                _ => "enemies/eturret",
+            };
+            var origMesh = Assets.ObjMesh(origMeshName);
+            if (origMesh != null)
+            {
+                var mat = Models.Mat(skin, Colors.White, 0.5f);
+                mat.CullMode = BaseMaterial3D.CullModeEnum.Disabled;
+                var orig = new MeshInstance3D { Mesh = origMesh, MaterialOverride = mat, Name = origMeshName };
+                _vis.AddChild(orig);
+            }
+            else
             switch (Kind)
             {
                 case EnemyKind.Fighter:

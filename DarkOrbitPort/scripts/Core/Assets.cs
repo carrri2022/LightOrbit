@@ -235,14 +235,23 @@ namespace DarkOrbitPort.Core
                 _missingMeshes.Add(key);
                 return null;
             }
-            // The exporter writes vt/vn in the same order as v, so indices line up.
+            // De-index to per-corner vertices so vt/vn arrays always have the same length as
+            // the vertex array (PWT/WSGO exports can have a different normal count than
+            // vertex count, and face normal/UV indices differ from vertex indices).
+            var outVerts = new Vector3[vidx.Count];
+            var outUvs = new Vector2[vidx.Count];
+            var outNorms = new Vector3[vidx.Count];
+            for (int i = 0; i < vidx.Count; i++)
+            {
+                outVerts[i] = verts[Mathf.Clamp(vidx[i], 0, verts.Count - 1)];
+                outUvs[i] = uvs.Count > 0 ? uvs[Mathf.Clamp(tidx[i], 0, uvs.Count - 1)] : Vector2.Zero;
+                outNorms[i] = norms.Count > 0 ? norms[Mathf.Clamp(nidx[i], 0, norms.Count - 1)] : Vector3.Up;
+            }
             var arrays = new Godot.Collections.Array();
             arrays.Resize((int)Godot.Mesh.ArrayType.Max);
-            arrays[(int)Godot.Mesh.ArrayType.Vertex] = verts.ToArray();
-            if (uvs.Count >= verts.Count) arrays[(int)Godot.Mesh.ArrayType.TexUV] = uvs.ToArray();
-            if (norms.Count >= verts.Count) arrays[(int)Godot.Mesh.ArrayType.Normal] = norms.ToArray();
-            if (norms.Count < verts.Count) arrays[(int)Godot.Mesh.ArrayType.Normal] = new Vector3[verts.Count];
-            arrays[(int)Godot.Mesh.ArrayType.Index] = vidx.ToArray();
+            arrays[(int)Godot.Mesh.ArrayType.Vertex] = outVerts;
+            arrays[(int)Godot.Mesh.ArrayType.TexUV] = outUvs;
+            arrays[(int)Godot.Mesh.ArrayType.Normal] = outNorms;
             var mesh = new ArrayMesh();
             mesh.AddSurfaceFromArrays(Godot.Mesh.PrimitiveType.Triangles, arrays);
             Vector3 mn = new Vector3(float.MaxValue, float.MaxValue, float.MaxValue);

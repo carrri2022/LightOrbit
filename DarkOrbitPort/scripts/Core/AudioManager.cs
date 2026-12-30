@@ -19,10 +19,14 @@ namespace DarkOrbitPort.Core
         private AudioStreamPlayer _bgLoop;
         private AudioStreamPlayer _engine;
         private AudioStreamPlayer _fxLoop;
+        private AudioStreamPlayer _music;
         private int _next;
         private string _ambientKey = "";
+        private string _musicKey = "";
         public float SfxVolume = 0.8f;
         public float AmbientVolume = 0.35f;
+        public float MusicVolume = 0.55f;
+        public string MusicKey => _musicKey;
 
         // Original world ambience state (cSoundManager.Ambience).
         private readonly List<(string Sound, float Shake, float ShakeTime)> _worldSounds = new List<(string, float, float)>();
@@ -48,6 +52,34 @@ namespace DarkOrbitPort.Core
             AddChild(_engine);
             _fxLoop = new AudioStreamPlayer();
             AddChild(_fxLoop);
+            _music = new AudioStreamPlayer();
+            AddChild(_music);
+        }
+
+        /// <summary>
+        /// Original music playback (Trigger action 25 / cSoundManager.playMusic): loops one
+        /// of the rendered MIDI tracks (music/darkorbit, music/darkorbitboss...).
+        /// </summary>
+        public void PlayMusic(string key, float volume = 1f)
+        {
+            if (string.IsNullOrEmpty(key)) { StopMusic(); return; }
+            if (key == _musicKey && _music.Playing) return;
+            _musicKey = key;
+            _music.Stop();
+            _music.Stream = null;
+            if (SfxVolume <= 0.001f) return;
+            var st = Assets.SoundLoop("music/" + key);
+            if (st == null) return;
+            _music.Stream = st;
+            _music.VolumeDb = Mathf.LinearToDb(Mathf.Clamp(MusicVolume * volume, 0.0001f, 1.2f));
+            _music.Play();
+        }
+
+        public void StopMusic()
+        {
+            _musicKey = "";
+            _music.Stop();
+            _music.Stream = null;
         }
 
         /// <summary>Pooled playback attenuated by distance from the listener (original 3D playSound).</summary>

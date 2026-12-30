@@ -7,8 +7,9 @@ namespace DarkOrbitPort.Entities
 {
     /// <summary>
     /// The IceBug boss from orbit.cfg (/Bosses/IceBug): a six part creature (body, head,
-    /// two claws, two spawn tubes, egg sac). Rebuilt procedurally because the original
-    /// multi-part .wsad actor files are not supported.
+    /// two claws, two spawn tubes, egg sac). Uses the original decoded .wsgo part meshes
+    /// (EBossMain/EBossHead/EBossLeftClaw/... from models/enemies/bugboss) with a
+    /// procedural fallback if the meshes are missing.
     /// </summary>
     public sealed partial class BossController : Node3D
     {
@@ -78,6 +79,56 @@ namespace DarkOrbitPort.Entities
         }
 
         private void BuildVisual(GameManager gm)
+        {
+            // Original IceBug actor parts assembled in the shared raw model space
+            // (raw models face -Z; rotate 180 degrees so the boss faces +Z like the game).
+            bool haveOriginal = Assets.HasModel("enemies/ebossmain") && Assets.HasModel("enemies/ebosshead") &&
+                Assets.HasModel("enemies/ebossleftclaw") && Assets.HasModel("enemies/ebossrightclaw") &&
+                Assets.HasModel("enemies/ebossleftspawntube") && Assets.HasModel("enemies/ebossrightspawntube") &&
+                Assets.HasModel("enemies/ebosseggsac");
+            if (!haveOriginal)
+            {
+                BuildProceduralVisual(gm);
+                return;
+            }
+            Texture2D bMain = Assets.Texture("models/EBossMain_256");
+            Texture2D bHead = Assets.Texture("models/EBossHead_256");
+            Texture2D bClaw = Assets.Texture("models/EBossSpawnTubesAndClaws_256");
+            Texture2D bSac = Assets.Texture("models/EBossEggSac_256");
+            _main = AddPart("Body", 0, 1400f, 17f, new Vector3(0.10f, -1.17f, -7.55f), true);
+            _head = AddPart("Head", 1, 800f, 9f, new Vector3(0.09f, -0.98f, 8.76f));
+            _clawL = AddPart("LeftClaw", 2, 350f, 9f, new Vector3(4.75f, -8.84f, 16.80f));
+            _clawR = AddPart("RightClaw", 3, 350f, 9f, new Vector3(-4.56f, -8.84f, 16.80f));
+            _tubeL = AddPart("LeftSpawnTube", 4, 250f, 7f, new Vector3(9.34f, -2.63f, -0.37f));
+            _tubeR = AddPart("RightSpawnTube", 5, 250f, 7f, new Vector3(-9.70f, -2.63f, -0.37f));
+            _sac = AddPart("EggSac", 6, 450f, 11f, new Vector3(0.10f, -7.15f, -14.25f));
+            AttachOriginal(_main, "enemies/ebossmain", bMain, Colors.White);
+            AttachOriginal(_head, "enemies/ebosshead", bHead, new Color(0.95f, 0.92f, 1f));
+            AttachOriginal(_clawL, "enemies/ebossleftclaw", bClaw, new Color(0.92f, 0.86f, 1f));
+            AttachOriginal(_clawR, "enemies/ebossrightclaw", bClaw, new Color(0.92f, 0.86f, 1f));
+            AttachOriginal(_tubeL, "enemies/ebossleftspawntube", bClaw, new Color(0.85f, 0.8f, 0.95f));
+            AttachOriginal(_tubeR, "enemies/ebossrightspawntube", bClaw, new Color(0.85f, 0.8f, 0.95f));
+            AttachOriginal(_sac, "enemies/ebosseggsac", bSac, new Color(1f, 0.85f, 0.92f));
+        }
+
+        private void AttachOriginal(Part part, string meshRel, Texture2D tex, Color tint)
+        {
+            var mesh = Assets.ObjMesh(meshRel);
+            if (mesh == null) return;
+            var mat = Models.Mat(tex, tint, 0.5f);
+            mat.CullMode = BaseMaterial3D.CullModeEnum.Disabled;
+            var mi = new MeshInstance3D
+            {
+                Name = meshRel,
+                Mesh = mesh,
+                MaterialOverride = mat,
+                RotationDegrees = new Vector3(0f, 180f, 0f),
+                Position = -part.Local,
+            };
+            part.Visual.AddChild(mi);
+        }
+
+        private void BuildProceduralVisual(GameManager gm)
         {
             Texture2D texMain = Assets.Texture("models/EBossMain_256");
             Texture2D texHead = Assets.Texture("models/EBossHead_256");
