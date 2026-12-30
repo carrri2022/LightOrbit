@@ -3,14 +3,14 @@
  "colliders": [
   {
    "boundsMax": [
-    36.0,
-    18.0,
-    4.0
+    20.0,
+    34.0,
+    -18.0
    ],
    "boundsMin": [
-    -20.0,
-    -18.0,
-    0.0
+    -36.0,
+    -2.0,
+    -22.0
    ],
    "faces": 6,
    "material": "Detail_grit",
@@ -69,12 +69,12 @@
     28.0,
     -28.0
    ],
-   "faces": 34,
+   "faces": 36,
    "material": "DAM2",
    "mesh": "Default",
    "obj": "buildings/moddoor_Default_dam2",
    "texture": "dam2",
-   "tris": 77
+   "tris": 120
   },
   {
    "boundsMax": [

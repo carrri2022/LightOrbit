@@ -457,7 +457,8 @@ namespace DarkOrbitPort.Core
             return false;
         }
 
-        public bool Down(string action)
+        /// <summary>True only when a keyboard or mouse binding for the action is held (no joypad).</summary>
+        public bool KeyDown(string action)
         {
             if (_tokens.TryGetValue(action, out var list))
             {
@@ -469,8 +470,10 @@ namespace DarkOrbitPort.Core
                     if (mb.HasValue && Input.IsMouseButtonPressed(mb.Value)) return true;
                 }
             }
-            return JoyDown(action);
+            return false;
         }
+
+        public bool Down(string action) => KeyDown(action) || JoyDown(action);
 
         /// <summary>Sample all bound actions; call once per frame before reading JustPressed.</summary>
         public void Update()

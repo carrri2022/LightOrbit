@@ -482,23 +482,29 @@ def convert(rel: str, raw: bytes, out_dir: str, stats: Dict[str, int], models_ma
     # ModTransporter (teleporter gates) and ModSpawn (spawn rings).
     if ext.lower() == ".wssc":
         lrel = rel.replace("\\", "/").lower()
+        # Each .wssc mesh block is exported with its own authored 4x3 transform;
+        # these offsets are only the extra scene-space shift needed where the map
+        # object pivot differs from the authored scene pivot.  Most scenes used the
+        # Default block's (8,0,2) translation as a manual offset before per-block
+        # transforms were parsed; subtracting it here keeps Default in the same
+        # place while Railing/clip/platforms/arms now land at their real positions.
         scene_map = {
-            "models/buildings/modbay.wssc": ("modbay", (8.0, 0.0, 2.0)),
-            "models/buildings/modtransporter.wssc": ("modtransporter", (8.0, 0.0, 2.0)),
-            "models/buildings/modspawn.wssc": ("modspawn", (8.0, 0.0, 2.0)),
-            "models/buildings/modspawn2.wssc": ("modspawn2", (8.0, 0.0, 2.0)),
-            "models/buildings/moddoor.wssc": ("moddoor", (8.0, 0.0, 2.0)),
-            "models/buildings/moddoor2.wssc": ("moddoor2", (8.0, 0.0, 2.0)),
-            "models/buildings/moddoorb1.wssc": ("moddoorb1", (8.0, 0.0, 2.0)),
-            "models/buildings/moddoorb2.wssc": ("moddoorb2", (8.0, 0.0, 2.0)),
-            "models/buildings/modtower.wssc": ("modtower", (8.0, 0.0, 2.0)),
-            "models/buildings/modtransporter2.wssc": ("modtransporter2", (8.0, 0.0, 2.0)),
-            "models/buildings/modtransporter3.wssc": ("modtransporter3", (8.0, 0.0, 2.0)),
-            "models/buildings/modtransporter4.wssc": ("modtransporter4", (8.0, 0.0, 2.0)),
+            "models/buildings/modbay.wssc": ("modbay", (0.0, 0.0, 0.0)),
+            "models/buildings/modtransporter.wssc": ("modtransporter", (0.0, 0.0, 0.0)),
+            "models/buildings/modspawn.wssc": ("modspawn", (0.0, 0.0, 0.0)),
+            "models/buildings/modspawn2.wssc": ("modspawn2", (0.0, 0.0, 0.0)),
+            "models/buildings/moddoor.wssc": ("moddoor", (0.0, 0.0, 0.0)),
+            "models/buildings/moddoor2.wssc": ("moddoor2", (0.0, 0.0, 0.0)),
+            "models/buildings/moddoorb1.wssc": ("moddoorb1", (0.0, 0.0, 0.0)),
+            "models/buildings/moddoorb2.wssc": ("moddoorb2", (0.0, 0.0, 0.0)),
+            "models/buildings/modtower.wssc": ("modtower", (0.0, 0.0, 0.0)),
+            "models/buildings/modtransporter2.wssc": ("modtransporter2", (0.0, 0.0, 0.0)),
+            "models/buildings/modtransporter3.wssc": ("modtransporter3", (0.0, 0.0, 0.0)),
+            "models/buildings/modtransporter4.wssc": ("modtransporter4", (0.0, 0.0, 0.0)),
             # Boss-sector corridor and loose tunnel pieces (Tunnel/Tunnel2/Tunnelpieces).
-            "models/buildings/tunnel.wssc": ("tunnel", (8.0, 0.0, 2.0)),
-            "models/buildings/tunnel2.wssc": ("tunnel2", (8.0, 0.0, 2.0)),
-            "models/buildings/loose.wssc": ("loose", (8.0, 0.0, 2.0)),
+            "models/buildings/tunnel.wssc": ("tunnel", (0.0, 0.0, 0.0)),
+            "models/buildings/tunnel2.wssc": ("tunnel2", (0.0, 0.0, 0.0)),
+            "models/buildings/loose.wssc": ("loose", (0.0, 0.0, 0.0)),
             # Ending1.wssc in the retail archive has a corrupt chunk header; Ending2 is unused
             # by any map object, so both are skipped (the scripted ending uses generated Fx).
             # BaseAlpha's landing-pad part (local x77 y35 z-30) is authored around a
@@ -506,8 +512,9 @@ def convert(rel: str, raw: bytes, out_dir: str, stats: Dict[str, int], models_ma
             # (world 279, 18, 148) like the original base (height and floor aligned).
             "models/buildings/basealpha.wssc": ("basealpha", (0.0, -32.0, 0.0)),
             # Hub.wssc is authored with its repair-bay doorway at world z=-353;
-            # the hub map places the RepairBay at z=163.5, so recentre z by +515.
-            "models/buildings/hub.wssc": ("hub", (0.0, 0.0, 515.0)),
+            # the hub map places the RepairBay at z=163.5, so recentre by
+            # +515 relative to the Default block translation (8,0,2).
+            "models/buildings/hub.wssc": ("hub", (-8.0, 0.0, 513.0)),
         }
         info = scene_map.get(lrel)
         if not info:
@@ -520,21 +527,8 @@ def convert(rel: str, raw: bytes, out_dir: str, stats: Dict[str, int], models_ma
             return
         try:
             scene = wssc_scene.parse_scene_bytes(members[0][1], rel)
-            face_filter = None
-            if scene_name == "basealpha":
-                # BaseAlpha's Catwalk mesh mixes interior structural beams with giant
-                # 100+ unit boundary/roof quads that form a white grid wall across the
-                # Awakenings canyon.  Keep every structural sub-mesh, drop only those
-                # giant enclosing planes.
-                def basealpha_face_filter(mesh_name, face, mesh):
-                    if (face.get("texture") or "").lower() != "catwalk":
-                        return True
-                    pts = [mesh["verts"][i] for i in face["idx"]]
-                    ext = [max(p[k] for p in pts) - min(p[k] for p in pts) for k in range(3)]
-                    return max(ext) < 100.0
-                face_filter = basealpha_face_filter
             manifest = wssc_scene.export_scene(scene, os.path.join(out_dir, "models"), scene_name,
-                                               offset=offset, face_filter=face_filter)
+                                               offset=offset)
             models_manifest["scenes/" + scene_name] = {
                 "scene": "scenes/%s.json" % scene_name,
                 "source": rel,

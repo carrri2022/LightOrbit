@@ -67,12 +67,7 @@ namespace DarkOrbitPort.Terrain
                     if (code < 0) continue;
                     int sheet = code / AtlasTiles;
                     if (sheet < 0 || sheet >= sheets) continue;
-                    // Match TMAPDEF.formPatch(): the stored tile row fz is drawn at
-                    // patch-local world row (patchSize - 1 - local) (Z reversed per patch).
-                    int p = fz / map.PatchSize;
-                    int local = fz - p * map.PatchSize;
-                    int worldFz = p * map.PatchSize + (map.PatchSize - 1 - local);
-                    cells[sheet].Add(new CellInfo { Fx = fx, Fz = worldFz, Sheet = sheet, Slot = code % AtlasTiles });
+                    cells[sheet].Add(new CellInfo { Fx = fx, Fz = fz, Sheet = sheet, Slot = code % AtlasTiles });
                 }
             }
 
@@ -84,7 +79,7 @@ namespace DarkOrbitPort.Terrain
             {
                 gx = Math.Clamp(gx, 0, vw - 1);
                 gz = Math.Clamp(gz, 0, vh - 1);
-                return yMin + map.Heights[gx + map.SrcVertexRow(gz) * vw] / hscale;
+                return yMin + map.Heights[gx + gz * vw] / hscale;
             }
 
             // Smooth normal from the height field (TMAPDEF.formPatch uses updateNormals + averaged patch edges).
@@ -117,9 +112,7 @@ namespace DarkOrbitPort.Terrain
 
             Color C(int gx, int gz)
             {
-                gx = Math.Clamp(gx, 0, vw - 1);
-                gz = Math.Clamp(gz, 0, vh - 1);
-                int c = colorGrid[gx + map.SrcVertexRow(gz) * vw];
+                int c = colorGrid[gx + gz * vw];
                 return new Color(((c >> 0) & 0xFF) / 255f, ((c >> 8) & 0xFF) / 255f, ((c >> 16) & 0xFF) / 255f, 1f);
             }
 

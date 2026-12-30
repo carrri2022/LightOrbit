@@ -228,7 +228,25 @@ def parse_scene(path: str) -> dict:
     return parse_scene_bytes(members[0][1], path)
 
 
+def _read_transform(d: bytes):
+    """Read the 4x3 block transform stored in the geom header (after magic+version).
+
+    Layout matches the .wsgo VIPM matrix: three 4-float rows, where the last
+    component of row 3 is padding; rows use indices 0:3, 4:7, 8:11 and the
+    translation is at 12:15.  Scene blocks carry identity rotation with a real
+    per-block translation (e.g. Railing, clip, platform meshes and actors), so
+    applying it is required to place every sub-mesh at its authored position.
+    """
+    if len(d) < 72 or d[:4] != b"\x17\xfc\x8e\x07":
+        return ((1.0, 0.0, 0.0), (0.0, 1.0, 0.0), (0.0, 0.0, 1.0)), (0.0, 0.0, 0.0)
+    f = struct.unpack_from("<16f", d, 8)
+    rows = ((f[0], f[1], f[2]), (f[4], f[5], f[6]), (f[8], f[9], f[10]))
+    trans = (f[12], f[13], f[14])
+    return rows, trans
+
+
 def parse_mesh_block(name: str, d: bytes) -> Optional[dict]:
+    rows, trans = _read_transform(d)
     ga = d.find(b"GEGA")
     if ga < 0:
         return None
@@ -281,7 +299,9 @@ def parse_mesh_block(name: str, d: bytes) -> Optional[dict]:
 
     faces = []
     seen = set()
-    for m in re.finditer(rb"\xff\xff\xff\xff([\x10\x50])([\x03-\x14])\x00\x00\x00", d[sig:]):
+    # Face tags 0x10/0x11 and 0x50/0x51 both occur (low bit is a face flag);
+    # BaseAlpha and Hub store many walls/details with the 0x11/0x51 variants.
+    for m in re.finditer(rb"\xff\xff\xff\xff([\x10\x11\x50\x51])([\x03-\x40])\x00\x00\x00", d[sig:]):
         p = sig + m.start()
         tag = m.group(1)[0]
         c = m.group(2)[0]
@@ -317,7 +337,7 @@ def parse_mesh_block(name: str, d: bytes) -> Optional[dict]:
     if not faces:
         return None
     return {"name": name, "verts": verts, "faces": faces, "ifegs": ifegs,
-            "groups": groups, "sig": sig}
+            "groups": groups, "sig": sig, "rows": rows, "translation": trans}
 
 
 def face_uv(mesh: dict, face: dict) -> List[Tuple[float, float]]:
@@ -356,14 +376,21 @@ def export_scene(scene: dict, out_dir: str, name: str,
                  offset: Optional[Tuple[float, float, float]] = None) -> dict:
     """Export every material group of a .wssc scene as OBJ files + manifest.
 
-    offset shifts all vertices (WT Studio building scenes have their floor pad
-    centre at local (-8, 0, -2); shifting by (+8, 0, +2) puts the building pivot
-    at the map object position).
+    Every mesh block is first transformed by its own 4x3 block matrix (the
+    authored translation/rotation).  offset is an additional scene-space shift
+    applied after that, used only where the map object pivot differs from the
+    scene pivot (for example BaseAlpha's floor alignment and Hub's doorway z).
     out_dir is the assets/models directory.  Returns the manifest dict.
     """
     ox, oy, oz = offset or (0.0, 0.0, 0.0)
-    def shifted(v):
-        return (v[0] + ox, v[1] + oy, v[2] + oz)
+    def to_scene(v, mesh):
+        r = mesh.get("rows") or ((1.0, 0.0, 0.0), (0.0, 1.0, 0.0), (0.0, 0.0, 1.0))
+        t = mesh.get("translation") or (0.0, 0.0, 0.0)
+        return (
+            r[0][0] * v[0] + r[0][1] * v[1] + r[0][2] * v[2] + t[0] + ox,
+            r[1][0] * v[0] + r[1][1] * v[1] + r[1][2] * v[2] + t[1] + oy,
+            r[2][0] * v[0] + r[2][1] * v[1] + r[2][2] * v[2] + t[2] + oz,
+        )
     meshes = scene["meshes"]
     if include_meshes is None:
         include_meshes = list(meshes.keys())
@@ -416,7 +443,7 @@ def export_scene(scene: dict, out_dir: str, name: str,
         tri_norms = []
         for face in g["faces"]:
             ids = face["idx"]
-            vs = [shifted(verts[i]) for i in ids]
+            vs = [to_scene(verts[i], m) for i in ids]
             uvs = face_uv(m, face)
             for v in vs:
                 for k in range(3):
@@ -466,15 +493,15 @@ def export_scene(scene: dict, out_dir: str, name: str,
         wbgo = next((s for s in strs if s.lower().endswith(".wbgo")), None)
         if not wbgo:
             continue
-        # The serialized actor transform stores matrix/translation floats before
-        # the tcag records; find three consecutive plausible translation floats
-        # by looking at the fixed 52/56/60 window of the actor block.
-        tx, ty, tz = struct.unpack_from("<3f", d, 52)
+        # Actor blocks use the same geom 4x3 header as mesh blocks: 3x3
+        # rotation rows at floats 0:3/4:7/8:11 and translation at 12:15.
+        rows, (tx, ty, tz) = _read_transform(d)
         if all(abs(v) < 1e6 for v in (tx, ty, tz)):
             manifest["actors"].append({
                 "name": aname,
                 "wbgo": wbgo,
                 "position": [round(tx + ox, 3), round(ty + oy, 3), round(tz + oz, 3)],
+                "rows": [[round(x, 6) for x in row] for row in rows],
             })
 
     with open(os.path.join(scene_dir, name + ".json"), "w", encoding="utf-8") as fh:

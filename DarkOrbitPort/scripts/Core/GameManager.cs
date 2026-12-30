@@ -705,19 +705,23 @@ namespace DarkOrbitPort.Core
             {
                 // Overlapping gate footprints exist on ice; show only the room of the
                 // nearest eligible gate/tower so two giant rooms never render together.
+                // BaseAlpha's shell shows only while the ship is inside its hangar bounds.
                 float best = float.MaxValue;
                 var ppos = new Vector3(Player.Pos.X, Player.Pos.Y, Player.Pos.Z);
                 foreach (var cr in _catwalkRooms)
                 {
                     if (cr.Host == null || !GodotObject.IsInstanceValid(cr.Host)) continue;
                     string d = (cr.Desc ?? "").ToLowerInvariant();
-                    if (!d.StartsWith("moddoor") && !d.StartsWith("modtower")) continue;
+                    bool gateLike = d.StartsWith("moddoor") || d.StartsWith("modtower");
+                    bool baseLike = d.StartsWith("basealpha");
+                    if (!gateLike && !baseLike) continue;
                     Vector3 lp = cr.Host.ToLocal(ppos);
                     bool inside = lp.X >= cr.Min.X - 15f && lp.X <= cr.Max.X + 15f &&
                                   lp.Z >= cr.Min.Z - 15f && lp.Z <= cr.Max.Z + 15f;
                     Vector3 hp = cr.Host.GlobalPosition;
                     float dist = new Vector2(Player.Pos.X - hp.X, Player.Pos.Z - hp.Z).Length();
-                    if ((inside || dist < 70f) && dist < best) { best = dist; gateRoom = cr.Room; }
+                    bool show = gateLike ? (inside || dist < 70f) : inside;
+                    if (show && dist < best) { best = dist; gateRoom = cr.Room; }
                 }
             }
             foreach (var cr in _catwalkRooms)
@@ -1099,25 +1103,23 @@ namespace DarkOrbitPort.Core
                         };
                         bayNode.AddChild(sideLamp);
                     }
-                    // Original RepairBayArm actors stored in the ModBay.wssc manifest.
+                    // Original RepairBayArm actors stored in the ModBay.wssc manifest
+                    // (authored 4x3 transforms: three arms around the bay at y=6.142).
                     var armMesh = Assets.ObjMesh("buildings/repairbayarm");
                     if (armMesh != null)
                     {
                         var armMat = Models.Mat(Assets.Texture("models/RepairBayArm_128"), Colors.White, 0.5f);
-                        Vector3[] armPos =
+                        int ai = 0;
+                        foreach (var actor in Assets.SceneActors("modbay"))
                         {
-                            new Vector3(23.447f, -8f, 8.142f),
-                            new Vector3(22.447f, -28.092f, 8.142f),
-                            new Vector3(23.447f, 12.093f, 8.142f),
-                        };
-                        for (int ai = 0; ai < armPos.Length; ai++)
-                        {
+                            if (!(actor.Wbgo ?? "").ToLowerInvariant().Contains("repairbayarm")) continue;
                             var arm = new MeshInstance3D
                             {
                                 Name = "RepairBayArm" + ai, Mesh = armMesh, MaterialOverride = armMat,
-                                Position = armPos[ai],
+                                Transform = new Transform3D(actor.Basis, actor.Position),
                             };
                             bayNode.AddChild(arm);
+                            ai++;
                         }
                     }
                     WorldRoot.AddChild(bayNode);
@@ -1233,15 +1235,23 @@ namespace DarkOrbitPort.Core
                                 ShadowEnabled = false,
                             });
                         }
-                        // Original BaseAlpha actors (radar dishes on the upper structure).
+                        // Original BaseAlpha actors (radar dishes on the upper structure)
+                        // placed from their authored 4x3 transforms in the manifest.
                         var dishMesh = Assets.ObjMesh("buildings/radardish");
                         if (dishMesh != null)
                         {
                             var dishMat = Models.Mat(Assets.Texture("models/radardish"), Colors.White, 0.72f);
-                            foreach (var dp in new[] { new Vector3(29.437f, -78.089f, 21.623f), new Vector3(27.976f, 79.146f, 21.06f) })
+                            int di = 0;
+                            foreach (var actor in Assets.SceneActors("basealpha"))
                             {
-                                var dish = new MeshInstance3D { Name = "BaseAlphaRadar", Mesh = dishMesh, MaterialOverride = dishMat, Position = dp };
+                                if (!(actor.Wbgo ?? "").ToLowerInvariant().Contains("radardish")) continue;
+                                var dish = new MeshInstance3D
+                                {
+                                    Name = "BaseAlphaRadar" + di, Mesh = dishMesh, MaterialOverride = dishMat,
+                                    Transform = new Transform3D(actor.Basis, actor.Position),
+                                };
                                 bnode.AddChild(dish);
+                                di++;
                             }
                         }
                     }

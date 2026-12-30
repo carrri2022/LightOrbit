@@ -350,9 +350,12 @@ namespace DarkOrbitPort.Entities
             // Keyboard thrust plus analog controller thrust/brake/cruise.  The analog
             // value scales acceleration, while mass, energy drain, speed clamp and turn
             // rate limits stay exactly the same as the keyboard flight model.
+            // Keyboard input is digital full-scale (1.0) and never passes through the
+            // controller sensitivity multiplier or StickCurve power curve.  Analog
+            // pad/stick axes only fill in when the keyboard is not pressing that axis.
             bool joy = c.IsJoypadActive;
             bool flight = joy && c.IsFlightProfile;
-            float kbMove = (c.IsDown(Controls.Forward) ? 1f : 0f) - (c.IsDown(Controls.Backward) ? 1f : 0f);
+            float kbMove = (c.KeyDown(Controls.Forward) ? 1f : 0f) - (c.KeyDown(Controls.Backward) ? 1f : 0f);
             float moveIn = kbMove;
             float joySens = c.Sensitivity;
             bool singleStick = false;
@@ -361,14 +364,14 @@ namespace DarkOrbitPort.Entities
                 if (flight)
                 {
                     float fy = c.FlightMoveAxis() * joySens;
-                    if (MathF.Abs(fy) > 0.01f) moveIn = fy;
+                    if (MathF.Abs(kbMove) < 0.01f && MathF.Abs(fy) > 0.01f) moveIn = fy;
                 }
                 else
                 {
                     c.GamepadTurnStick(out float rx0, out float ry0);
                     singleStick = MathF.Abs(rx0) < 0.01f && MathF.Abs(ry0) < 0.01f;
                     float jy = c.GamepadMoveAxis() * joySens;
-                    if (MathF.Abs(jy) > 0.01f) moveIn = jy;
+                    if (MathF.Abs(kbMove) < 0.01f && MathF.Abs(jy) > 0.01f) moveIn = jy;
                 }
             }
             if (moveIn > 0f) CurSpeed += Accel * MassAdj * 2f * moveIn * dt;
@@ -383,19 +386,22 @@ namespace DarkOrbitPort.Entities
             }
             CurSpeed = Mathf.Clamp(CurSpeed, -MinVel, MaxVel);
 
-            // Keyboard strafe plus analog gamepad stick / flight twist rudder.
-            float strafeIn = (c.IsDown(Controls.StrafeRight) ? 1f : 0f) - (c.IsDown(Controls.StrafeLeft) ? 1f : 0f);
+            // Keyboard strafe (±1.0 raw) plus analog gamepad stick / flight twist rudder.
+            // Keyboard strafe stays at 100% player.java impulse and is never scaled by
+            // the analog sensitivity multiplier or StickCurve power curve.
+            float kbStrafe = (c.KeyDown(Controls.StrafeRight) ? 1f : 0f) - (c.KeyDown(Controls.StrafeLeft) ? 1f : 0f);
+            float strafeIn = kbStrafe;
             if (joy)
             {
                 if (flight)
                 {
                     float fs = c.FlightStrafeAxis() * joySens;
-                    if (MathF.Abs(fs) > 0.01f) strafeIn = fs;
+                    if (MathF.Abs(kbStrafe) < 0.01f && MathF.Abs(fs) > 0.01f) strafeIn = fs;
                 }
                 else if (!singleStick)
                 {
                     float gs = c.GamepadStrafeAxis() * joySens;
-                    if (MathF.Abs(gs) > 0.01f) strafeIn = gs;
+                    if (MathF.Abs(kbStrafe) < 0.01f && MathF.Abs(gs) > 0.01f) strafeIn = gs;
                 }
             }
             if (MathF.Abs(strafeIn) > 0.001f)

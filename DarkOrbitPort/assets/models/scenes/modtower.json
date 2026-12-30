@@ -3,14 +3,14 @@
  "colliders": [
   {
    "boundsMax": [
-    50.0,
+    34.0,
     36.0,
-    46.0
+    42.0
    ],
    "boundsMin": [
-    -39.0,
+    -55.0,
     1.0,
-    -42.0
+    -46.0
    ],
    "faces": 29,
    "material": "crate",
@@ -21,14 +21,14 @@
   },
   {
    "boundsMax": [
-    25.0,
+    9.0,
     55.0,
-    19.0
+    15.0
    ],
    "boundsMin": [
-    -9.0,
+    -25.0,
     -18.0,
-    -15.0
+    -19.0
    ],
    "faces": 154,
    "material": "DAM2",
@@ -39,32 +39,50 @@
   },
   {
    "boundsMax": [
-    50.0,
+    34.0,
     54.0,
-    46.0
+    42.0
    ],
    "boundsMin": [
-    -39.0,
+    -55.0,
     0.0,
-    -42.0
+    -46.0
    ],
-   "faces": 32,
+   "faces": 40,
    "material": "gdoor",
    "mesh": "clip",
    "obj": "buildings/modtower_clip_gdoor",
    "texture": "gdoor",
-   "tris": 79
+   "tris": 95
   },
   {
    "boundsMax": [
-    50.0,
-    58.0,
-    46.0
+    -3.0,
+    29.0,
+    3.0
    ],
    "boundsMin": [
-    -39.0,
+    -13.0,
+    20.0,
+    -7.0
+   ],
+   "faces": 16,
+   "material": "grill_64",
+   "mesh": "clip",
+   "obj": "buildings/modtower_clip_grill_64",
+   "texture": "grill_64",
+   "tris": 32
+  },
+  {
+   "boundsMax": [
+    34.0,
+    58.0,
+    42.0
+   ],
+   "boundsMin": [
+    -55.0,
     1.0,
-    -42.0
+    -46.0
    ],
    "faces": 15,
    "material": "light_64",
@@ -75,14 +93,14 @@
   },
   {
    "boundsMax": [
-    16.344,
+    0.344,
     45.0,
-    10.344
+    6.344
    ],
    "boundsMin": [
-    -0.344,
+    -16.344,
     45.0,
-    -6.344
+    -10.344
    ],
    "faces": 11,
    "material": "panel_128",
@@ -93,14 +111,14 @@
   },
   {
    "boundsMax": [
-    11.359,
-    12.5,
-    4.0
+    67.359,
+    9.0,
+    0.0
    ],
    "boundsMin": [
-    4.641,
-    10.5,
-    0.0
+    60.641,
+    7.0,
+    -4.0
    ],
    "faces": 2,
    "material": "blues",
@@ -111,14 +129,14 @@
   },
   {
    "boundsMax": [
-    13.0,
-    12.5,
-    7.0
+    69.0,
+    9.0,
+    3.0
    ],
    "boundsMin": [
-    3.0,
-    1.5,
-    -3.0
+    59.0,
+    -2.0,
+    -7.0
    ],
    "faces": 14,
    "material": "DAM2",
@@ -129,14 +147,14 @@
   },
   {
    "boundsMax": [
-    11.359,
-    10.5,
-    6.188
+    67.359,
+    7.0,
+    2.188
    ],
    "boundsMin": [
-    4.641,
-    10.5,
-    -2.188
+    60.641,
+    7.0,
+    -6.187
    ],
    "faces": 2,
    "material": "diamonds",
@@ -147,14 +165,32 @@
   },
   {
    "boundsMax": [
-    11.359,
-    1.5,
-    7.5
+    66.0,
+    11.0,
+    0.0
    ],
    "boundsMin": [
-    4.641,
-    -0.5,
-    3.5
+    62.0,
+    9.0,
+    -4.0
+   ],
+   "faces": 18,
+   "material": "lightG_64",
+   "mesh": "clipbeacon",
+   "obj": "buildings/modtower_clipbeacon_lightG_64",
+   "texture": "lightG_64",
+   "tris": 44
+  },
+  {
+   "boundsMax": [
+    67.359,
+    13.0,
+    0.0
+   ],
+   "boundsMin": [
+    60.641,
+    11.0,
+    -4.0
    ],
    "faces": 2,
    "material": "blues",
@@ -165,14 +201,14 @@
   },
   {
    "boundsMax": [
-    13.0,
-    19.5,
-    10.5
+    69.0,
+    31.0,
+    3.0
    ],
    "boundsMin": [
-    3.0,
-    -0.5,
-    0.5
+    59.0,
+    11.0,
+    -7.0
    ],
    "faces": 17,
    "material": "DAM2",
@@ -183,14 +219,14 @@
   },
   {
    "boundsMax": [
-    13.0,
-    10.5,
-    10.5
+    69.0,
+    22.0,
+    3.0
    ],
    "boundsMin": [
-    3.0,
-    1.5,
-    0.5
+    59.0,
+    13.0,
+    -7.0
    ],
    "faces": 7,
    "material": "diamonds",
@@ -201,14 +237,14 @@
   },
   {
    "boundsMax": [
-    10.0,
-    22.5,
-    7.5
+    66.0,
+    34.0,
+    0.0
    ],
    "boundsMin": [
-    9.0,
-    19.5,
-    6.5
+    65.0,
+    31.0,
+    -1.0
    ],
    "faces": 5,
    "material": "lightG_64",

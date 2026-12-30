@@ -3,18 +3,52 @@
   {
    "name": "Actor",
    "position": [
-    29.437,
-    -78.089,
-    21.623
+    -46.089,
+    -10.377,
+    39.594
+   ],
+   "rows": [
+    [
+     -0.965925,
+     0.0,
+     -0.258819
+    ],
+    [
+     0.0,
+     1.0,
+     0.0
+    ],
+    [
+     0.258819,
+     0.0,
+     -0.965925
+    ]
    ],
    "wbgo": "radardish.wbgo"
   },
   {
    "name": "Actor3",
    "position": [
-    27.976,
-    79.146,
-    21.06
+    111.146,
+    -10.94,
+    36.389
+   ],
+   "rows": [
+    [
+     -1.0,
+     0.0,
+     -0.0
+    ],
+    [
+     0.0,
+     1.0,
+     0.0
+    ],
+    [
+     0.0,
+     0.0,
+     -1.0
+    ]
    ],
    "wbgo": "radardish.wbgo"
   }
@@ -22,14 +56,14 @@
  "colliders": [
   {
    "boundsMax": [
-    90.0,
-    -22.0,
-    4.0
+    112.0,
+    -20.0,
+    70.0
    ],
    "boundsMin": [
-    -4.0,
-    -34.0,
-    -62.0
+    18.0,
+    -32.0,
+    4.0
    ],
    "faces": 50,
    "material": "crate",
@@ -40,14 +74,14 @@
   },
   {
    "boundsMax": [
-    88.0,
-    -22.0,
-    2.0
+    110.0,
+    -20.0,
+    68.0
    ],
    "boundsMin": [
-    -2.0,
-    -22.0,
-    -60.0
+    20.0,
+    -20.0,
+    6.0
    ],
    "faces": 2,
    "material": "panelgear",
@@ -70,16 +104,16 @@
     -56.0,
     -288.0
    ],
-   "faces": 204,
+   "faces": 266,
    "material": "BaseAlpha2",
    "mesh": "Default",
    "obj": "buildings/basealpha_Default_Catwalk",
    "texture": "Catwalk",
-   "tris": 610
+   "tris": 844
   },
   {
    "boundsMax": [
-    92.0,
+    106.0,
     -10.0,
     54.0
    ],
@@ -88,12 +122,12 @@
     -32.0,
     -26.0
    ],
-   "faces": 54,
+   "faces": 90,
    "material": "Stonejade",
    "mesh": "Default",
    "obj": "buildings/basealpha_Default_Stonejade",
    "texture": "Stonejade",
-   "tris": 166
+   "tris": 264
   },
   {
    "boundsMax": [
@@ -106,12 +140,12 @@
     -56.0,
     -26.0
    ],
-   "faces": 133,
+   "faces": 137,
    "material": "WallT",
    "mesh": "Default",
    "obj": "buildings/basealpha_Default_WallX",
    "texture": "WallX",
-   "tris": 343
+   "tris": 361
   },
   {
    "boundsMax": [
@@ -170,38 +204,38 @@
   {
    "boundsMax": [
     133.5,
-    -5.0,
-    78.0
+    3.0,
+    81.0
    ],
    "boundsMin": [
     -9.0,
     -30.0,
-    -14.0
+    -38.0
    ],
-   "faces": 5,
+   "faces": 62,
    "material": "paintW",
    "mesh": "Default",
    "obj": "buildings/basealpha_Default_paintW",
    "texture": "paintW",
-   "tris": 10
+   "tris": 124
   },
   {
    "boundsMax": [
-    -8.0,
-    -30.0,
-    -13.0
+    125.0,
+    -18.0,
+    81.0
    ],
    "boundsMin": [
     -9.0,
     -31.0,
     -14.0
    ],
-   "faces": 5,
+   "faces": 42,
    "material": "rubber",
    "mesh": "Default",
    "obj": "buildings/basealpha_Default_rubber",
    "texture": "rubber",
-   "tris": 10
+   "tris": 84
   },
   {
    "boundsMax": [
@@ -223,14 +257,14 @@
   },
   {
    "boundsMax": [
-    5.0,
-    -41.0,
-    5.0
+    116.0,
+    -46.0,
+    30.0
    ],
    "boundsMin": [
-    -5.0,
-    -43.0,
-    -5.0
+    106.0,
+    -48.0,
+    20.0
    ],
    "faces": 13,
    "material": "WallT",
@@ -241,14 +275,14 @@
   },
   {
    "boundsMax": [
-    5.0,
-    -41.0,
-    5.0
+    116.0,
+    -46.0,
+    30.0
    ],
    "boundsMin": [
-    -5.0,
-    -41.0,
-    -5.0
+    106.0,
+    -46.0,
+    20.0
    ],
    "faces": 1,
    "material": "cyanlight",
@@ -259,14 +293,14 @@
   },
   {
    "boundsMax": [
-    5.0,
-    -37.0,
-    5.0
+    116.0,
+    -46.0,
+    42.0
    ],
    "boundsMin": [
-    -5.0,
-    -39.0,
-    -5.0
+    106.0,
+    -48.0,
+    32.0
    ],
    "faces": 13,
    "material": "WallT",
@@ -277,14 +311,14 @@
   },
   {
    "boundsMax": [
-    5.0,
-    -37.0,
-    5.0
+    116.0,
+    -46.0,
+    42.0
    ],
    "boundsMin": [
-    -5.0,
-    -37.0,
-    -5.0
+    106.0,
+    -46.0,
+    32.0
    ],
    "faces": 1,
    "material": "cyanlight",
@@ -295,14 +329,14 @@
   },
   {
    "boundsMax": [
-    5.0,
-    -39.0,
-    5.0
+    116.0,
+    -46.0,
+    54.0
    ],
    "boundsMin": [
-    -5.0,
-    -41.0,
-    -5.0
+    106.0,
+    -48.0,
+    44.0
    ],
    "faces": 13,
    "material": "WallT",
@@ -313,14 +347,14 @@
   },
   {
    "boundsMax": [
-    5.0,
-    -39.0,
-    5.0
+    116.0,
+    -46.0,
+    54.0
    ],
    "boundsMin": [
-    -5.0,
-    -39.0,
-    -5.0
+    106.0,
+    -46.0,
+    44.0
    ],
    "faces": 1,
    "material": "cyanlight",

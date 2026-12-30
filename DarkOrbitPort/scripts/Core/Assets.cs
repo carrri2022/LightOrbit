@@ -323,12 +323,15 @@ namespace DarkOrbitPort.Core
                 var part = pv.AsGodotDictionary();
                 string obj = part.ContainsKey("obj") ? part["obj"].AsString() : null;
                 string tex = part.ContainsKey("texture") ? part["texture"].AsString() : null;
-                // ModBay, ModTransporter and BaseAlpha keep their structural Catwalk shells
-                // (roof/canopy, arches, back walls) always visible.  Only gate/tower/spawn
-                // interior shells stay hidden until approached or docked.
+                // ModBay and ModTransporter keep their structural Catwalk shells
+                // (roof/canopy, arches, back walls) always visible.  Gate/tower/spawn
+                // and BaseAlpha interior shells stay hidden outside, so the giant
+                // Awakenings canyon boundary never paints across open terrain; the
+                // BaseAlpha hangar shell is shown when docked or inside its bounds.
                 bool gatedRoomScene = sceneName.StartsWith("moddoor", StringComparison.OrdinalIgnoreCase) ||
                     sceneName.Equals("modtower", StringComparison.OrdinalIgnoreCase) ||
                     sceneName.Equals("hub", StringComparison.OrdinalIgnoreCase) ||
+                    sceneName.Equals("basealpha", StringComparison.OrdinalIgnoreCase) ||
                     sceneName.StartsWith("modspawn", StringComparison.OrdinalIgnoreCase);
                 bool hugeCatwalk = gatedRoomScene && string.Equals(tex, "Catwalk", StringComparison.OrdinalIgnoreCase) &&
                     PartFootprintHuge(part);
@@ -374,6 +377,60 @@ namespace DarkOrbitPort.Core
             float dx = mx[0].AsSingle() - mn[0].AsSingle();
             float dz = mx[2].AsSingle() - mn[2].AsSingle();
             return dx > 300f && dz > 300f;
+        }
+
+        public sealed class SceneActorInfo
+        {
+            public string Name = "";
+            public string Wbgo = "";
+            public Vector3 Position;
+            public Basis Basis = Basis.Identity;
+        }
+
+        /// <summary>Reads the actor placements (meshes placed by the scene) from a decoded .wssc manifest.</summary>
+        public static List<SceneActorInfo> SceneActors(string sceneName)
+        {
+            var result = new List<SceneActorInfo>();
+            if (string.IsNullOrEmpty(sceneName)) return result;
+            string path = "res://assets/models/scenes/" + sceneName + ".json";
+            if (!FileAccess.FileExists(path)) return result;
+            Variant parsed = Json.ParseString(FileAccess.GetFileAsString(path));
+            if (parsed.VariantType != Variant.Type.Dictionary) return result;
+            var doc = parsed.AsGodotDictionary();
+            if (!doc.ContainsKey("actors")) return result;
+            foreach (var av in doc["actors"].AsGodotArray())
+            {
+                if (av.VariantType != Variant.Type.Dictionary) continue;
+                var a = av.AsGodotDictionary();
+                var info = new SceneActorInfo();
+                info.Name = a.ContainsKey("name") ? a["name"].AsString() : "";
+                info.Wbgo = a.ContainsKey("wbgo") ? a["wbgo"].AsString() : "";
+                if (a.ContainsKey("position"))
+                {
+                    var p = a["position"].AsGodotArray();
+                    if (p.Count >= 3) info.Position = new Vector3(p[0].AsSingle(), p[1].AsSingle(), p[2].AsSingle());
+                }
+                if (a.ContainsKey("rows"))
+                {
+                    var r = a["rows"].AsGodotArray();
+                    if (r.Count >= 3)
+                    {
+                        var r0 = r[0].AsGodotArray();
+                        var r1 = r[1].AsGodotArray();
+                        var r2 = r[2].AsGodotArray();
+                        if (r0.Count >= 3 && r1.Count >= 3 && r2.Count >= 3)
+                        {
+                            // JSON rows are row-major (v' = M*v); Godot Basis takes columns.
+                            info.Basis = new Basis(
+                                new Vector3(r0[0].AsSingle(), r1[0].AsSingle(), r2[0].AsSingle()),
+                                new Vector3(r0[1].AsSingle(), r1[1].AsSingle(), r2[1].AsSingle()),
+                                new Vector3(r0[2].AsSingle(), r1[2].AsSingle(), r2[2].AsSingle()));
+                        }
+                    }
+                }
+                result.Add(info);
+            }
+            return result;
         }
 
         /// <summary>Loads the clip-mesh triangles of a decoded .wssc scene (local space).</summary>

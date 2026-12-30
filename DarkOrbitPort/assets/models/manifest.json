@@ -1139,14 +1139,14 @@
   "verts": 40
  },
  "scenes/basealpha": {
-  "faces": 924,
+  "faces": 1120,
   "parts": 15,
   "scene": "scenes/basealpha.json",
   "source": "models/buildings/Basealpha.wssc"
  },
  "scenes/hub": {
-  "faces": 7941,
-  "parts": 54,
+  "faces": 8109,
+  "parts": 57,
   "scene": "scenes/hub.json",
   "source": "models/buildings/Hub.wssc"
  },
@@ -1163,13 +1163,13 @@
   "source": "models/buildings/ModBay.wssc"
  },
  "scenes/moddoor": {
-  "faces": 364,
+  "faces": 366,
   "parts": 9,
   "scene": "scenes/moddoor.json",
   "source": "models/buildings/ModDoor.wssc"
  },
  "scenes/moddoor2": {
-  "faces": 364,
+  "faces": 366,
   "parts": 9,
   "scene": "scenes/moddoor2.json",
   "source": "models/buildings/ModDoor2.wssc"
