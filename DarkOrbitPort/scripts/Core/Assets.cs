@@ -323,10 +323,14 @@ namespace DarkOrbitPort.Core
                 var part = pv.AsGodotDictionary();
                 string obj = part.ContainsKey("obj") ? part["obj"].AsString() : null;
                 string tex = part.ContainsKey("texture") ? part["texture"].AsString() : null;
-                // Giant room shells are map-interior enclosures.  They are hidden by default
-                // and shown only near/inside their building, so they never become giant
-                // white grid walls blocking open terrain such as the Awakenings canyon.
-                bool hugeCatwalk = string.Equals(tex, "Catwalk", StringComparison.OrdinalIgnoreCase) &&
+                // ModBay, ModTransporter and BaseAlpha keep their structural Catwalk shells
+                // (roof/canopy, arches, back walls) always visible.  Only gate/tower/spawn
+                // interior shells stay hidden until approached or docked.
+                bool gatedRoomScene = sceneName.StartsWith("moddoor", StringComparison.OrdinalIgnoreCase) ||
+                    sceneName.Equals("modtower", StringComparison.OrdinalIgnoreCase) ||
+                    sceneName.Equals("hub", StringComparison.OrdinalIgnoreCase) ||
+                    sceneName.StartsWith("modspawn", StringComparison.OrdinalIgnoreCase);
+                bool hugeCatwalk = gatedRoomScene && string.Equals(tex, "Catwalk", StringComparison.OrdinalIgnoreCase) &&
                     PartFootprintHuge(part);
                 var mesh = ObjMesh(obj);
                 if (mesh == null) continue;
@@ -436,7 +440,22 @@ namespace DarkOrbitPort.Core
                         string obj = part.ContainsKey("obj") ? part["obj"].AsString() : null;
                         string tex = part.ContainsKey("texture") ? part["texture"].AsString() : "";
                         if (!string.IsNullOrEmpty(tex) && (tex.Equals("cyanlight", StringComparison.OrdinalIgnoreCase) ||
-                            tex.Equals("paintr1", StringComparison.OrdinalIgnoreCase))) continue;
+                            tex.Equals("paintr1", StringComparison.OrdinalIgnoreCase) ||
+                            tex.Equals("catwalk", StringComparison.OrdinalIgnoreCase) ||
+                            tex.Equals("pad", StringComparison.OrdinalIgnoreCase) ||
+                            tex.Equals("paintw", StringComparison.OrdinalIgnoreCase) ||
+                            tex.Equals("rubber", StringComparison.OrdinalIgnoreCase) ||
+                            tex.Equals("yellow", StringComparison.OrdinalIgnoreCase))) continue;
+                        // Skip huge boundary shells; BaseAlpha collision must stay on solid
+                        // outer structures, never across the canyon path or doorway thresholds.
+                        if (part.ContainsKey("boundsMin") && part.ContainsKey("boundsMax"))
+                        {
+                            var bmn = part["boundsMin"].AsGodotArray();
+                            var bmx = part["boundsMax"].AsGodotArray();
+                            float bdx = bmx[0].AsSingle() - bmn[0].AsSingle();
+                            float bdz = bmx[2].AsSingle() - bmn[2].AsSingle();
+                            if (bdx > 300f && bdz > 300f) continue;
+                        }
                         LoadObj(obj);
                     }
                 }

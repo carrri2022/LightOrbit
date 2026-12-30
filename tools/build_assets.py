@@ -440,6 +440,8 @@ def convert(rel: str, raw: bytes, out_dir: str, stats: Dict[str, int], models_ma
             out_rel = os.path.join("models", "buildings", "landingpad.obj")
         elif base_name == "repairbayarm.wsgo" and lrel.startswith("models/"):
             out_rel = os.path.join("models", "buildings", "repairbayarm.obj")
+        elif base_name == "radardish.wsgo" and lrel.startswith("models/"):
+            out_rel = os.path.join("models", "buildings", "radardish.obj")
         elif lrel.startswith("models/ships/resources/") and base_name in ship_names:
             out_rel = os.path.join("models", "ships", os.path.splitext(base_name)[0] + ".obj")
         elif lrel.startswith("models/ships/engines/resources/") and base_name in engine_names:
@@ -518,7 +520,21 @@ def convert(rel: str, raw: bytes, out_dir: str, stats: Dict[str, int], models_ma
             return
         try:
             scene = wssc_scene.parse_scene_bytes(members[0][1], rel)
-            manifest = wssc_scene.export_scene(scene, os.path.join(out_dir, "models"), scene_name, offset=offset)
+            face_filter = None
+            if scene_name == "basealpha":
+                # BaseAlpha's Catwalk mesh mixes interior structural beams with giant
+                # 100+ unit boundary/roof quads that form a white grid wall across the
+                # Awakenings canyon.  Keep every structural sub-mesh, drop only those
+                # giant enclosing planes.
+                def basealpha_face_filter(mesh_name, face, mesh):
+                    if (face.get("texture") or "").lower() != "catwalk":
+                        return True
+                    pts = [mesh["verts"][i] for i in face["idx"]]
+                    ext = [max(p[k] for p in pts) - min(p[k] for p in pts) for k in range(3)]
+                    return max(ext) < 100.0
+                face_filter = basealpha_face_filter
+            manifest = wssc_scene.export_scene(scene, os.path.join(out_dir, "models"), scene_name,
+                                               offset=offset, face_filter=face_filter)
             models_manifest["scenes/" + scene_name] = {
                 "scene": "scenes/%s.json" % scene_name,
                 "source": rel,

@@ -256,6 +256,23 @@
   "textures": [],
   "verts": 88
  },
+ "models/buildings/radardish": {
+  "boundsMax": [
+   2.472640037536621,
+   4.610599994659424,
+   1.9131700992584229
+  ],
+  "boundsMin": [
+   -1.9029300212860107,
+   -0.05979960411787033,
+   -2.0571699142456055
+  ],
+  "faces": 64,
+  "obj": "models/buildings/radardish.obj",
+  "source": "models/buildings/resources/radardish.wsgo",
+  "textures": [],
+  "verts": 93
+ },
  "models/buildings/repairbayarm": {
   "boundsMax": [
    3.969719886779785,
@@ -1122,7 +1139,7 @@
   "verts": 40
  },
  "scenes/basealpha": {
-  "faces": 986,
+  "faces": 924,
   "parts": 15,
   "scene": "scenes/basealpha.json",
   "source": "models/buildings/Basealpha.wssc"

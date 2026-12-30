@@ -132,6 +132,17 @@ namespace DarkOrbitPort.Core
                 c.Sensitivity = Mathf.Clamp(settings.ControllerSensitivity, 0.25f, 1.5f);
                 c.ImportJoyBindings(settings.JoyBindings);
             }
+            // Standard gamepad always fires with the analog triggers, even when an old
+            // savegame.json contains the previous RB/LB bumper defaults.
+            var gpDefaults = c._joyProfiles[(int)ControllerProfile.Gamepad];
+            gpDefaults[Fire] = new List<JoyBinding> { Ax((int)JoyAxis.TriggerRight, 1) };
+            gpDefaults[SecondaryFire] = new List<JoyBinding> { Ax((int)JoyAxis.TriggerLeft, 1) };
+            // Ensure every action exists in _tokens so Update() samples joy-only actions
+            // even when dark.cfg has no keyboard token for them (e.g. secondaryfire).
+            foreach (var key in gpDefaults.Keys)
+                if (!c._tokens.ContainsKey(key)) c._tokens[key] = new List<string>();
+            foreach (var key in c._joyProfiles[(int)ControllerProfile.FlightJoystick].Keys)
+                if (!c._tokens.ContainsKey(key)) c._tokens[key] = new List<string>();
             return c;
         }
 
@@ -249,21 +260,61 @@ namespace DarkOrbitPort.Core
             Profile = flight ? ControllerProfile.FlightJoystick : ControllerProfile.Gamepad;
         }
 
+        private int _preferredDevice = -1;
+
         private void DetectDevice()
         {
-            int old = DeviceIndex;
             int found = -1;
             string nm = "";
             var pads = Input.GetConnectedJoypads();
             if (pads != null && pads.Count > 0)
             {
                 found = pads[0];
+                if (_preferredDevice >= 0)
+                {
+                    foreach (int p in pads)
+                        if (p == _preferredDevice) { found = p; break; }
+                }
                 nm = Input.GetJoyName(found) ?? "";
             }
             DeviceIndex = found;
             DeviceName = nm;
-            if (old != found && found < 0 && ActiveDevice == ActiveInputDevice.Joypad)
-                ActiveDevice = ActiveInputDevice.MouseAndKeyboard;
+        }
+
+        /// <summary>All connected pad IDs, with the event device as fallback while polling.</summary>
+        private int[] JoyPads()
+        {
+            var pads = Input.GetConnectedJoypads();
+            if (pads != null && pads.Count > 0)
+            {
+                var arr = new int[pads.Count];
+                for (int i = 0; i < pads.Count; i++) arr[i] = pads[i];
+                return arr;
+            }
+            if (DeviceIndex >= 0) return new[] { DeviceIndex };
+            return Array.Empty<int>();
+        }
+
+        private void PollJoypadActivity()
+        {
+            var pads = JoyPads();
+            if (pads.Length == 0) return;
+            foreach (int d in pads)
+            {
+                bool active = false;
+                for (int b = 0; b < 24 && !active; b++)
+                    if (Input.IsJoyButtonPressed(d, (JoyButton)b)) active = true;
+                for (int a = 0; a < 12 && !active; a++)
+                    if (MathF.Abs(Input.GetJoyAxis(d, (JoyAxis)a)) > 0.18f) active = true;
+                if (active)
+                {
+                    ActiveDevice = ActiveInputDevice.Joypad;
+                    DeviceIndex = d;
+                    _preferredDevice = d;
+                    DeviceName = Input.GetJoyName(d) ?? DeviceName;
+                    break;
+                }
+            }
         }
 
         public override void _Input(InputEvent @event)
@@ -271,6 +322,7 @@ namespace DarkOrbitPort.Core
             if (@event is InputEventJoypadButton jb)
             {
                 ActiveDevice = ActiveInputDevice.Joypad;
+                if (jb.Device >= 0) { _preferredDevice = jb.Device; DeviceIndex = jb.Device; }
                 if (IsRebinding && jb.Pressed)
                 {
                     CompleteRebind(new JoyBinding(false, (int)jb.ButtonIndex, 0));
@@ -279,11 +331,16 @@ namespace DarkOrbitPort.Core
             }
             else if (@event is InputEventJoypadMotion jm)
             {
-                ActiveDevice = ActiveInputDevice.Joypad;
-                if (IsRebinding && MathF.Abs(jm.AxisValue) > 0.5f)
+                // Ignore tiny resting drift; a real stick/trigger push immediately activates joypad.
+                if (MathF.Abs(jm.AxisValue) > 0.18f || jm.Axis == JoyAxis.TriggerLeft || jm.Axis == JoyAxis.TriggerRight)
                 {
-                    CompleteRebind(new JoyBinding(true, (int)jm.Axis, jm.AxisValue >= 0f ? 1 : -1));
-                    GetViewport()?.SetInputAsHandled();
+                    ActiveDevice = ActiveInputDevice.Joypad;
+                    if (jm.Device >= 0) { _preferredDevice = jm.Device; DeviceIndex = jm.Device; }
+                    if (IsRebinding && MathF.Abs(jm.AxisValue) > 0.5f)
+                    {
+                        CompleteRebind(new JoyBinding(true, (int)jm.Axis, jm.AxisValue >= 0f ? 1 : -1));
+                        GetViewport()?.SetInputAsHandled();
+                    }
                 }
             }
             else if (@event is InputEventKey || @event is InputEventMouseButton || @event is InputEventMouseMotion)
@@ -360,19 +417,29 @@ namespace DarkOrbitPort.Core
 
         private bool JoyBindingDown(JoyBinding b)
         {
-            if (b == null || DeviceIndex < 0) return false;
+            if (b == null) return false;
+            var pads = JoyPads();
+            if (pads.Length == 0) return false;
             if (!b.IsAxis)
-                return Input.IsJoyButtonPressed(DeviceIndex, (JoyButton)b.Index);
+            {
+                var btn = (JoyButton)b.Index;
+                foreach (int d in pads)
+                    if (Input.IsJoyButtonPressed(d, btn)) return true;
+                return false;
+            }
             var axis = (JoyAxis)b.Index;
-            // Triggers fire lightly like the original: threshold 0.20 instead of 0.55.
-            float th = axis == JoyAxis.TriggerLeft || axis == JoyAxis.TriggerRight ? 0.20f : 0.55f;
-            float v = Input.GetJoyAxis(DeviceIndex, axis);
-            return b.Dir >= 0 ? v > th : v < -th;
+            // Analog triggers use a light 0.20 threshold; sticks use 0.18 deadzone.
+            float th = axis == JoyAxis.TriggerLeft || axis == JoyAxis.TriggerRight ? 0.20f : 0.40f;
+            foreach (int d in pads)
+            {
+                float v = Input.GetJoyAxis(d, axis);
+                if (b.Dir >= 0 ? v > th : v < -th) return true;
+            }
+            return false;
         }
 
         private bool JoyDown(string action)
         {
-            if (DeviceIndex < 0) return false;
             if (!_joyProfiles[(int)Profile].TryGetValue(action, out var list)) return false;
             foreach (var b in list)
                 if (JoyBindingDown(b)) return true;
@@ -399,11 +466,14 @@ namespace DarkOrbitPort.Core
         {
             DetectDevice();
             RefreshAutoProfile();
-            foreach (var kv in _tokens)
+            PollJoypadActivity();
+            var sampled = new HashSet<string>(_tokens.Keys, StringComparer.OrdinalIgnoreCase);
+            foreach (var key in _joyProfiles[(int)Profile].Keys) sampled.Add(key);
+            foreach (var key in sampled)
             {
-                bool now = Down(kv.Key);
-                _prev[kv.Key] = _cur.TryGetValue(kv.Key, out var was) && was;
-                _cur[kv.Key] = now;
+                bool now = Down(key);
+                _prev[key] = _cur.TryGetValue(key, out var was) && was;
+                _cur[key] = now;
             }
             bool uiNow = Input.IsMouseButtonPressed(MouseButton.Left);
             _prev["_ui_left_mouse"] = _cur.TryGetValue("_ui_left_mouse", out var uiWas) && uiWas;
@@ -431,8 +501,18 @@ namespace DarkOrbitPort.Core
 
         public float RawAxis(JoyAxis axis)
         {
-            if (DeviceIndex < 0) return 0f;
-            return Input.GetJoyAxis(DeviceIndex, axis);
+            var pads = JoyPads();
+            if (pads.Length == 0) return 0f;
+            // Prefer the active device, then fall back to any connected pad.
+            int best = pads[0];
+            float bestVal = 0f;
+            foreach (int d in pads)
+            {
+                float v = Input.GetJoyAxis(d, axis);
+                if (d == DeviceIndex || MathF.Abs(v) > MathF.Abs(bestVal)) { best = d; bestVal = v; }
+            }
+            if (best != DeviceIndex && bestVal != 0f) DeviceIndex = best;
+            return bestVal;
         }
 
         public static float Dead(float v, float dz)
@@ -452,21 +532,18 @@ namespace DarkOrbitPort.Core
         /// <summary>Gamepad thrust/brake comes from Left Stick Y only; triggers are fire buttons.</summary>
         public float GamepadMoveAxis()
         {
-            if (DeviceIndex < 0) return 0f;
             return Mathf.Clamp(-StickCurve(RawAxis(JoyAxis.LeftY)), -1f, 1f);
         }
 
         /// <summary>Gamepad left stick X strafe (used when the right stick is active).</summary>
         public float GamepadStrafeAxis()
         {
-            if (DeviceIndex < 0) return 0f;
             return StickCurve(RawAxis(JoyAxis.LeftX));
         }
 
         public void GamepadTurnStick(out float x, out float y)
         {
             x = 0f; y = 0f;
-            if (DeviceIndex < 0) return;
             float rx = RawAxis(JoyAxis.RightX), ry = RawAxis(JoyAxis.RightY);
             float mag = MathF.Sqrt(rx * rx + ry * ry);
             if (mag <= 0.18f) return;
@@ -476,17 +553,17 @@ namespace DarkOrbitPort.Core
             y = ry / mag * curved;
         }
 
-        public float GamepadLeftX => DeviceIndex < 0 ? 0f : StickCurve(RawAxis(JoyAxis.LeftX));
-        public float GamepadLeftY => DeviceIndex < 0 ? 0f : StickCurve(RawAxis(JoyAxis.LeftY));
+        public float GamepadLeftX => StickCurve(RawAxis(JoyAxis.LeftX));
+        public float GamepadLeftY => StickCurve(RawAxis(JoyAxis.LeftY));
 
         /// <summary>Flight stick main X axis: positive = stick right.</summary>
-        public float FlightTurnAxis() => DeviceIndex < 0 ? 0f : StickCurve(RawAxis(JoyAxis.LeftX));
+        public float FlightTurnAxis() => StickCurve(RawAxis(JoyAxis.LeftX));
 
         /// <summary>Flight stick main Y axis remapped so pushing forward (-Y) is +1 thrust.</summary>
-        public float FlightMoveAxis() => DeviceIndex < 0 ? 0f : -StickCurve(RawAxis(JoyAxis.LeftY));
+        public float FlightMoveAxis() => -StickCurve(RawAxis(JoyAxis.LeftY));
 
         /// <summary>Flight stick twist rudder: positive = twist right = strafe right.</summary>
-        public float FlightStrafeAxis() => DeviceIndex < 0 ? 0f : StickCurve(RawAxis(JoyAxis.RightX));
+        public float FlightStrafeAxis() => StickCurve(RawAxis(JoyAxis.RightX));
 
         /// <summary>Base throttle slider remapped from [-1..1] to [1..0]; 0 when near centre.</summary>
         public float FlightThrottle()

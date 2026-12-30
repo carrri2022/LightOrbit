@@ -352,6 +352,7 @@ def export_scene(scene: dict, out_dir: str, name: str,
                  include_meshes: Optional[List[str]] = None,
                  skip_materials=("fadeout", "fadeout1", "zhift", "clip"),
                  material_filter=None,
+                 face_filter=None,
                  offset: Optional[Tuple[float, float, float]] = None) -> dict:
     """Export every material group of a .wssc scene as OBJ files + manifest.
 
@@ -380,6 +381,8 @@ def export_scene(scene: dict, out_dir: str, name: str,
                 if any(sk in low for sk in skip_materials):
                     continue
                 if material_filter is not None and not material_filter(mn, mat, tex):
+                    continue
+                if face_filter is not None and not face_filter(mn, face, m):
                     continue
             key = (mn, tex or mat)
             g = groups.setdefault(key, {"mesh": mn, "texture": tex, "material": mat, "faces": [], "clip": is_clip})

@@ -70,12 +70,12 @@
     -56.0,
     -288.0
    ],
-   "faces": 266,
+   "faces": 204,
    "material": "BaseAlpha2",
    "mesh": "Default",
    "obj": "buildings/basealpha_Default_Catwalk",
    "texture": "Catwalk",
-   "tris": 844
+   "tris": 610
   },
   {
    "boundsMax": [

@@ -651,7 +651,8 @@ namespace DarkOrbitPort.UI
             float x0 = panel.Position.X + 18f;
             float rw = panel.Size.X - 36f;
             Ui.Text(this, new Vector2(x0, panel.Position.Y + 26f), "INPUT SETTINGS", 16, new Color(0.6f, 0.8f, 1f));
-            Ui.Text(this, new Vector2(x0, panel.Position.Y + 26f), $"Device: {(string.IsNullOrEmpty(c.DeviceName) ? "Keyboard / Mouse" : c.DeviceName)}", 13, new Color(0.65f, 0.78f, 0.9f), HorizontalAlignment.Right, rw);
+            string devText = (c.IsJoypadActive ? "Joypad: " : "Keyboard / Mouse") + (string.IsNullOrEmpty(c.DeviceName) ? "" : " - " + c.DeviceName);
+            Ui.Text(this, new Vector2(x0, panel.Position.Y + 26f), $"Device: {devText}", 13, new Color(0.65f, 0.78f, 0.9f), HorizontalAlignment.Right, rw);
 
             // Row 0: controller profile (Auto -> Gamepad -> Flight Joystick).
             bool f0 = _focus == 0;

@@ -1080,11 +1080,23 @@ namespace DarkOrbitPort.Core
                     var padLamp = new SpotLight3D
                     {
                         Name = "BayPadLight", Position = new Vector3(0f, 46f, -16f),
-                        RotationDegrees = new Vector3(-62f, 0f, 0f),
                         LightColor = new Color(1f, 0.95f, 0.85f), LightEnergy = 5f,
                         SpotRange = 110f, SpotAngle = 52f, SpotAngleAttenuation = 0.45f, SpotAttenuation = 0.8f,
                     };
                     bayNode.AddChild(padLamp);
+                    padLamp.LookAtFromPosition(new Vector3(0f, 46f, -16f), new Vector3(0f, 0f, 0f), Vector3.Up);
+                    // Warm side work lamps inside the hangar so the back wall, canopy and
+                    // arms read clearly in the dark 2001 mood.
+                    foreach (var lp in new[] { new Vector3(-30f, 14f, -30f), new Vector3(36f, 14f, -30f), new Vector3(0f, 18f, 34f) })
+                    {
+                        var sideLamp = new OmniLight3D
+                        {
+                            Name = "BaySideLamp", Position = lp,
+                            LightColor = new Color(0.95f, 0.9f, 0.8f), LightEnergy = 1.6f,
+                            OmniRange = 58f, OmniAttenuation = 1.0f, ShadowEnabled = false,
+                        };
+                        bayNode.AddChild(sideLamp);
+                    }
                     // Original RepairBayArm actors stored in the ModBay.wssc manifest.
                     var armMesh = Assets.ObjMesh("buildings/repairbayarm");
                     if (armMesh != null)
@@ -1194,6 +1206,17 @@ namespace DarkOrbitPort.Core
                             OmniRange = 110f, OmniAttenuation = 1.0f, ShadowEnabled = false,
                         };
                         bnode.AddChild(facadeLight);
+                        // Original BaseAlpha actors (radar dishes on the upper structure).
+                        var dishMesh = Assets.ObjMesh("buildings/radardish");
+                        if (dishMesh != null)
+                        {
+                            var dishMat = Models.Mat(Assets.Texture("models/radardish"), Colors.White, 0.72f);
+                            foreach (var dp in new[] { new Vector3(29.437f, -78.089f, 21.623f), new Vector3(27.976f, 79.146f, 21.06f) })
+                            {
+                                var dish = new MeshInstance3D { Name = "BaseAlphaRadar", Mesh = dishMesh, MaterialOverride = dishMat, Position = dp };
+                                bnode.AddChild(dish);
+                            }
+                        }
                     }
                     return;
                 }
