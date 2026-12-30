@@ -381,6 +381,35 @@ namespace DarkOrbitPort.Core
             if (parsed.VariantType == Variant.Type.Dictionary)
             {
                 var doc = parsed.AsGodotDictionary();
+                var loaded = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                void LoadObj(string obj)
+                {
+                    if (string.IsNullOrEmpty(obj) || !loaded.Add(obj)) return;
+                    string res = "res://assets/models/" + obj + ".obj";
+                    if (!FileAccess.FileExists(res)) return;
+                    var verts = new List<Vector3>();
+                    foreach (var raw in FileAccess.GetFileAsString(res).Split('\n'))
+                    {
+                        var line = raw.Trim();
+                        if (line.StartsWith("v "))
+                        {
+                            var p = line.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+                            if (p.Length >= 4) verts.Add(new Vector3(CF(p[1]), CF(p[2]), CF(p[3])));
+                        }
+                        else if (line.StartsWith("f "))
+                        {
+                            var p = line.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+                            if (p.Length < 4) continue;
+                            int i0 = ParseIdx(p[1].Split('/')[0], verts.Count);
+                            for (int k = 2; k < p.Length - 1; k++)
+                            {
+                                int i1 = ParseIdx(p[k].Split('/')[0], verts.Count);
+                                int i2 = ParseIdx(p[k + 1].Split('/')[0], verts.Count);
+                                result.Add(new[] { verts[i0], verts[i1], verts[i2] });
+                            }
+                        }
+                    }
+                }
                 if (doc.ContainsKey("colliders"))
                 {
                     foreach (var cv in doc["colliders"].AsGodotArray())
@@ -388,31 +417,24 @@ namespace DarkOrbitPort.Core
                         if (cv.VariantType != Variant.Type.Dictionary) continue;
                         var c = cv.AsGodotDictionary();
                         string obj = c.ContainsKey("obj") ? c["obj"].AsString() : null;
-                        if (string.IsNullOrEmpty(obj)) continue;
-                        string res = "res://assets/models/" + obj + ".obj";
-                        if (!FileAccess.FileExists(res)) continue;
-                        var verts = new List<Vector3>();
-                        foreach (var raw in FileAccess.GetFileAsString(res).Split('\n'))
-                        {
-                            var line = raw.Trim();
-                            if (line.StartsWith("v "))
-                            {
-                                var p = line.Split(' ', StringSplitOptions.RemoveEmptyEntries);
-                                if (p.Length >= 4) verts.Add(new Vector3(CF(p[1]), CF(p[2]), CF(p[3])));
-                            }
-                            else if (line.StartsWith("f "))
-                            {
-                                var p = line.Split(' ', StringSplitOptions.RemoveEmptyEntries);
-                                if (p.Length < 4) continue;
-                                int i0 = ParseIdx(p[1].Split('/')[0], verts.Count);
-                                for (int k = 2; k < p.Length - 1; k++)
-                                {
-                                    int i1 = ParseIdx(p[k].Split('/')[0], verts.Count);
-                                    int i2 = ParseIdx(p[k + 1].Split('/')[0], verts.Count);
-                                    result.Add(new[] { verts[i0], verts[i1], verts[i2] });
-                                }
-                            }
-                        }
+                        LoadObj(obj);
+                    }
+                }
+                // Several building scenes (BaseAlpha, the ModDoor gates) carry almost no
+                // authored clip mesh.  Use their solid visible parts as collision too so the
+                // ship cannot fly through walls, platforms or closed gate doors.
+                bool sparse = sceneName == "basealpha" || sceneName.StartsWith("moddoor", StringComparison.OrdinalIgnoreCase);
+                if (sparse && doc.ContainsKey("parts"))
+                {
+                    foreach (var pv in doc["parts"].AsGodotArray())
+                    {
+                        if (pv.VariantType != Variant.Type.Dictionary) continue;
+                        var part = pv.AsGodotDictionary();
+                        string obj = part.ContainsKey("obj") ? part["obj"].AsString() : null;
+                        string tex = part.ContainsKey("texture") ? part["texture"].AsString() : "";
+                        if (!string.IsNullOrEmpty(tex) && (tex.Equals("cyanlight", StringComparison.OrdinalIgnoreCase) ||
+                            tex.Equals("paintr1", StringComparison.OrdinalIgnoreCase))) continue;
+                        LoadObj(obj);
                     }
                 }
             }

@@ -55,6 +55,14 @@ namespace DarkOrbitPort.Core
         public double TimePlayed { get; set; }
         public bool BossDefeated { get; set; }
         public string SavedAt { get; set; } = "";
+
+        // Controller settings (persisted in the same user://savegame.json).
+        public int ControllerProfile { get; set; } = 0;
+        public bool ControllerProfileLocked { get; set; } = false;
+        public bool VibrationEnabled { get; set; } = true;
+        public Dictionary<string, string> JoyBindings { get; set; } = new Dictionary<string, string>();
+        // True when this file only stores controller settings before a game save exists.
+        public bool SettingsOnly { get; set; }
     }
 
     /// <summary>JSON save/load in user://savegame.json (replaces util/DataStorage.java).</summary>
@@ -71,7 +79,12 @@ namespace DarkOrbitPort.Core
 
         public static bool Exists()
         {
-            try { return File.Exists(SavePath); } catch { return false; }
+            try
+            {
+                var d = LoadRaw();
+                return d != null && !d.SettingsOnly;
+            }
+            catch { return false; }
         }
 
         public static bool Save(SaveData data)
@@ -81,7 +94,7 @@ namespace DarkOrbitPort.Core
                 string path = SavePath;
                 string dir = Path.GetDirectoryName(path);
                 if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
-                data.SavedAt = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss");
+                if (!data.SettingsOnly) data.SavedAt = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss");
                 File.WriteAllText(path, JsonSerializer.Serialize(data, Options));
                 return true;
             }
@@ -94,6 +107,13 @@ namespace DarkOrbitPort.Core
 
         public static SaveData Load()
         {
+            var data = LoadRaw();
+            return data != null && !data.SettingsOnly ? data : null;
+        }
+
+        /// <summary>Reads savegame.json including a settings-only file (used for controller settings).</summary>
+        public static SaveData LoadRaw()
+        {
             try
             {
                 if (!File.Exists(SavePath)) return null;
@@ -105,6 +125,25 @@ namespace DarkOrbitPort.Core
             {
                 GD.PrintErr("Load failed: " + e.Message);
                 return null;
+            }
+        }
+
+        /// <summary>Stores controller profile, vibration and joypad bindings in savegame.json.</summary>
+        public static bool SaveControllerSettings(int profile, bool locked, bool vibration, Dictionary<string, string> bindings)
+        {
+            try
+            {
+                var d = LoadRaw() ?? new SaveData { SettingsOnly = true };
+                d.ControllerProfile = profile;
+                d.ControllerProfileLocked = locked;
+                d.VibrationEnabled = vibration;
+                d.JoyBindings = bindings ?? new Dictionary<string, string>();
+                return Save(d);
+            }
+            catch (Exception e)
+            {
+                GD.PrintErr("Settings save failed: " + e.Message);
+                return false;
             }
         }
 

@@ -99,7 +99,7 @@ namespace DarkOrbitPort.Core
         {
             _lastPoolIndex = -1;
             float att = PositionalAttenuation(pos, listener);
-            Play(rel, volume * att, pitchJitter);
+            PlayRaw(rel, volume * att, pitchJitter);
             // Keep attenuating moving sources like the original soundNode.update loop.
             if (_pool.Count > 0 && _lastPoolIndex >= 0)
             {
@@ -150,6 +150,13 @@ namespace DarkOrbitPort.Core
 
         public void Play(string rel, float volume = 1f, float pitchJitter = 0f)
         {
+            // Original cSoundManager local playSound calls all use full 127/127 volume;
+            // distance attenuation is applied only by PlayAt / world sound nodes.
+            PlayRaw(rel, 1f, pitchJitter);
+        }
+
+        private void PlayRaw(string rel, float linearVolume, float pitchJitter = 0f)
+        {
             _lastPoolIndex = -1;
             if (string.IsNullOrEmpty(rel) || SfxVolume <= 0.001f) return;
             var stream = Assets.Sound(rel);
@@ -164,7 +171,7 @@ namespace DarkOrbitPort.Core
             _lastPoolIndex = _pool.IndexOf(player);
             if (_lastPoolIndex >= 0) _posTracked[_lastPoolIndex] = false;
             player.Stream = stream;
-            player.VolumeDb = Mathf.LinearToDb(Mathf.Clamp(volume * SfxVolume, 0.0001f, 1.2f));
+            player.VolumeDb = Mathf.LinearToDb(Mathf.Clamp(linearVolume * SfxVolume, 0.0001f, 1.2f));
             player.PitchScale = 1f + ((float)GD.Randf() * 2f - 1f) * pitchJitter;
             player.Play();
         }

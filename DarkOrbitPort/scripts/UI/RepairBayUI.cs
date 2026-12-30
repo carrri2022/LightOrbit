@@ -68,6 +68,9 @@ namespace DarkOrbitPort.UI
         private int _descScroll;
         private int _rowSig = -1;
         private string _descKey = "";
+        // Gamepad / flight stick navigation state: 0 inventory, 1 tabs, 2 build, 3 exit.
+        private int _navZone;
+        private int _tabIdx;
 
         private sealed class DescLine
         {
@@ -89,6 +92,8 @@ namespace DarkOrbitPort.UI
             _rows.Clear();
             _rowCat.Clear();
             _desc.Clear();
+            _navZone = 0;
+            _tabIdx = 0;
         }
 
         public void Close()
@@ -336,6 +341,147 @@ namespace DarkOrbitPort.UI
             // Exit
             if (click && new Rect2(ExitX, ExitY, ExitW, ExitH).HasPoint(m))
                 Gm.LeaveRepairBay();
+
+            UpdateBayNav();
+        }
+
+        private int RowToSelectable(int from, int dir)
+        {
+            if (_rows.Count == 0) return -1;
+            int r = Mathf.Clamp(from, 0, _rows.Count - 1);
+            for (int k = 0; k < _rows.Count; k++)
+            {
+                r = ((r + dir) % _rows.Count + _rows.Count) % _rows.Count;
+                if (_rows[r] >= 0) return r;
+            }
+            return -1;
+        }
+
+        private int CurrentRow()
+        {
+            for (int i = 0; i < _rows.Count; i++)
+                if (_rows[i] == _selectedId && _selectedId > 0) return i;
+            int r = RowToSelectable(_listScroll - 1, 1);
+            return r >= 0 ? r : 0;
+        }
+
+        private void UpdateBayNav()
+        {
+            var c = Gm.Controls;
+            if (c == null) return;
+            bool up = c.UiUpPressed, down = c.UiDownPressed, left = c.UiLeftPressed, right = c.UiRightPressed;
+            bool confirm = c.UiConfirmPressed, back = c.UiBackPressed;
+            if (!up && !down && !left && !right && !confirm && !back) return;
+            if (_rows.Count == 0) { if (back) { Gm.Audio.Play("sounds/bay/beep4", 0.42f, 0.03f); Gm.LeaveRepairBay(); } return; }
+
+            void MoveZone(int d)
+            {
+                _navZone = ((_navZone + d) % 4 + 4) % 4;
+                if (_navZone == 1) _tabIdx = Mathf.Clamp(_tabIdx, 0, TabCats.Length - 1);
+                Gm.Audio.Play("sounds/bay/beep6", 0.32f, 0.02f);
+            }
+            void SelectRow(int r)
+            {
+                if (r < 0 || r >= _rows.Count || _rows[r] < 0) return;
+                _selectedId = _rows[r];
+                _descScroll = 0;
+                if (r < _listScroll) _listScroll = r;
+                if (r >= _listScroll + InvVisibleRows) _listScroll = r - InvVisibleRows + 1;
+                ScrollList(_listScroll);
+                Gm.Audio.Play("sounds/bay/beep", 0.42f, 0.02f);
+            }
+            int ScrollToCategory(int cat)
+            {
+                for (int r = 0; r < _rows.Count; r++)
+                    if (_rows[r] == -1 && _rowCat[r] == cat) return r;
+                return -1;
+            }
+
+            if (left) MoveZone(-1);
+            if (right) MoveZone(1);
+            if (_navZone == 0)
+            {
+                if (up || down)
+                {
+                    int cur = CurrentRow();
+                    int r = RowToSelectable(cur, up ? -1 : 1);
+                    if (r >= 0) SelectRow(r);
+                }
+                else if (confirm && _selectedId > 0)
+                {
+                    Gm.Audio.Play("sounds/bay/beep4", 0.42f, 0.03f);
+                    var it = Gm.Items.Get(_selectedId);
+                    if (it != null && IsHeld(_selectedId))
+                    {
+                        if (!EquipBestSlot(_selectedId))
+                            Gm.BaySay("This item does not fit your ship.");
+                    }
+                    else if (it != null && (Gm.Player.Unlocked.Contains(_selectedId) || Gm.IsOwned(_selectedId)))
+                    {
+                        Gm.BuyItem(_selectedId);
+                    }
+                    else Gm.Audio.Play("sounds/bay/menudown", 0.4f);
+                }
+            }
+            else if (_navZone == 1)
+            {
+                if (up || down)
+                {
+                    _tabIdx = ((_tabIdx + (down ? 1 : -1)) % TabCats.Length + TabCats.Length) % TabCats.Length;
+                    int r = ScrollToCategory(TabCats[_tabIdx]);
+                    if (r >= 0) ScrollList(r);
+                    Gm.Audio.Play("sounds/bay/beep6", 0.3f, 0.02f);
+                }
+                else if (confirm)
+                {
+                    int r = ScrollToCategory(TabCats[_tabIdx]);
+                    if (r >= 0) ScrollList(r);
+                    Gm.Audio.Play("sounds/bay/beep", 0.4f, 0.02f);
+                }
+            }
+            else if (_navZone == 2)
+            {
+                if (confirm && _selectedId > 0)
+                {
+                    Gm.Audio.Play("sounds/bay/beep4", 0.42f, 0.03f);
+                    var selItem = Gm.Items.Get(_selectedId);
+                    if (selItem == null) Gm.BaySay("Select an item in the inventory first.");
+                    else if (!Gm.Player.Unlocked.Contains(_selectedId) && !Gm.IsOwned(_selectedId)) Gm.BaySay("This item is not unlocked yet.");
+                    else if (!selItem.IsSecondary && Gm.IsOwned(_selectedId)) Gm.BaySay("You already own " + selItem.Name + ".");
+                    else Gm.BuyItem(_selectedId);
+                }
+            }
+            else if (_navZone == 3)
+            {
+                if (confirm) { Gm.Audio.Play("sounds/bay/beep4", 0.42f, 0.03f); Gm.LeaveRepairBay(); return; }
+            }
+            if (back) { Gm.Audio.Play("sounds/bay/beep4", 0.42f, 0.03f); Gm.LeaveRepairBay(); }
+        }
+
+        private bool EquipBestSlot(int id)
+        {
+            var it = Gm.Items.Get(id);
+            var p = Gm.Player;
+            if (it == null || !IsHeld(id)) return false;
+            if (it.IsPrimary)
+            {
+                int slot = -1;
+                for (int k = 0; k < Mathf.Min(4, p.GunSlots); k++)
+                    if (p.Primary[k] == 0) { slot = k; break; }
+                if (slot < 0) slot = 0;
+                return Gm.EquipPrimary(slot, id);
+            }
+            if (it.IsSecondary)
+            {
+                int slot = 0;
+                for (int k = 0; k < 3; k++)
+                    if (p.Secondary[k] == null || p.Secondary[k].ItemId == 0 || p.Secondary[k].ItemId == id) { slot = k; break; }
+                return Gm.EquipSecondary(slot, id);
+            }
+            if (it.IsShield) return Gm.EquipShield(id);
+            if (it.IsEngine) return Gm.EquipEngine(id);
+            if (it.IsHull) return Gm.EquipHull(id);
+            return false;
         }
 
         private void ScrollList(int to)
@@ -518,7 +664,9 @@ namespace DarkOrbitPort.UI
             {
                 var sel = _selectedId > 0 ? Gm.Items.Get(_selectedId) : null;
                 if (sel != null && IsHeld(sel.Id) && (sel.IsPrimary || sel.IsSecondary || sel.IsShield || sel.IsEngine || sel.IsHull))
-                    Center("Click a slot on your ship to install this item.", nx, 14f, 420f, 22f, 11, BlueDim);
+                    Center("Click a slot on your ship, or press A, to install this item.", nx, 14f, 420f, 22f, 11, BlueDim);
+                else if (sel != null && Gm.Controls != null && Gm.Controls.IsJoypadActive)
+                    Center("D-Pad: move   Left/Right: switch panel   A: equip/buy   B: exit", nx, 14f, 420f, 22f, 11, BlueDim);
             }
 
             DrawSetTransform(Vector2.Zero, 0f, Vector2.One);
@@ -530,7 +678,7 @@ namespace DarkOrbitPort.UI
             for (int i = 0; i < TabCats.Length; i++)
             {
                 float y = InvY + i * TabH;
-                bool hov = new Rect2(TabX, y, TabW, TabH).HasPoint(m);
+                bool hov = new Rect2(TabX, y, TabW, TabH).HasPoint(m) || (_navZone == 1 && i == _tabIdx);
                 Spr(hov ? "tabhl" : "tab", TabX, y);
                 Center(CategoryName(TabCats[i]), TabX, y, TabW, TabH, 12, hov ? Hl : new Color(0.72f, 0.78f, 0.86f));
             }
@@ -631,7 +779,7 @@ namespace DarkOrbitPort.UI
         {
             bool hasSel = _selectedId > 0;
             bool unlocked = hasSel && (Gm.Player.Unlocked.Contains(_selectedId) || Gm.IsOwned(_selectedId));
-            bool buyHov = new Rect2(BuyX, BuyY, BuyW, BuyH).HasPoint(m);
+            bool buyHov = new Rect2(BuyX, BuyY, BuyW, BuyH).HasPoint(m) || _navZone == 2;
             Spr("buy", BuyX, BuyY);
             Center(BayMsg("buysell/build", "Build"), BuyX, BuyY, BuyW, BuyH, 12,
                 !unlocked ? Dim : (buyHov ? Hl : new Color(0.68f, 0.82f, 0.96f)));
@@ -643,7 +791,7 @@ namespace DarkOrbitPort.UI
 
         private void DrawExit(Vector2 m)
         {
-            bool hov = new Rect2(ExitX, ExitY, ExitW, ExitH).HasPoint(m);
+            bool hov = new Rect2(ExitX, ExitY, ExitW, ExitH).HasPoint(m) || _navZone == 3;
             Spr("help", ExitX, ExitY);
             Center(BayMsg("exit/exit", "Exit"), ExitX, ExitY, ExitW, ExitH, 13, hov ? Hl : Grey);
         }

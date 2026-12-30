@@ -66,6 +66,7 @@ namespace DarkOrbitPort.Entities
         private float _beamSoundCd;
         private float _thrustSoundCd;
         private float _ammoWarnCd;
+        private int _gunCycle = -1;
         private float _desiredHeading;
         private Vector2 _lastMousePos;
         private SpotLight3D _shipLight;
@@ -154,14 +155,14 @@ namespace DarkOrbitPort.Entities
             _shipLight = new SpotLight3D
             {
                 Name = "ShipLight",
-                Position = new Vector3(0f, 5f, 5f),
-                RotationDegrees = new Vector3(-12f, 180f, 0f),
-                LightColor = new Color(0.93f, 0.96f, 1f),
-                LightEnergy = 6.0f,
-                SpotRange = 72f,
-                SpotAngle = 58f,
-                SpotAngleAttenuation = 0.6f,
-                SpotAttenuation = 1.4f,
+                Position = new Vector3(0f, 7f, 0f),
+                RotationDegrees = new Vector3(-28f, 180f, 0f),
+                LightColor = new Color(0.95f, 0.97f, 1f),
+                LightEnergy = 10.0f,
+                SpotRange = 150f,
+                SpotAngle = 70f,
+                SpotAngleAttenuation = 0.35f,
+                SpotAttenuation = 0.5f,
                 ShadowEnabled = false,
             };
             AddChild(_shipLight);
@@ -169,11 +170,11 @@ namespace DarkOrbitPort.Entities
             _shipPointLight = new OmniLight3D
             {
                 Name = "ShipPointLight",
-                Position = new Vector3(0f, 4f, 0f),
-                LightColor = new Color(0.9f, 0.94f, 1f),
-                LightEnergy = 1.5f,
-                OmniRange = 24f,
-                OmniAttenuation = 0.9f,
+                Position = new Vector3(0f, 5f, 0f),
+                LightColor = new Color(0.92f, 0.95f, 1f),
+                LightEnergy = 2.4f,
+                OmniRange = 36f,
+                OmniAttenuation = 0.8f,
                 ShadowEnabled = false,
             };
             AddChild(_shipPointLight);
@@ -283,6 +284,9 @@ namespace DarkOrbitPort.Entities
 
         public Vector3 AimDir(GameManager gm)
         {
+            // In joypad mode fixed-distance forward aim keeps normal guns pointing forward;
+            // mortar and lightning use the softly snapped gm.JoyAimPoint separately.
+            if (gm.Controls != null && gm.Controls.IsJoypadActive) return Forward;
             Vector3 d = gm.MouseWorld - Pos;
             d.Y = 0f;
             if (d.LengthSquared() < 4f) return Forward;
@@ -322,57 +326,123 @@ namespace DarkOrbitPort.Entities
             var c = gm.Controls;
             float manaCostScale = 0.6f;
 
-            // Original player.java accelerate(2) / accelerate(-2): strong forward and
-            // reverse thrust, with automatic deceleration at 0.5 * acceleration.
-            float moveIn = (c.IsDown(Controls.Forward) ? 1f : 0f) - (c.IsDown(Controls.Backward) ? 1f : 0f);
-            if (moveIn > 0f)
+            // Keyboard thrust plus analog controller thrust/brake/cruise.  The analog
+            // value scales acceleration, while mass, energy drain, speed clamp and turn
+            // rate limits stay exactly the same as the keyboard flight model.
+            bool joy = c.IsJoypadActive;
+            bool flight = joy && c.IsFlightProfile;
+            float kbMove = (c.IsDown(Controls.Forward) ? 1f : 0f) - (c.IsDown(Controls.Backward) ? 1f : 0f);
+            float moveIn = kbMove;
+            bool singleStick = false;
+            if (joy)
             {
-                CurSpeed += Accel * MassAdj * 2f * dt;
+                if (flight)
+                {
+                    float fy = c.FlightMoveAxis();
+                    if (MathF.Abs(fy) > 0.01f) moveIn = fy;
+                }
+                else
+                {
+                    c.GamepadTurnStick(out float rx0, out float ry0);
+                    singleStick = MathF.Abs(rx0) < 0.01f && MathF.Abs(ry0) < 0.01f;
+                    float jy = c.GamepadMoveAxis();
+                    if (MathF.Abs(jy) > 0.01f) moveIn = jy;
+                }
             }
-            else if (moveIn < 0f)
+            if (moveIn > 0f) CurSpeed += Accel * MassAdj * 2f * moveIn * dt;
+            else if (moveIn < 0f) CurSpeed += Accel * MassAdj * 2f * moveIn * dt;
+            else CurSpeed = Mathf.MoveToward(CurSpeed, 0f, 0.5f * Accel * dt);
+            // Flight stick base throttle slider: cruise toward the selected throttle speed.
+            if (flight && MathF.Abs(kbMove) < 0.01f)
             {
-                CurSpeed -= Accel * MassAdj * 2f * dt;
-            }
-            else
-            {
-                CurSpeed = Mathf.MoveToward(CurSpeed, 0f, 0.5f * Accel * dt);
+                float th = c.FlightThrottle();
+                if (th >= 0f)
+                    CurSpeed = Mathf.MoveToward(CurSpeed, MaxVel * th, Accel * MassAdj * 2f * dt);
             }
             CurSpeed = Mathf.Clamp(CurSpeed, -MinVel, MaxVel);
 
-            // Original player.strafe: adds sideways velocity directly.  Use enough
-            // thrust and little drag that left/right arrows move the ship clearly
-            // sideways (terminal speed about 2 * StrafeVel, close to forward speed).
+            // Keyboard strafe plus analog gamepad stick / flight twist rudder.
             float strafeIn = (c.IsDown(Controls.StrafeRight) ? 1f : 0f) - (c.IsDown(Controls.StrafeLeft) ? 1f : 0f);
-            if (strafeIn != 0f)
+            if (joy)
+            {
+                if (flight)
+                {
+                    float fs = c.FlightStrafeAxis();
+                    if (MathF.Abs(fs) > 0.01f) strafeIn = fs;
+                }
+                else if (!singleStick)
+                {
+                    float gs = c.GamepadStrafeAxis();
+                    if (MathF.Abs(gs) > 0.01f) strafeIn = gs;
+                }
+            }
+            if (MathF.Abs(strafeIn) > 0.001f)
             {
                 // Camera sits behind the ship facing +Z at heading 0, so screen right is -X.
                 float r = Mathf.DegToRad(Heading);
                 Vector3 right = new Vector3(-Mathf.Cos(r), 0f, Mathf.Sin(r));
                 Velocity += right * strafeIn * StrafeVel * MassAdj * 3.0f * dt;
-                if (Mana > 0f) Mana = Mathf.Max(0f, Mana - dt * ManaRecharge * 0.3f);
+                if (Mana > 0f) Mana = Mathf.Max(0f, Mana - dt * ManaRecharge * 0.3f * MathF.Abs(strafeIn));
             }
             float vlen = Velocity.Length();
             if (vlen > 0.001f)
             {
-                float drag = strafeIn != 0f ? 1.5f : 3.2f;
+                float drag = MathF.Abs(strafeIn) > 0.001f ? 1.5f : 3.2f;
                 Velocity = Velocity.MoveToward(Vector3.Zero, (vlen * drag * MassAdj + StrafeVel * 0.3f) * dt);
             }
             float maxStrafe = Mathf.Max(45f, MaxVel * 1.5f);
             vlen = Velocity.Length();
             if (vlen > maxStrafe) Velocity = Velocity * (maxStrafe / vlen);
 
-            // Original TWTIO: desiredHeading changes only when the mouse actually moves.
-            // Holding an arrow key must not curve the ship towards a stale cursor point.
-            Vector2 mp = gm.GetViewport().GetMousePosition();
-            if ((mp - _lastMousePos).LengthSquared() > 0.25f)
-            {
-                _lastMousePos = mp;
-                _desiredHeading = EnemyAI.HeadingTo(Pos, gm.MouseWorld);
-            }
-            float delta = EnemyAI.DeltaAngle(Heading, _desiredHeading);
             float tFloat = MassAdj * TurnVel * dt;
-            float applied = Mathf.Clamp(delta, -tFloat, tFloat);
-            Heading = EnemyAI.Wrap360(Heading + applied);
+            float applied = 0f;
+            if (flight)
+            {
+                // Logitech stick X directly rotates heading, scaled by ship turn rate.
+                float turnAxis = c.FlightTurnAxis();
+                applied = -turnAxis * TurnVel * MassAdj * dt;
+                Heading = EnemyAI.Wrap360(Heading + applied);
+                _desiredHeading = Heading;
+            }
+            else if (joy)
+            {
+                // Standard gamepad: right stick gives smooth directional facing; when the
+                // right stick is neutral the left stick X also turns the ship.
+                c.GamepadTurnStick(out float rx, out float ry);
+                bool active = MathF.Abs(rx) > 0.01f || MathF.Abs(ry) > 0.01f;
+                if (!active && singleStick)
+                {
+                    float lx = c.GamepadLeftX;
+                    if (MathF.Abs(lx) > 0.01f)
+                    {
+                        rx = lx;
+                        ry = 0.8f;
+                        active = true;
+                    }
+                }
+                if (active)
+                {
+                    float off = Mathf.RadToDeg(MathF.Atan2(rx, -ry));
+                    _desiredHeading = EnemyAI.Wrap360(Heading - off);
+                }
+                float delta = EnemyAI.DeltaAngle(Heading, _desiredHeading);
+                applied = Mathf.Clamp(delta, -tFloat, tFloat);
+                Heading = EnemyAI.Wrap360(Heading + applied);
+            }
+            else
+            {
+                // Original TWTIO: desiredHeading changes only when the mouse actually moves.
+                // Holding an arrow key must not curve the ship towards a stale cursor point.
+                Vector2 mp = gm.GetViewport().GetMousePosition();
+                if ((mp - _lastMousePos).LengthSquared() > 0.25f)
+                {
+                    _lastMousePos = mp;
+                    _desiredHeading = EnemyAI.HeadingTo(Pos, gm.MouseWorld);
+                }
+                float delta = EnemyAI.DeltaAngle(Heading, _desiredHeading);
+                applied = Mathf.Clamp(delta, -tFloat, tFloat);
+                Heading = EnemyAI.Wrap360(Heading + applied);
+            }
             float turnRatio = tFloat > 0.0001f ? applied / tFloat : 0f;
             Bank = Mathf.MoveToward(Bank, -45f * turnRatio * MassAdj - 18f * strafeIn, 260f * dt);
 
@@ -472,6 +542,9 @@ namespace DarkOrbitPort.Entities
                 {
                     Mana = Mathf.Max(0f, Mana - cost);
                     _slotCd[i] = Mathf.Max(0.05f, item.Delay / 1000f);
+                    // Subtle firing pulse, scaled by weapon class (heavier guns kick more).
+                    float wgt = Mathf.Clamp(item.Damage / 500f, 0f, 1f);
+                    gm.TriggerRumble(0.08f + 0.12f * wgt, 0.04f + 0.1f * wgt, 0.06f + 0.04f * wgt);
                 }
             }
 
@@ -481,6 +554,20 @@ namespace DarkOrbitPort.Entities
             if (c.JustPressed(Controls.Toggle2)) TogglePrimary(1, gm);
             if (c.JustPressed(Controls.Toggle3)) TogglePrimary(2, gm);
             if (c.JustPressed(Controls.Toggle4)) TogglePrimary(3, gm);
+            if (c.JustPressed(Controls.CycleGun))
+            {
+                // Gamepad X / flight stick top buttons cycle gun slots 1-4 on/off.
+                for (int k = 1; k <= 4; k++)
+                {
+                    int slot = (_gunCycle + k) % 4;
+                    if (Primary[slot] != 0 && SlotAllowed(slot))
+                    {
+                        _gunCycle = slot;
+                        TogglePrimary(slot, gm);
+                        break;
+                    }
+                }
+            }
             bool qNow = Input.IsKeyPressed(Key.Q);
             bool qPressed = qNow && !_qWasDown;
             _qWasDown = qNow;
@@ -509,6 +596,9 @@ namespace DarkOrbitPort.Entities
                         {
                             sec.Ammo--;
                             _secCd = Mathf.Max(0.12f, item.Delay / 1000f);
+                            // Medium thump on missile / torpedo / bomb launch.
+                            bool big = item.Id == 203 || item.Id == 208 || item.Id == 206 || item.Id == 209;
+                            gm.TriggerRumble(big ? 0.4f : 0.28f, big ? 0.6f : 0.42f, big ? 0.24f : 0.16f);
                             if (sec.Ammo <= 0)
                             {
                                 // Original player.fireSecondary ammo warning when the last round is used.
@@ -564,6 +654,13 @@ namespace DarkOrbitPort.Entities
             Mana = Mathf.Max(0f, Mana - drain);
             Vector3 from = MuzzlePos(slot);
             Vector3 dir = AimDir(gm);
+            // Lightning Gun (108) softly snaps its chain target to the joypad aim point.
+            if (item.Id == 108 && gm.Controls != null && gm.Controls.IsJoypadActive)
+            {
+                Vector3 jd = gm.JoyAimPoint - Pos;
+                jd.Y = 0f;
+                if (jd.LengthSquared() > 1f) dir = jd.Normalized();
+            }
             float range = Mathf.Clamp(item.Range > 1f ? item.Range : 40f, 12f, 70f);
             bool pierce = item.Id == 102;
             Color col = item.Id == 102 ? new Color(1f, 0.55f, 0.2f) : new Color(0.55f, 0.78f, 1f);
@@ -739,7 +836,7 @@ namespace DarkOrbitPort.Entities
                     return true;
                 case 206:
                 {
-                    Vector3 aim = gm.MouseWorld;
+                    Vector3 aim = gm.Controls != null && gm.Controls.IsJoypadActive ? gm.JoyAimPoint : gm.MouseWorld;
                     Vector3 d = aim - Pos;
                     d.Y = 0f;
                     float dist = d.Length();
@@ -797,6 +894,8 @@ namespace DarkOrbitPort.Entities
                 else { d -= Shield; Shield = 0f; }
             }
             if (d > 0f) Hull -= d;
+            if (d <= 0f) gm.TriggerRumble(0.38f, 0.12f, 0.12f);
+            else gm.TriggerRumble(0.25f, 0.7f, 0.22f);
             if (_hitSoundCd <= 0f)
             {
                 _hitSoundCd = 0.1f;

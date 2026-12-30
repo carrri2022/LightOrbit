@@ -38,6 +38,11 @@ namespace DarkOrbitPort.Core
         public float GameTime;
         public float Shake;
         public Vector3 MouseWorld;
+        public Vector3 JoyAimPoint;
+        public const float FixedAimDistance = 40f;
+        private float _mineRumbleCd;
+        private float _warpRumbleCd;
+        public int RumbleCount { get; private set; }
         public Vector3 SpawnPoint;
         public float RespawnHeading = 0f;
 
@@ -154,7 +159,10 @@ namespace DarkOrbitPort.Core
             Scripts = GameScripts.Load();
             Items = ItemDatabase.Load(FileAccess.GetFileAsString("res://assets/data/items.dat"));
             BaySlots = BayConfig.Load(FileAccess.GetFileAsString("res://assets/data/bayconfig.dat"));
-            Controls = Controls.Load(Scripts.Dark);
+            Controls = Controls.Load(Scripts.Dark, SaveSystem.LoadRaw());
+            AddChild(Controls);
+            Controls.SettingsChanged += SaveInputSettings;
+            Input.JoyConnectionChanged += OnJoyConnectionChanged;
 
             Audio = new AudioManager { Name = "Audio" };
             AddChild(Audio);
@@ -468,6 +476,7 @@ namespace DarkOrbitPort.Core
                     break;
             }
             if (State != GameState.Playing) Audio.SetEngine(0f);
+            if (Player != null) _mineRumbleCd -= dt;
             if (State != GameState.Menu) UpdateCamera(dt);
             UpdateFx(dt);
             if (Hud != null) Hud.QueueRedraw();
@@ -485,6 +494,15 @@ namespace DarkOrbitPort.Core
 
         private void UpdateMouseWorld()
         {
+            if (Controls != null && Controls.IsJoypadActive && Player != null)
+            {
+                Vector3 forward = Player.Forward;
+                Vector3 basePt = Player.Pos + forward * FixedAimDistance;
+                MouseWorld = basePt;
+                JoyAimPoint = SoftSnapAim(basePt, forward);
+                return;
+            }
+            JoyAimPoint = Player != null ? Player.Pos + Player.Forward * FixedAimDistance : Vector3.Zero;
             Vector2 mp = GetViewport().GetMousePosition();
             Vector3 o = Camera.ProjectRayOrigin(mp);
             Vector3 d = Camera.ProjectRayNormal(mp);
@@ -506,10 +524,90 @@ namespace DarkOrbitPort.Core
             MouseWorld = Player.Pos + Player.Forward * 12f;
         }
 
+        /// <summary>
+        /// Joypad soft target snap: nearest enemy in a narrow forward cone around the
+        /// fixed-distance aim point. Falls back to the forward point when nothing is in the cone.
+        /// </summary>
+        private Vector3 SoftSnapAim(Vector3 basePt, Vector3 forward)
+        {
+            Vector3 best = basePt;
+            float bestScore = float.MaxValue;
+            float cosCone = MathF.Cos(Mathf.DegToRad(14f));
+            if (Enemies != null)
+            {
+                foreach (var e in Enemies)
+                {
+                    if (!e.Targetable) continue;
+                    Vector3 to = e.Pos - Player.Pos;
+                    float d = MathF.Sqrt(to.X * to.X + to.Z * to.Z);
+                    if (d < 6f || d > 110f) continue;
+                    float dot = (to.X * forward.X + to.Z * forward.Z) / d;
+                    if (dot < cosCone) continue;
+                    Vector3 off = e.Pos - basePt;
+                    float lat = MathF.Sqrt(off.X * off.X + off.Z * off.Z);
+                    if (lat > 16f) continue;
+                    float score = lat + MathF.Abs(d - FixedAimDistance) * 0.25f;
+                    if (score < bestScore) { bestScore = score; best = new Vector3(e.Pos.X, Player.Pos.Y, e.Pos.Z); }
+                }
+            }
+            if (Boss != null && !Boss.Defeated)
+            {
+                foreach (var part in Boss.Parts)
+                {
+                    if (!part.Alive) continue;
+                    Vector3 wp = part.WorldPos;
+                    Vector3 to = wp - Player.Pos;
+                    float d = MathF.Sqrt(to.X * to.X + to.Z * to.Z);
+                    if (d < 6f || d > 110f) continue;
+                    float dot = (to.X * forward.X + to.Z * forward.Z) / d;
+                    if (dot < cosCone) continue;
+                    Vector3 off = wp - basePt;
+                    float lat = MathF.Sqrt(off.X * off.X + off.Z * off.Z);
+                    if (lat > 24f) continue;
+                    float score = lat + MathF.Abs(d - FixedAimDistance) * 0.25f;
+                    if (score < bestScore) { bestScore = score; best = new Vector3(wp.X, Player.Pos.Y, wp.Z); }
+                }
+            }
+            return best;
+        }
+
+        private void SaveInputSettings()
+        {
+            if (Controls == null) return;
+            SaveSystem.SaveControllerSettings((int)Controls.Profile, Controls.ProfileLocked,
+                Controls.VibrationEnabled, Controls.ExportJoyBindings());
+        }
+
+        private void OnJoyConnectionChanged(long device, bool connected)
+        {
+            if (connected) return;
+            if (State == GameState.Playing)
+            {
+                Notify("Controller disconnected. Game paused.");
+                OpenPause();
+            }
+        }
+
+        /// <summary>Safe haptic helper. Active only in Joypad mode with vibration enabled.</summary>
+        public void TriggerRumble(float weakMagnitude, float strongMagnitude, float duration)
+        {
+            if (Controls == null || Controls.ActiveDevice != ActiveInputDevice.Joypad) return;
+            if (!Controls.VibrationEnabled || Controls.DeviceIndex < 0) return;
+            if (duration <= 0f) return;
+            float w = Mathf.Clamp(weakMagnitude, 0f, 1f);
+            float s = Mathf.Clamp(strongMagnitude, 0f, 1f);
+            if (w <= 0f && s <= 0f) return;
+            Input.StartJoyVibration(Controls.DeviceIndex, w, s, duration);
+            RumbleCount++;
+        }
+
         private void UpdatePlaying(float dt)
         {
             GameTime += dt;
             TimePlayed += dt;
+            // Enter / gamepad A / flight button 3 advances queued briefing messages.
+            if (BriefingTimer > 0f && (Controls.JustPressed(Controls.AdvanceText) || Controls.UiLeftClicked))
+                AdvanceBriefing();
             Shake = Mathf.MoveToward(Shake, 0f, 2.2f * dt);
             Audio.UpdateWorldAmbient(dt);
             if (Audio.WorldShake > 0.001f) Shake = Mathf.Max(Shake, Audio.WorldShake);
@@ -895,11 +993,11 @@ namespace DarkOrbitPort.Core
             // ground and nearby objects.  Other non-fog levels keep the normal light.
             bool darkLevel = !fog && LevelIndex == 1;
             env.AmbientLightColor = new Color(0.36f, 0.44f, 0.66f);
-            env.AmbientLightEnergy = fog ? 0.34f : (darkLevel ? 0.06f : 0.34f);
+            env.AmbientLightEnergy = fog ? 0.34f : (darkLevel ? 0.17f : 0.34f);
             if (KeyLight != null)
             {
                 KeyLight.LightColor = new Color(0.8f, 0.86f, 1f);
-                KeyLight.LightEnergy = fog ? 0.14f : (darkLevel ? 0.025f : 0.12f);
+                KeyLight.LightEnergy = fog ? 0.14f : (darkLevel ? 0.07f : 0.12f);
             }
         }
 
@@ -1075,8 +1173,8 @@ namespace DarkOrbitPort.Core
             }
         }
 
-        /// <summary>Repair bays and their approach lanes are exempt from building clip collision.</summary>
-        public bool InBayClearZone(Vector3 p, float margin = 30f)
+        /// <summary>Only the pad itself is exempt from building collision, not the surrounding walls.</summary>
+        public bool InBayClearZone(Vector3 p, float margin = 0f)
         {
             foreach (var bay in Bays)
             {
@@ -1093,7 +1191,7 @@ namespace DarkOrbitPort.Core
             hit = false;
             Vector3 p = to;
             if (_worldColliderTris.Count == 0) return p;
-            // Never block docking, undocking or flight inside a repair bay clear zone.
+            // The landing pad interior is open; surrounding walls and buildings still block.
             if (InBayClearZone(from) || InBayClearZone(to)) return p;
             Vector3 delta = to - from;
             int steps = Mathf.Clamp(Mathf.CeilToInt(delta.Length() / 2.5f), 1, 12);
@@ -1234,6 +1332,8 @@ namespace DarkOrbitPort.Core
             Audio.Play(Scripts.Sound("/Sounds/Effects/teleport", "sounds/effects/teleport3"), 0.55f, 0.03f);
             Audio.Play(Scripts.Sound("/Sounds/Effects/telering", "sounds/effects/swosh"), 0.5f, 0.03f);
             Audio.StartFxLoop(Scripts.Sound("/Sounds/Effects/telehum", "sounds/effects/hum"), 0.35f);
+            _warpRumbleCd = 0f;
+            TriggerRumble(0.25f, 0.35f, 0.35f);
             SpawnWarpFx();
         }
 
@@ -1255,6 +1355,8 @@ namespace DarkOrbitPort.Core
             Audio.Play(Scripts.Sound("/Sounds/Effects/teleport", "sounds/effects/teleport3"), 0.55f, 0.03f);
             Audio.Play(Scripts.Sound("/Sounds/Effects/telering", "sounds/effects/swosh"), 0.5f, 0.03f);
             Audio.StartFxLoop(Scripts.Sound("/Sounds/Effects/telehum", "sounds/effects/hum"), 0.35f);
+            _warpRumbleCd = 0f;
+            TriggerRumble(0.25f, 0.35f, 0.35f);
             SpawnWarpFx();
         }
 
@@ -1314,6 +1416,12 @@ namespace DarkOrbitPort.Core
                     float a = _warpOpacity[i] * (0.35f - i * 0.06f);
                     _warpMats[i].AlbedoColor = new Color(0.55f, 0.78f, 1f, a);
                 }
+            }
+            _warpRumbleCd -= dt;
+            if (_warpRumbleCd <= 0f)
+            {
+                _warpRumbleCd = 0.45f;
+                TriggerRumble(0.2f + 0.15f * WarpFade, 0.25f + 0.2f * WarpFade, 0.4f);
             }
             WarpFade = Mathf.Clamp(_warpTimer / (WarpDuration * 0.8f), 0f, 1f);
             if (_warpTimer >= WarpDuration)
@@ -1444,6 +1552,20 @@ namespace DarkOrbitPort.Core
                 localTp = State == GameState.Playing && localDist < 1.5f;
             }
             GD.Print($"[Smoke] original assets: meshes={meshesOk} gates={GateCount} musicFiles={musicFiles} musicTrigger={musicBefore}->{musicAfter} localTeleport={localTp} dist={localDist:0.0}");
+            {
+                var oldP = Controls.Profile; bool oldL = Controls.ProfileLocked;
+                Controls.SetProfile(ControllerProfile.Gamepad, true);
+                string gp = Controls.JoyLabel(Controls.Fire) + "|" + Controls.JoyLabel(Controls.CycleGun) + "|" + Controls.JoyLabel(Controls.Pause);
+                Controls.SetProfile(ControllerProfile.FlightJoystick, true);
+                string fl = Controls.JoyLabel(Controls.Fire) + "|" + Controls.JoyLabel(Controls.CycleGun) + "|" + Controls.JoyLabel(Controls.Pause);
+                if (oldL) Controls.SetProfile(oldP, true); else Controls.SetAutoProfile();
+                int bindCount = Controls.ExportJoyBindings().Count;
+                GD.Print($"[Smoke] controls: gamepad={gp} flight={fl} bindings={bindCount} vibration={Controls.VibrationEnabled}");
+                // Settings-only save must not make the Load Game menu think a real save exists.
+                bool hadSave = SaveSystem.Exists();
+                SaveSystem.SaveControllerSettings((int)Controls.Profile, Controls.ProfileLocked, Controls.VibrationEnabled, Controls.ExportJoyBindings());
+                GD.Print($"[Smoke] settings save: hadSave={hadSave} stillHasGameSave={SaveSystem.Exists()} rawLoad={SaveSystem.LoadRaw() != null}");
+            }
             var lsIntro = Scripts.LoadScreen(-1, 1);
             var ls12 = Scripts.LoadScreen(1, 2);
             GD.Print($"[Smoke] loadscreens: intro={lsIntro.Key} pic={lsIntro.Pic} texts={lsIntro.Texts.Count} dot={lsIntro.HasDot} first={(lsIntro.Texts.Count > 0 ? lsIntro.Texts[0].Text.Length : 0)} | 1to2={ls12.Key} pic={ls12.Pic} texts={ls12.Texts.Count} dot={ls12.HasDot} dot2=({ls12.X2:0},{ls12.Y2:0})");
@@ -2242,6 +2364,12 @@ namespace DarkOrbitPort.Core
                 {
                     _resourceSoundCd = 0.85f;
                     Audio.Play("sounds/effects/crystalbeam", 0.22f, 0.1f);
+                    TriggerRumble(0.22f, 0.12f, 0.12f);
+                }
+                if (_mineRumbleCd <= 0f)
+                {
+                    _mineRumbleCd = 0.28f;
+                    TriggerRumble(0.16f, 0.08f, 0.1f);
                 }
             }
         }
@@ -2732,6 +2860,13 @@ namespace DarkOrbitPort.Core
             Texture2D tex = Assets.Texture(texName);
             var mat = Models.Mat(tex, new Color(1f, 1f, 1f, 1f), 1f, true, true, true, true, false);
             mat.BlendMode = BaseMaterial3D.BlendModeEnum.Add;
+            if (Player != null && size >= 4f)
+            {
+                float dist = MathF.Sqrt((pos.X - Player.Pos.X) * (pos.X - Player.Pos.X) + (pos.Z - Player.Pos.Z) * (pos.Z - Player.Pos.Z));
+                float att = Mathf.Clamp(1f - dist / 140f, 0f, 1f);
+                if (att > 0.02f)
+                    TriggerRumble(0.18f * att, Mathf.Clamp(size / 14f, 0f, 1f) * 0.75f * att, 0.18f + 0.12f * att);
+            }
             var node = new Node3D { Name = "Explosion", Position = pos + new Vector3(0f, 1.2f, 0f) };
             FxRoot.AddChild(node);
             var quad = Models.Part(node, new QuadMesh { Size = new Vector2(1f, 1f) }, Vector3.Zero, mat);
@@ -3011,6 +3146,13 @@ namespace DarkOrbitPort.Core
             var d = new SaveData();
             WriteProgress(d);
             Player.WriteSave(d);
+            if (Controls != null)
+            {
+                d.ControllerProfile = (int)Controls.Profile;
+                d.ControllerProfileLocked = Controls.ProfileLocked;
+                d.VibrationEnabled = Controls.VibrationEnabled;
+                d.JoyBindings = Controls.ExportJoyBindings();
+            }
             bool ok = SaveSystem.Save(d);
             GD.Print($"[DarkOrbit] Save {(ok ? "OK" : "FAILED")} -> {SaveSystem.SavePath} level={d.LevelIndex} stash={d.Stash} kills={d.TotalKills}");
             return ok;
