@@ -584,7 +584,8 @@ namespace DarkOrbitPort.Core
         {
             if (Controls == null) return;
             SaveSystem.SaveControllerSettings((int)Controls.Profile, Controls.ProfileLocked,
-                Controls.VibrationEnabled, Controls.ExportJoyBindings(), Audio.MusicVolume, Audio.SfxVolume);
+                Controls.VibrationEnabled, Controls.ExportJoyBindings(), Audio.MusicVolume, Audio.SfxVolume,
+                Controls.Sensitivity);
         }
 
         public void SetAudioVolumes(float music, float sfx)
@@ -656,6 +657,7 @@ namespace DarkOrbitPort.Core
             UpdateResources(dt);
             UpdateTriggers(dt);
             UpdateBays(dt);
+            UpdateSlidingDoors(dt);
             UpdateMessages(dt);
             UpdateDelayedFx(dt);
             UpdateCatwalkVisibility();
@@ -1189,6 +1191,10 @@ namespace DarkOrbitPort.Core
                 Triggers.Add(new TriggerZone(o));
                 return;
             }
+            // Non-visual editor markers and helper objects must never become stray meshes.
+            if (desc.StartsWith("icon_pb", StringComparison.Ordinal) || desc.StartsWith("pbcross", StringComparison.Ordinal) ||
+                desc.StartsWith("pbdot", StringComparison.Ordinal) || desc.StartsWith("pbsemi", StringComparison.Ordinal) ||
+                desc == "PLight" || desc == "DLight" || desc == "CollisionObject1") return;
             // Original static props saved as PWT models: spires, doors, fake walls, power
             // buttons, wrecks... Placed at the exact map position / rotation / true scale.
             if (SpawnStaticModelProp(o, desc)) return;
@@ -1207,11 +1213,25 @@ namespace DarkOrbitPort.Core
                 rel.Equals("models/lightarrow", StringComparison.OrdinalIgnoreCase)) return false;
             var meshObj = Assets.ObjMesh(rel);
             if (meshObj == null) return false;
+            bool fakeWall = rel.ToLowerInvariant().Contains("fakewall");
             Texture2D tex = null;
             if (o.Textures.Length > 0 && o.Textures[0] >= 0 && o.Textures[0] < Map.Textures.Count)
                 tex = Assets.TextureFromDataPath(Map.Textures[o.Textures[0]]);
             var mat = Models.Mat(tex, Colors.White, 0.85f);
             mat.CullMode = BaseMaterial3D.CullModeEnum.Disabled;
+            string lowerRel = rel.ToLowerInvariant();
+            if (lowerRel.Contains("shadow") || lowerRel.Contains("decal"))
+            {
+                mat.Transparency = BaseMaterial3D.TransparencyEnum.AlphaScissor;
+                mat.AlphaScissorThreshold = 0.5f;
+                mat.RenderPriority = 1;
+            }
+            if (fakeWall)
+            {
+                // Invisible original collision wall: keep its blocker, draw no marker mesh.
+                AddObjColliders(meshObj, o.Position, o.Rotation, Vector3.One);
+                return true;
+            }
             var node = new Node3D { Name = "Prop_" + desc };
             WorldRoot.AddChild(node);
             node.Position = o.Position;
@@ -1221,24 +1241,70 @@ namespace DarkOrbitPort.Core
                 node.Scale = o.Scaling;
             node.AddChild(new MeshInstance3D { Mesh = meshObj, MaterialOverride = mat, Name = rel });
             // Closed steel doors, walls and spires are solid like CollisionFunctions/SlidingDoor.
-            string lowerRel = rel.ToLowerInvariant();
-            if (lowerRel.Contains("door") || lowerRel.Contains("wall") || lowerRel.Contains("spire") || lowerRel.Contains("column"))
+            bool slidingDoor = lowerRel.Contains("door") && !lowerRel.Contains("moddoor");
+            if (slidingDoor || lowerRel.Contains("wall") || lowerRel.Contains("spire") || lowerRel.Contains("column"))
             {
-                AddObjColliders(meshObj, o.Position, o.Rotation,
-                    (MathF.Abs(o.Scaling.X) + MathF.Abs(o.Scaling.Y) + MathF.Abs(o.Scaling.Z) > 0.01f &&
-                     (MathF.Abs(o.Scaling.X - 1f) + MathF.Abs(o.Scaling.Y - 1f) + MathF.Abs(o.Scaling.Z - 1f)) > 0.01f) ? o.Scaling : Vector3.One);
+                var scale = (MathF.Abs(o.Scaling.X) + MathF.Abs(o.Scaling.Y) + MathF.Abs(o.Scaling.Z) > 0.01f &&
+                     (MathF.Abs(o.Scaling.X - 1f) + MathF.Abs(o.Scaling.Y - 1f) + MathF.Abs(o.Scaling.Z - 1f)) > 0.01f) ? o.Scaling : Vector3.One;
+                var tris = AddObjColliders(meshObj, o.Position, o.Rotation, scale);
+                if (slidingDoor)
+                {
+                    _slidingDoors.Add(new SlidingDoorEntry
+                    {
+                        Node = node, ClosedPos = o.Position, ClosedBasis = node.Basis,
+                        SlideLocal = new Vector3(18f, 0f, 0f), ColliderTris = tris,
+                    });
+                }
             }
             return true;
         }
 
-        /// <summary>Adds triangle collision for a static .wt prop mesh at its map transform.</summary>
-        public void AddObjColliders(ArrayMesh mesh, Vector3 pos, Vector3 rotDeg, Vector3 scale)
+        private sealed class SlidingDoorEntry
         {
-            if (mesh == null || mesh.GetSurfaceCount() == 0) return;
+            public Node3D Node;
+            public Vector3 ClosedPos;
+            public Basis ClosedBasis;
+            public Vector3 SlideLocal;
+            public List<Vector3[]> ColliderTris;
+            public bool Open;
+            public float OpenT;
+        }
+        private readonly List<SlidingDoorEntry> _slidingDoors = new List<SlidingDoorEntry>();
+
+        /// <summary>Static SlidingDoor props slide open near the ship and drop their collision cleanly.</summary>
+        private void UpdateSlidingDoors(float dt)
+        {
+            if (_slidingDoors.Count == 0 || Player == null) return;
+            foreach (var d in _slidingDoors)
+            {
+                if (d.Node == null || !GodotObject.IsInstanceValid(d.Node)) continue;
+                float dist = new Vector2(Player.Pos.X - d.ClosedPos.X, Player.Pos.Z - d.ClosedPos.Z).Length();
+                bool wantOpen = State == GameState.Playing && !Player.IsDead && dist < 52f;
+                if (wantOpen && !d.Open)
+                {
+                    d.Open = true;
+                    foreach (var t in d.ColliderTris) _worldColliderTris.Remove(t);
+                    Audio.PlayAt("sounds/base/hydraulic", d.ClosedPos, Player.Pos, 0.55f, 0.02f);
+                }
+                else if (!wantOpen && d.Open && dist > 68f)
+                {
+                    d.Open = false;
+                    foreach (var t in d.ColliderTris) if (!_worldColliderTris.Contains(t)) _worldColliderTris.Add(t);
+                }
+                d.OpenT = Mathf.MoveToward(d.OpenT, d.Open ? 1f : 0f, dt * 2.2f);
+                d.Node.Position = d.ClosedPos + d.ClosedBasis * (d.SlideLocal * d.OpenT);
+            }
+        }
+
+        /// <summary>Adds triangle collision for a static .wt prop mesh at its map transform.</summary>
+        public List<Vector3[]> AddObjColliders(ArrayMesh mesh, Vector3 pos, Vector3 rotDeg, Vector3 scale)
+        {
+            var added = new List<Vector3[]>();
+            if (mesh == null || mesh.GetSurfaceCount() == 0) return added;
             var arrays = mesh.SurfaceGetArrays(0);
-            if (arrays.Count <= (int)Godot.Mesh.ArrayType.Vertex) return;
+            if (arrays.Count <= (int)Godot.Mesh.ArrayType.Vertex) return added;
             var verts = arrays[(int)Godot.Mesh.ArrayType.Vertex].AsVector3Array();
-            if (verts == null || verts.Length < 3) return;
+            if (verts == null || verts.Length < 3) return added;
             var idx = arrays.Count > (int)Godot.Mesh.ArrayType.Index
                 ? arrays[(int)Godot.Mesh.ArrayType.Index].AsInt32Array() : new int[0];
             var basis = Basis.FromEuler(new Vector3(Mathf.DegToRad(rotDeg.X), Mathf.DegToRad(rotDeg.Y), Mathf.DegToRad(rotDeg.Z)));
@@ -1248,14 +1314,19 @@ namespace DarkOrbitPort.Core
                 for (int i = 0; i + 2 < idx.Length; i += 3)
                 {
                     if ((uint)idx[i] >= (uint)verts.Length || (uint)idx[i + 1] >= (uint)verts.Length || (uint)idx[i + 2] >= (uint)verts.Length) continue;
-                    _worldColliderTris.Add(new[] { xf(verts[idx[i]]), xf(verts[idx[i + 1]]), xf(verts[idx[i + 2]]) });
+                    var tri = new[] { xf(verts[idx[i]]), xf(verts[idx[i + 1]]), xf(verts[idx[i + 2]]) };
+                    _worldColliderTris.Add(tri); added.Add(tri);
                 }
             }
             else
             {
                 for (int i = 0; i + 2 < verts.Length; i += 3)
-                    _worldColliderTris.Add(new[] { xf(verts[i]), xf(verts[i + 1]), xf(verts[i + 2]) });
+                {
+                    var tri = new[] { xf(verts[i]), xf(verts[i + 1]), xf(verts[i + 2]) };
+                    _worldColliderTris.Add(tri); added.Add(tri);
+                }
             }
+            return added;
         }
 
         private Dictionary<string, int> _diagDescs = new Dictionary<string, int>();
@@ -3316,6 +3387,7 @@ namespace DarkOrbitPort.Core
                 d.ControllerProfile = (int)Controls.Profile;
                 d.ControllerProfileLocked = Controls.ProfileLocked;
                 d.VibrationEnabled = Controls.VibrationEnabled;
+                d.ControllerSensitivity = Controls.Sensitivity;
                 d.JoyBindings = Controls.ExportJoyBindings();
             }
             d.MusicVolume = Audio.MusicVolume;
@@ -3341,6 +3413,7 @@ namespace DarkOrbitPort.Core
             Player.WriteSave(d);
             d.MusicVolume = Audio.MusicVolume;
             d.SfxVolume = Audio.SfxVolume;
+            if (Controls != null) d.ControllerSensitivity = Controls.Sensitivity;
             bool ok = SaveSystem.Save(d);
             GD.Print($"[DarkOrbit] Save {(ok ? "OK" : "FAILED")} (pause) -> {SaveSystem.SavePath}");
             return ok;
@@ -3358,6 +3431,7 @@ namespace DarkOrbitPort.Core
             Audio.MusicVolume = Mathf.Clamp(d.MusicVolume, 0f, 1f);
             Audio.SfxVolume = Mathf.Clamp(d.SfxVolume, 0.001f, 1f);
             Audio.ApplyVolumes();
+            if (Controls != null) Controls.SetSensitivity(d.ControllerSensitivity);
             LoadLevel(Mathf.Clamp(d.LevelIndex, 1, 5));
             Player.ApplySave(d, this);
             State = GameState.Playing;

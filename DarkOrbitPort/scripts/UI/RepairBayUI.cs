@@ -74,6 +74,10 @@ namespace DarkOrbitPort.UI
         private int _tabIdx;
         private int _dragId;
         private bool _mouseHeld;
+        private SubViewportContainer _previewBox;
+        private SubViewport _previewVp;
+        private Node3D _previewRoot;
+        private int _previewSig = -1;
 
         private sealed class DescLine
         {
@@ -99,6 +103,7 @@ namespace DarkOrbitPort.UI
             _tabIdx = 0;
             _dragId = 0;
             _mouseHeld = false;
+            _previewSig = -1;
         }
 
         public void Close()
@@ -107,9 +112,107 @@ namespace DarkOrbitPort.UI
             _built = false;
             _rowSig = -1;
             _descKey = "";
+            _previewSig = -1;
             _rows.Clear();
             _rowCat.Clear();
             _desc.Clear();
+        }
+
+        // ---------------------------------------------------------------- live 3D ship preview
+
+        private void EnsurePreview()
+        {
+            if (_previewBox != null) return;
+            _previewBox = new SubViewportContainer
+            {
+                Name = "ShipPreviewBox",
+                Stretch = true,
+                MouseFilter = MouseFilterEnum.Ignore,
+            };
+            AddChild(_previewBox);
+            _previewVp = new SubViewport
+            {
+                Name = "ShipPreviewViewport",
+                OwnWorld3D = false,
+                TransparentBg = true,
+                RenderTargetUpdateMode = SubViewport.UpdateMode.Always,
+                Size = new Vector2I(320, 214),
+                Msaa3D = Viewport.Msaa.Msaa2X,
+            };
+            _previewBox.AddChild(_previewVp);
+            var previewWorld = new World3D();
+            previewWorld.Environment = new Godot.Environment
+            {
+                BackgroundMode = Godot.Environment.BGMode.Color,
+                BackgroundColor = new Color(0.02f, 0.045f, 0.09f, 1f),
+                AmbientLightSource = Godot.Environment.AmbientSource.Color,
+                AmbientLightColor = new Color(0.7f, 0.78f, 1f),
+                AmbientLightEnergy = 0.85f,
+                TonemapMode = Godot.Environment.ToneMapper.Linear,
+            };
+            _previewVp.World3D = previewWorld;
+            var cam = new Camera3D { Name = "PreviewCam", Fov = 42f, Position = new Vector3(0f, 5.4f, -11.5f), Current = true };
+            _previewVp.AddChild(cam);
+            cam.LookAt(new Vector3(0f, 0.4f, 0f), Vector3.Up);
+            var key = new DirectionalLight3D
+            {
+                RotationDegrees = new Vector3(-34f, 145f, 0f), LightColor = new Color(0.94f, 0.97f, 1f),
+                LightEnergy = 1.8f, ShadowEnabled = false,
+            };
+            _previewVp.AddChild(key);
+            var fill = new DirectionalLight3D
+            {
+                RotationDegrees = new Vector3(-15f, -55f, 0f), LightColor = new Color(0.65f, 0.8f, 1f),
+                LightEnergy = 0.9f, ShadowEnabled = false,
+            };
+            _previewVp.AddChild(fill);
+            _previewRoot = new Node3D { Name = "PreviewShip" };
+            _previewVp.AddChild(_previewRoot);
+        }
+
+        private void RefreshPreview(bool force = false)
+        {
+            if (_previewRoot == null || Gm == null || Gm.Player == null) return;
+            var p = Gm.Player;
+            int sig = p.HullId * 100000 + p.EngineId * 1000 + p.Primary[0] * 131 + p.Primary[1] * 137 + p.Primary[2] * 139 + p.Primary[3] * 149;
+            if (!force && sig == _previewSig) return;
+            _previewSig = sig;
+            foreach (Node ch in _previewRoot.GetChildren()) ch.QueueFree();
+            _previewRoot.Rotation = new Vector3(0f, 0.55f, 0f);
+            var vis = Models.PlayerShipVisual(p.HullId, out var glow, out var bubble);
+            if (bubble != null) bubble.Visible = false;
+            _previewRoot.AddChild(vis);
+            Vector3[] mountLocal =
+            {
+                new Vector3(-1.55f, 0.38f, 1.2f), new Vector3(1.55f, 0.38f, 1.2f),
+                new Vector3(-2.5f, 0.22f, -0.2f), new Vector3(2.5f, 0.22f, -0.2f),
+            };
+            for (int i = 0; i < 4; i++)
+            {
+                int id = p.Primary[i];
+                if (id == 0) continue;
+                var it = Gm.Items.Get(id);
+                if (it == null) continue;
+                var mount = new Node3D { Name = "PreviewGun" + i, Position = mountLocal[i] };
+                vis.AddChild(mount);
+                Color col = new Color(it.R / 255f, it.G / 255f, it.B / 255f);
+                MeshInstance3D mi = null;
+                string model = it.Models != null && it.Models.Length > 0 ? it.Models[0] : null;
+                if (!string.IsNullOrEmpty(model) && model != "0")
+                {
+                    mi = Assets.ModelNode(model, it.Texture, new Color(0.85f, 0.9f, 1f), 1.9f);
+                }
+                if (mi == null)
+                {
+                    mi = Models.Box(mount, new Vector3(0.28f, 0.28f, 1.9f), new Vector3(0f, 0f, 0.6f), Models.Flat(col, false));
+                    mi.Name = "Gun";
+                }
+                else
+                {
+                    mount.AddChild(mi);
+                    mi.RotateY(Mathf.Pi);
+                }
+            }
         }
 
         // ---------------------------------------------------------------- original bay data
@@ -251,9 +354,22 @@ namespace DarkOrbitPort.UI
         {
             if (!_open || Gm == null) return;
             EnsureData();
+            EnsurePreview();
+            RefreshPreview();
             RebuildRows();
             EnsureDesc();
             _built = true;
+            if (_previewRoot != null) _previewRoot.RotateY(dt * 0.65f);
+            if (_previewBox != null)
+            {
+                float left = EqX + EqW + 10f;
+                float right = InvX - TabW - 8f;
+                float pw = Mathf.Clamp(right - left, 150f, 320f);
+                float ph = 214f;
+                float px = (left + right) * 0.5f - pw * 0.5f;
+                _previewBox.Position = new Vector2(px * K, 64f * K);
+                _previewBox.Size = new Vector2(pw * K, ph * K);
+            }
 
             Vector2 m = ToVirtual(GetGlobalMousePosition());
             bool click = Gm.Controls != null && Gm.Controls.UiLeftClicked;
@@ -733,6 +849,8 @@ namespace DarkOrbitPort.UI
             DrawCount++;
             if (Gm == null || !_open || !_built) return;
             EnsureData();
+            EnsurePreview();
+            RefreshPreview();
             Vector2 size = Size;
             Vector2 mouse = GetGlobalMousePosition();
             Vector2 m = ToVirtual(mouse);
@@ -762,6 +880,15 @@ namespace DarkOrbitPort.UI
             DrawTabs(m);
             DrawBuySell(m);
             DrawExit(m);
+            // Frame and caption for the live rotating 3D ship preview in the centre gap.
+            {
+                float left = EqX + EqW + 10f;
+                float right = InvX - TabW - 8f;
+                float pw = Mathf.Clamp(right - left, 150f, 320f);
+                float px = (left + right) * 0.5f - pw * 0.5f;
+                DrawRect(new Rect2(px - 2f, 62f, pw + 4f, 218f), new Color(0.35f, 0.62f, 0.95f, 0.8f), false, 1.5f);
+                Center("LIVE 3D SHIP PREVIEW", px, 290f, pw, 18f, 10, new Color(0.72f, 0.88f, 1f));
+            }
             if (_dragId > 0 && _mouseHeld)
             {
                 string did = _dragId + "i";

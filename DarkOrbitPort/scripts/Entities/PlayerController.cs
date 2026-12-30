@@ -68,6 +68,7 @@ namespace DarkOrbitPort.Entities
         private float _ammoWarnCd;
         private int _gunCycle = -1;
         private float _desiredHeading;
+        private float _joyTurnRate;
         private Vector2 _lastMousePos;
         private SpotLight3D _shipLight;
         private OmniLight3D _shipPointLight;
@@ -149,33 +150,32 @@ namespace DarkOrbitPort.Entities
         private void EnsureShipLights()
         {
             if (_shipLight != null) return;
-            // Original player.java shipLight: spot light at (0,5,5), umbra 50, penumbra 110,
-            // range 100, at constant 1 + linear 0.05 attenuation, pitched 10 degrees down.
-            // Godot units differ: use a strong wide headlight with a shorter visible range
-            // so the terrain directly ahead of the ship is lit while distance stays dark.
+            // Original player.java: shipLight is a forward spot at (0,5,5), umbra 50,
+            // penumbra 110, range 100, pitched 10 degrees down; shipPointLight is an omni
+            // at (0,4,0) with constant 0.8 + linear 0.05 attenuation.  In Godot units the
+            // omni gets range 52 so it paints a natural local pool on terrain and walls.
             _shipLight = new SpotLight3D
             {
                 Name = "ShipLight",
-                Position = new Vector3(0f, 7f, 0f),
-                RotationDegrees = new Vector3(-28f, 180f, 0f),
-                LightColor = new Color(0.95f, 0.97f, 1f),
-                LightEnergy = 10.0f,
-                SpotRange = 150f,
-                SpotAngle = 70f,
-                SpotAngleAttenuation = 0.35f,
-                SpotAttenuation = 0.5f,
+                Position = new Vector3(0f, 5f, 4f),
+                RotationDegrees = new Vector3(-14f, 180f, 0f),
+                LightColor = new Color(0.96f, 0.98f, 1f),
+                LightEnergy = 4.2f,
+                SpotRange = 110f,
+                SpotAngle = 58f,
+                SpotAngleAttenuation = 0.45f,
+                SpotAttenuation = 0.75f,
                 ShadowEnabled = false,
             };
             AddChild(_shipLight);
-            // Original shipPointLight: short-range omni at (0,4,0) so the hull is lit.
             _shipPointLight = new OmniLight3D
             {
                 Name = "ShipPointLight",
-                Position = new Vector3(0f, 5f, 0f),
-                LightColor = new Color(0.92f, 0.95f, 1f),
-                LightEnergy = 2.4f,
-                OmniRange = 36f,
-                OmniAttenuation = 0.8f,
+                Position = new Vector3(0f, 4f, 0f),
+                LightColor = new Color(0.95f, 0.97f, 1f),
+                LightEnergy = 2.2f,
+                OmniRange = 52f,
+                OmniAttenuation = 1.0f,
                 ShadowEnabled = false,
             };
             AddChild(_shipPointLight);
@@ -275,6 +275,7 @@ namespace DarkOrbitPort.Entities
             _desiredHeading = Heading;
             _lastMousePos = gm.GetViewport().GetMousePosition();
             Bank = 0f;
+            _joyTurnRate = 0f;
             CurSpeed = 0f;
             Velocity = Vector3.Zero;
             IsDead = false;
@@ -353,19 +354,20 @@ namespace DarkOrbitPort.Entities
             bool flight = joy && c.IsFlightProfile;
             float kbMove = (c.IsDown(Controls.Forward) ? 1f : 0f) - (c.IsDown(Controls.Backward) ? 1f : 0f);
             float moveIn = kbMove;
+            float joySens = c.Sensitivity;
             bool singleStick = false;
             if (joy)
             {
                 if (flight)
                 {
-                    float fy = c.FlightMoveAxis();
+                    float fy = c.FlightMoveAxis() * joySens;
                     if (MathF.Abs(fy) > 0.01f) moveIn = fy;
                 }
                 else
                 {
                     c.GamepadTurnStick(out float rx0, out float ry0);
                     singleStick = MathF.Abs(rx0) < 0.01f && MathF.Abs(ry0) < 0.01f;
-                    float jy = c.GamepadMoveAxis();
+                    float jy = c.GamepadMoveAxis() * joySens;
                     if (MathF.Abs(jy) > 0.01f) moveIn = jy;
                 }
             }
@@ -387,12 +389,12 @@ namespace DarkOrbitPort.Entities
             {
                 if (flight)
                 {
-                    float fs = c.FlightStrafeAxis();
+                    float fs = c.FlightStrafeAxis() * joySens;
                     if (MathF.Abs(fs) > 0.01f) strafeIn = fs;
                 }
                 else if (!singleStick)
                 {
-                    float gs = c.GamepadStrafeAxis();
+                    float gs = c.GamepadStrafeAxis() * joySens;
                     if (MathF.Abs(gs) > 0.01f) strafeIn = gs;
                 }
             }
@@ -416,11 +418,15 @@ namespace DarkOrbitPort.Entities
 
             float tFloat = MassAdj * TurnVel * dt;
             float applied = 0f;
+            float sens = joy ? c.Sensitivity : 1f;
             if (flight)
             {
-                // Logitech stick X directly rotates heading, scaled by ship turn rate.
-                float turnAxis = c.FlightTurnAxis();
-                applied = -turnAxis * TurnVel * MassAdj * dt;
+                // Logitech stick X rotates heading with a capped 45% max angular rate,
+                // smooth inertia and the Controller Sensitivity multiplier.
+                float maxJoyTurn = TurnVel * MassAdj * 0.45f * sens;
+                float wantRate = -c.FlightTurnAxis() * maxJoyTurn;
+                _joyTurnRate = Mathf.MoveToward(_joyTurnRate, wantRate, maxJoyTurn * 6f * dt);
+                applied = _joyTurnRate * dt;
                 Heading = EnemyAI.Wrap360(Heading + applied);
                 _desiredHeading = Heading;
             }
@@ -446,11 +452,15 @@ namespace DarkOrbitPort.Entities
                     _desiredHeading = EnemyAI.Wrap360(Heading - off);
                 }
                 float delta = EnemyAI.DeltaAngle(Heading, _desiredHeading);
-                applied = Mathf.Clamp(delta, -tFloat, tFloat);
+                float maxJoyTurn = TurnVel * MassAdj * 0.45f * sens;
+                float targetRate = dt > 0.0001f ? Mathf.Clamp(delta / dt, -maxJoyTurn, maxJoyTurn) : 0f;
+                _joyTurnRate = Mathf.MoveToward(_joyTurnRate, targetRate, maxJoyTurn * 5f * dt);
+                applied = _joyTurnRate * dt;
                 Heading = EnemyAI.Wrap360(Heading + applied);
             }
             else
             {
+                _joyTurnRate = Mathf.MoveToward(_joyTurnRate, 0f, TurnVel * 4f * dt);
                 // Original TWTIO: desiredHeading changes only when the mouse actually moves.
                 // Holding an arrow key must not curve the ship towards a stale cursor point.
                 Vector2 mp = gm.GetViewport().GetMousePosition();
@@ -979,6 +989,7 @@ namespace DarkOrbitPort.Entities
             _desiredHeading = Heading;
             _lastMousePos = gm.GetViewport().GetMousePosition();
             Bank = 0f;
+            _joyTurnRate = 0f;
             CurSpeed = 0f;
             Velocity = Vector3.Zero;
             IsDead = false;

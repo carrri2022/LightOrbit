@@ -76,6 +76,8 @@ namespace DarkOrbitPort.Core
         public ControllerProfile Profile { get; private set; } = ControllerProfile.Gamepad;
         public bool ProfileLocked { get; private set; }
         public bool VibrationEnabled { get; private set; } = true;
+        // Controller stick sensitivity multiplier: default 0.35 gives fine micro-aiming.
+        public float Sensitivity { get; private set; } = 0.35f;
         public ActiveInputDevice ActiveDevice { get; private set; } = ActiveInputDevice.MouseAndKeyboard;
         public int DeviceIndex { get; private set; } = -1;
         public string DeviceName { get; private set; } = "";
@@ -127,6 +129,7 @@ namespace DarkOrbitPort.Core
                     ? ControllerProfile.FlightJoystick : ControllerProfile.Gamepad;
                 c.ProfileLocked = settings.ControllerProfileLocked;
                 c.VibrationEnabled = settings.VibrationEnabled;
+                c.Sensitivity = Mathf.Clamp(settings.ControllerSensitivity, 0.1f, 1f);
                 c.ImportJoyBindings(settings.JoyBindings);
             }
             return c;
@@ -136,8 +139,8 @@ namespace DarkOrbitPort.Core
         {
             // Profile 1: standard dual-stick gamepad (fallback for unknown pads).
             var gp = _joyProfiles[(int)ControllerProfile.Gamepad];
-            gp[Fire] = new List<JoyBinding> { Btn((int)JoyButton.RightShoulder) };             // 10
-            gp[SecondaryFire] = new List<JoyBinding> { Btn((int)JoyButton.LeftShoulder) };    // 9
+            gp[Fire] = new List<JoyBinding> { Ax((int)JoyAxis.TriggerRight, 1) };             // RT, threshold 0.20
+            gp[SecondaryFire] = new List<JoyBinding> { Ax((int)JoyAxis.TriggerLeft, 1) };     // LT, threshold 0.20
             gp[CycleWeapon] = new List<JoyBinding> { Btn((int)JoyButton.Y) };                 // 3
             gp[CycleGun] = new List<JoyBinding> { Btn((int)JoyButton.X) };                    // 2
             gp[ZoomIn] = new List<JoyBinding> { Btn((int)JoyButton.DpadUp) };                 // 11
@@ -227,6 +230,12 @@ namespace DarkOrbitPort.Core
         public void SetVibration(bool on)
         {
             VibrationEnabled = on;
+            SettingsChanged?.Invoke();
+        }
+
+        public void SetSensitivity(float value)
+        {
+            Sensitivity = Mathf.Clamp(value, 0.1f, 1f);
             SettingsChanged?.Invoke();
         }
 
@@ -354,8 +363,11 @@ namespace DarkOrbitPort.Core
             if (b == null || DeviceIndex < 0) return false;
             if (!b.IsAxis)
                 return Input.IsJoyButtonPressed(DeviceIndex, (JoyButton)b.Index);
-            float v = Input.GetJoyAxis(DeviceIndex, (JoyAxis)b.Index);
-            return b.Dir >= 0 ? v > 0.55f : v < -0.55f;
+            var axis = (JoyAxis)b.Index;
+            // Triggers fire lightly like the original: threshold 0.20 instead of 0.55.
+            float th = axis == JoyAxis.TriggerLeft || axis == JoyAxis.TriggerRight ? 0.20f : 0.55f;
+            float v = Input.GetJoyAxis(DeviceIndex, axis);
+            return b.Dir >= 0 ? v > th : v < -th;
         }
 
         private bool JoyDown(string action)
@@ -430,42 +442,51 @@ namespace DarkOrbitPort.Core
             return MathF.Sign(v) * ((a - dz) / (1f - dz));
         }
 
-        /// <summary>Gamepad thrust/brake: Right Trigger forward, Left Trigger brake, Left Stick Y also works.</summary>
+        /// <summary>Precision stick curve: 0.24 deadzone and a steep 2.5 power curve for fine aim.</summary>
+        public static float StickCurve(float v)
+        {
+            float n = Dead(v, 0.24f);
+            return Mathf.Sign(n) * Mathf.Pow(MathF.Abs(n), 2.5f);
+        }
+
+        /// <summary>Gamepad thrust/brake comes from Left Stick Y only; triggers are fire buttons.</summary>
         public float GamepadMoveAxis()
         {
             if (DeviceIndex < 0) return 0f;
-            float rt = Dead(RawAxis(JoyAxis.TriggerRight), 0.15f);
-            float lt = Dead(RawAxis(JoyAxis.TriggerLeft), 0.15f);
-            float ly = Dead(RawAxis(JoyAxis.LeftY), 0.15f);
-            return Mathf.Clamp(Mathf.Max(rt, -ly) - Mathf.Max(lt, ly), -1f, 1f);
+            return Mathf.Clamp(-StickCurve(RawAxis(JoyAxis.LeftY)), -1f, 1f);
         }
 
         /// <summary>Gamepad left stick X strafe (used when the right stick is active).</summary>
         public float GamepadStrafeAxis()
         {
             if (DeviceIndex < 0) return 0f;
-            return Dead(RawAxis(JoyAxis.LeftX), 0.18f);
+            return StickCurve(RawAxis(JoyAxis.LeftX));
         }
 
         public void GamepadTurnStick(out float x, out float y)
         {
             x = 0f; y = 0f;
             if (DeviceIndex < 0) return;
-            x = Dead(RawAxis(JoyAxis.RightX), 0.18f);
-            y = Dead(RawAxis(JoyAxis.RightY), 0.18f);
+            float rx = RawAxis(JoyAxis.RightX), ry = RawAxis(JoyAxis.RightY);
+            float mag = MathF.Sqrt(rx * rx + ry * ry);
+            if (mag <= 0.24f) return;
+            float n = Mathf.Min(1f, (mag - 0.24f) / 0.76f);
+            float curved = Mathf.Pow(n, 2.5f);
+            x = rx / mag * curved;
+            y = ry / mag * curved;
         }
 
-        public float GamepadLeftX => DeviceIndex < 0 ? 0f : Dead(RawAxis(JoyAxis.LeftX), 0.18f);
-        public float GamepadLeftY => DeviceIndex < 0 ? 0f : Dead(RawAxis(JoyAxis.LeftY), 0.15f);
+        public float GamepadLeftX => DeviceIndex < 0 ? 0f : StickCurve(RawAxis(JoyAxis.LeftX));
+        public float GamepadLeftY => DeviceIndex < 0 ? 0f : StickCurve(RawAxis(JoyAxis.LeftY));
 
         /// <summary>Flight stick main X axis: positive = stick right.</summary>
-        public float FlightTurnAxis() => DeviceIndex < 0 ? 0f : Dead(RawAxis(JoyAxis.LeftX), 0.15f);
+        public float FlightTurnAxis() => DeviceIndex < 0 ? 0f : StickCurve(RawAxis(JoyAxis.LeftX));
 
         /// <summary>Flight stick main Y axis remapped so pushing forward (-Y) is +1 thrust.</summary>
-        public float FlightMoveAxis() => DeviceIndex < 0 ? 0f : -Dead(RawAxis(JoyAxis.LeftY), 0.15f);
+        public float FlightMoveAxis() => DeviceIndex < 0 ? 0f : -StickCurve(RawAxis(JoyAxis.LeftY));
 
         /// <summary>Flight stick twist rudder: positive = twist right = strafe right.</summary>
-        public float FlightStrafeAxis() => DeviceIndex < 0 ? 0f : Dead(RawAxis(JoyAxis.RightX), 0.20f);
+        public float FlightStrafeAxis() => DeviceIndex < 0 ? 0f : StickCurve(RawAxis(JoyAxis.RightX));
 
         /// <summary>Base throttle slider remapped from [-1..1] to [1..0]; 0 when near centre.</summary>
         public float FlightThrottle()

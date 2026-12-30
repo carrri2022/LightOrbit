@@ -125,26 +125,34 @@ namespace DarkOrbitPort.UI
             var c = Gm.Controls;
             EnsureCtlActions();
             int n = _ctlActions.Count;
-            int total = n + 3; // profile, vibration, actions..., back
+            int total = n + 4; // profile, sensitivity, vibration, actions..., back
             _focus = Mathf.Clamp(_focus, 0, total - 1);
             Rect2 panel = CtlPanel(s);
-            float rowStart = panel.Position.Y + 112f;
-            float rowH = Mathf.Clamp((panel.Size.Y - 122f) / Mathf.Max(1, n + 1), 20f, 27f);
+            float rowStart = panel.Position.Y + 176f;
+            float rowH = Mathf.Clamp((panel.Size.Y - 188f) / Mathf.Max(1, n + 1), 20f, 26f);
+            Rect2 sensRect = new Rect2(panel.Position.X + 18f, panel.Position.Y + 88f, panel.Size.X - 36f, 18f);
 
             int hitRow = -1;
-            if (new Rect2(panel.Position.X + 16f, panel.Position.Y + 46f, panel.Size.X - 32f, 30f).HasPoint(m)) hitRow = 0;
-            else if (new Rect2(panel.Position.X + 16f, panel.Position.Y + 78f, panel.Size.X - 32f, 30f).HasPoint(m)) hitRow = 1;
+            if (new Rect2(panel.Position.X + 16f, panel.Position.Y + 42f, panel.Size.X - 32f, 30f).HasPoint(m)) hitRow = 0;
+            else if (sensRect.Grow(6f).HasPoint(m)) hitRow = 1;
+            else if (new Rect2(panel.Position.X + 16f, panel.Position.Y + 112f, panel.Size.X - 32f, 30f).HasPoint(m)) hitRow = 2;
             else if (new Rect2(panel.Position.X + 16f, rowStart, panel.Size.X - 32f, rowH * n).HasPoint(m))
-                hitRow = 2 + Mathf.Clamp((int)((m.Y - rowStart) / rowH), 0, n - 1);
+                hitRow = 3 + Mathf.Clamp((int)((m.Y - rowStart) / rowH), 0, n - 1);
             else if (BackRect(s).HasPoint(m)) hitRow = total - 1;
             if (hitRow >= 0 && hitRow != _focus) { _focus = hitRow; FocusSound(); }
             if (BackRect(s).HasPoint(m) && click) { click = false; back = true; }
-            if (hitRow >= 0 && click) { click = false; confirm = true; }
+            if (sensRect.Grow(6f).HasPoint(m) && click)
+            {
+                float v = Mathf.Clamp((m.X - sensRect.Position.X) / sensRect.Size.X, 0.1f, 1f);
+                c.SetSensitivity(Mathf.Round(v * 100f) / 100f);
+                click = false;
+                return;
+            }
+            if (hitRow >= 0 && click && hitRow != 1) { click = false; confirm = true; }
 
             if (up) MoveFocus(-1, total);
             if (down) MoveFocus(1, total);
             bool cycle = left || right;
-            int dir = right ? 1 : -1;
             if (_focus == 0)
             {
                 if (cycle || confirm)
@@ -158,6 +166,15 @@ namespace DarkOrbitPort.UI
             }
             else if (_focus == 1)
             {
+                if (cycle)
+                {
+                    c.SetSensitivity(Mathf.Clamp(Mathf.Round((c.Sensitivity + (right ? 0.05f : -0.05f)) * 100f) / 100f, 0.1f, 1f));
+                    FocusSound();
+                }
+                confirm = false;
+            }
+            else if (_focus == 2)
+            {
                 if (cycle || confirm)
                 {
                     c.SetVibration(!c.VibrationEnabled);
@@ -169,11 +186,11 @@ namespace DarkOrbitPort.UI
             {
                 if (confirm || back) { BackFromControls(); return; }
             }
-            else if (_focus >= 2)
+            else if (_focus >= 3)
             {
                 if (confirm)
                 {
-                    c.BeginRebind(_ctlActions[_focus - 2].Action);
+                    c.BeginRebind(_ctlActions[_focus - 3].Action);
                     Click();
                     return;
                 }
@@ -638,19 +655,30 @@ namespace DarkOrbitPort.UI
 
             // Row 0: controller profile (Auto -> Gamepad -> Flight Joystick).
             bool f0 = _focus == 0;
-            Ui.Panel(this, new Rect2(x0 - 6f, panel.Position.Y + 46f, rw + 12f, 28f), f0 ? new Color(0.12f, 0.25f, 0.42f, 0.95f) : Colors.Transparent, f0 ? new Color(0.65f, 0.88f, 1f) : Colors.Transparent, 1.5f);
-            Ui.Text(this, new Vector2(x0, panel.Position.Y + 65f), "CONTROLLER PROFILE", 15, new Color(0.82f, 0.9f, 1f));
-            Ui.Text(this, new Vector2(x0, panel.Position.Y + 65f), c.ProfileModeLabel + "   [LEFT / RIGHT]", 15, new Color(1f, 0.88f, 0.5f), HorizontalAlignment.Right, rw);
+            Ui.Panel(this, new Rect2(x0 - 6f, panel.Position.Y + 42f, rw + 12f, 28f), f0 ? new Color(0.12f, 0.25f, 0.42f, 0.95f) : Colors.Transparent, f0 ? new Color(0.65f, 0.88f, 1f) : Colors.Transparent, 1.5f);
+            Ui.Text(this, new Vector2(x0, panel.Position.Y + 61f), "CONTROLLER PROFILE", 15, new Color(0.82f, 0.9f, 1f));
+            Ui.Text(this, new Vector2(x0, panel.Position.Y + 61f), c.ProfileModeLabel + "   [LEFT / RIGHT]", 15, new Color(1f, 0.88f, 0.5f), HorizontalAlignment.Right, rw);
 
-            // Row 1: vibration toggle.
-            bool f1 = _focus == 1;
-            Ui.Panel(this, new Rect2(x0 - 6f, panel.Position.Y + 78f, rw + 12f, 28f), f1 ? new Color(0.12f, 0.25f, 0.42f, 0.95f) : Colors.Transparent, f1 ? new Color(0.65f, 0.88f, 1f) : Colors.Transparent, 1.5f);
-            Ui.Text(this, new Vector2(x0, panel.Position.Y + 97f), "VIBRATION / RUMBLE", 15, new Color(0.82f, 0.9f, 1f));
-            Ui.Text(this, new Vector2(x0, panel.Position.Y + 97f), (c.VibrationEnabled ? "ON" : "OFF") + "   [LEFT / RIGHT / A]", 15, new Color(1f, 0.88f, 0.5f), HorizontalAlignment.Right, rw);
+            // Row 1: controller sensitivity slider (0.10 - 1.00, default 0.35).
+            bool fs = _focus == 1;
+            Ui.Panel(this, new Rect2(x0 - 6f, panel.Position.Y + 74f, rw + 12f, 34f), fs ? new Color(0.12f, 0.25f, 0.42f, 0.95f) : Colors.Transparent, fs ? new Color(0.65f, 0.88f, 1f) : Colors.Transparent, 1.5f);
+            Ui.Text(this, new Vector2(x0, panel.Position.Y + 88f), "CONTROLLER SENSITIVITY", 15, new Color(0.82f, 0.9f, 1f));
+            Ui.Text(this, new Vector2(x0, panel.Position.Y + 88f), c.Sensitivity.ToString("0.00") + "   [LEFT / RIGHT]", 15, new Color(1f, 0.88f, 0.5f), HorizontalAlignment.Right, rw);
+            var sr = new Rect2(x0, panel.Position.Y + 94f, rw, 8f);
+            Ui.Panel(this, sr, new Color(0.1f, 0.15f, 0.24f, 0.95f), new Color(0.35f, 0.5f, 0.7f, 0.8f), 1f);
+            float sfill = Mathf.Clamp((c.Sensitivity - 0.1f) / 0.9f, 0f, 1f) * sr.Size.X;
+            if (sfill > 1f) DrawRect(new Rect2(sr.Position.X, sr.Position.Y, sfill, sr.Size.Y), new Color(0.42f, 0.72f, 1f, 0.9f), true);
 
-            float rowStart = panel.Position.Y + 112f;
-            float rowH = Mathf.Clamp((panel.Size.Y - 122f) / Mathf.Max(1, n + 1), 20f, 27f);
-            Ui.Panel(this, new Rect2(x0, rowStart - 6f, rw, 1.5f), new Color(0.4f, 0.55f, 0.75f, 0.55f), Colors.Transparent, 0f);
+            // Row 2: vibration toggle.
+            bool f1 = _focus == 2;
+            Ui.Panel(this, new Rect2(x0 - 6f, panel.Position.Y + 112f, rw + 12f, 28f), f1 ? new Color(0.12f, 0.25f, 0.42f, 0.95f) : Colors.Transparent, f1 ? new Color(0.65f, 0.88f, 1f) : Colors.Transparent, 1.5f);
+            Ui.Text(this, new Vector2(x0, panel.Position.Y + 131f), "VIBRATION / RUMBLE", 15, new Color(0.82f, 0.9f, 1f));
+            Ui.Text(this, new Vector2(x0, panel.Position.Y + 131f), (c.VibrationEnabled ? "ON" : "OFF") + "   [LEFT / RIGHT / A]", 15, new Color(1f, 0.88f, 0.5f), HorizontalAlignment.Right, rw);
+
+            // Divider and column headers sit clearly below the selector rows (no overlap).
+            float rowStart = panel.Position.Y + 176f;
+            float rowH = Mathf.Clamp((panel.Size.Y - 188f) / Mathf.Max(1, n + 1), 20f, 26f);
+            Ui.Panel(this, new Rect2(x0, rowStart - 22f, rw, 1.5f), new Color(0.4f, 0.55f, 0.75f, 0.55f), Colors.Transparent, 0f);
             // Fixed columns with short labels prevent text overrun.
             float colAction = x0;
             float colKey = panel.Position.X + panel.Size.X * 0.43f;
@@ -661,7 +689,7 @@ namespace DarkOrbitPort.UI
             for (int i = 0; i < n; i++)
             {
                 string action = _ctlActions[i].Action;
-                bool f = _focus == 2 + i;
+                bool f = _focus == 3 + i;
                 float ry = rowStart + i * rowH;
                 if (f)
                     Ui.Panel(this, new Rect2(x0 - 6f, ry, rw + 12f, rowH), new Color(0.12f, 0.25f, 0.42f, 0.9f), new Color(0.65f, 0.88f, 1f), 1.2f);
