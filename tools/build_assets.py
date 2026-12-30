@@ -30,6 +30,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import wld3  # noqa: E402
 import pwt  # noqa: E402
+import font_medium  # noqa: E402
 
 from PIL import Image  # noqa: E402
 
@@ -280,6 +281,51 @@ def merge_alpha_textures(out_dir: str, stats: Dict[str, int]) -> None:
             print("  ! alpha merge failed for %s: %s" % (shot, exc))
 
 
+BLACK_KEYED = ("art/fonts/", "art/bay/icon_", "art/hud/compassrose", "art/hud/compassarrow")
+
+
+def apply_color_keys(out_dir: str, stats: Dict[str, int]) -> None:
+    """Apply the original engine colour keys to UI art.
+
+    The original code calls setColorKey(255, 0, 255) on the HUD/bay/menu bitmaps
+    (magenta = transparent) and uses the black background of the font atlases,
+    compass and bay icons as transparent.  Convert those pixels to real alpha so
+    Godot draws the art the same way.
+    """
+    base = os.path.join(out_dir, "textures")
+    art = os.path.join(base, "art")
+    keyed = 0
+    for root, _dirs, files in os.walk(art):
+        for fn in files:
+            if not fn.lower().endswith(".png"):
+                continue
+            path = os.path.join(root, fn)
+            rel = os.path.relpath(path, base).replace("\\", "/")
+            stem = os.path.splitext(rel)[0]
+            im = Image.open(path)
+            if im.mode == "RGBA":
+                continue
+            rgba = im.convert("RGBA")
+            px = rgba.load()
+            black_key = stem.startswith(BLACK_KEYED)
+            changed = False
+            w, h = rgba.size
+            for y in range(h):
+                for x in range(w):
+                    r, g, b, a = px[x, y]
+                    if r > 245 and g < 12 and b > 245:
+                        px[x, y] = (0, 0, 0, 0)
+                        changed = True
+                    elif black_key and r < 8 and g < 8 and b < 8:
+                        px[x, y] = (0, 0, 0, 0)
+                        changed = True
+            if changed:
+                rgba.save(path, "PNG")
+                keyed += 1
+    stats["keyed"] = keyed
+    print("colour-keyed UI textures:", keyed)
+
+
 def _find_texture(tex_dir: str, rel_noext: str) -> Optional[str]:
     for ext in (".jpg", ".png"):
         p = os.path.join(tex_dir, rel_noext + ext)
@@ -304,7 +350,7 @@ def main() -> int:
 
     files = load_localver(args.zip)
     print("localver files in archive:", len(files))
-    stats = {"textures": 0, "audio": 0, "models": 0, "cfg": 0, "dat": 0, "skipped": 0, "failed": 0, "merged": 0}
+    stats = {"textures": 0, "audio": 0, "models": 0, "cfg": 0, "dat": 0, "skipped": 0, "failed": 0, "merged": 0, "keyed": 0}
     models_manifest: Dict[str, dict] = {}
 
     for rel in sorted(files):
@@ -314,6 +360,8 @@ def main() -> int:
         convert(rel, files[rel], out_dir, stats, models_manifest)
 
     merge_alpha_textures(out_dir, stats)
+    apply_color_keys(out_dir, stats)
+    font_medium.write_cfg(os.path.join(out_dir, "data", "cfg", "medium.cfg"))
 
     with open(os.path.join(out_dir, "models", "manifest.json"), "w", encoding="utf-8") as fh:
         json.dump(models_manifest, fh, indent=1, sort_keys=True)

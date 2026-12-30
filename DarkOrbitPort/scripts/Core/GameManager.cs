@@ -595,6 +595,7 @@ namespace DarkOrbitPort.Core
             Level = Scripts.Level(LevelIndex);
             ClearLevel();
             Map = MapLoader.Load("res://assets/data/maps/" + Level.MapName + ".dat");
+            Hud?.ResetMinimap();
             _camBase = new Vector3(Level.Cam[0], Level.Cam[1], Level.Cam[2]);
             if (_camBase.Length() < 5f) _camBase = new Vector3(-27f, 70f, -40f);
 

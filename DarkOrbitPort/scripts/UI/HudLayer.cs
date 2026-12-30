@@ -4,35 +4,124 @@ using Godot;
 using DarkOrbitPort.Core;
 using DarkOrbitPort.Data;
 using DarkOrbitPort.Entities;
-using DarkOrbitPort.Terrain;
 
 namespace DarkOrbitPort.UI
 {
-    /// <summary>In-flight HUD: minimap, vitals, weapon slots, reticle, target info, briefings, death overlay and loading screens.</summary>
+    /// <summary>
+    /// In-flight HUD rebuilt from the original hud.java layout (640x480 design, bottom
+    /// 128 px strip, right-hand cluster anchored to the screen width). All artwork is
+    /// the original art/hud bitmaps and the original 10pt/medium bitmap fonts.
+    /// </summary>
     public sealed partial class HudLayer : Control
     {
         public GameManager Gm;
         public int DrawCount;
 
+        // Original design space: 640x480, HUD strip is the bottom 128 px.
+        private const float DesignH = 480f;
+        private const float StripTop = 352f;
+        private const int MapW = 149;
+        private const int MapH = 106;
+
+        private float K => Size.Y / DesignH;
+        private float DW => Size.X / K;
+
+        // Original hud_a_0..11 offsets relative to (0, height-128)
+        private static readonly (float X, float Y)[] HudA =
+        {
+            (0, 0), (32, 0), (32, 79), (96, 21), (32, 117), (156, 21),
+            (155, 79), (233, 0), (177, 79), (177, 98), (197, 118), (301, 98),
+        };
+
+        // Original hud_b_0..16 offsets relative to (width-260, height-128)
+        private static readonly (float X, float Y)[] HudB =
+        {
+            (0, 105), (11, 100), (11, 121), (26, 75), (26, 96), (32, 106),
+            (62, 0), (69, 0), (69, 66), (61, 78), (61, 106), (61, 122),
+            (81, 0), (86, 0), (107, 0), (107, 117), (234, 0),
+        };
+
+        // Original primary gun icon hot rects per hull (1..4), x/y relative to the strip.
+        private static readonly (float X, float Y)[][] SlotPos =
+        {
+            new[] { (196f, 36f) },
+            new[] { (181f, 23f), (209f, 23f), (181f, 51f), (209f, 51f) },
+            new[] { (181f, 51f), (195f, 23f), (209f, 51f) },
+            new[] { (181f, 23f), (209f, 23f), (181f, 51f), (209f, 51f) },
+        };
+
+        private static readonly float[] SecondaryX = { 193f, 232f, 271f };
+
+        // Minimap fog-of-war state (original exposeMapArea / setMapBits behaviour).
+        private string _mmName;
+        private Image _mmSrc;
+        private Image _mmImg;
+        private ImageTexture _mmTex;
+        private int _mmPx = -999, _mmPy = -999;
+        private bool _mmDirty;
+
+        // Briefing banner paging.
+        private string _briefText;
+        private float _briefScale = -1f;
+        private List<string> _briefLines;
+        private int _briefPage;
+
+        private int HullNumber => Mathf.Clamp((Gm?.Player?.HullId ?? 601) - 600, 1, 4);
+        private int ShieldTier => Mathf.Clamp((Gm?.Player?.ShieldId ?? 401) - 400, 1, 4);
+        private int EngineTier => Mathf.Clamp((Gm?.Player?.EngineId ?? 501) - 500, 1, 4);
+
+        public void ResetMinimap()
+        {
+            _mmName = null;
+            _mmPx = _mmPy = -999;
+        }
+
         public override void _Process(double delta)
         {
             if (Gm == null || Gm.Controls == null) return;
             if (Gm.State != GameState.Playing) return;
+
+            float k = Mathf.Max(0.1f, K);
             if (Gm.BriefingTimer > 0.2f && Gm.Controls.JustPressed(Controls.AdvanceText))
             {
-                Gm.BriefingTimer = 0.01f;
+                EnsureBriefText(k);
+                int pages = _briefLines != null ? (_briefLines.Count + 2) / 3 : 1;
+                if (_briefPage + 1 < pages)
+                {
+                    _briefPage++;
+                    Gm.BriefingTimer = Mathf.Max(Gm.BriefingTimer, 3f);
+                }
+                else
+                {
+                    Gm.BriefingTimer = 0.01f;
+                }
             }
+
             if (Gm.Controls.UiLeftClicked && Gm.Player != null)
             {
                 Vector2 m = GetGlobalMousePosition();
-                float py = Size.Y - 138f - 16f + 26f;
-                for (int i = 0; i < 4; i++)
+                float dx = m.X / k, dy = m.Y / k - StripTop;
+                var p = Gm.Player;
+                int hull = HullNumber;
+                var slots = SlotPos[hull - 1];
+                for (int i = 0; i < slots.Length; i++)
                 {
-                    Rect2 box = new Rect2(16f + 10f + i * 60f, py, 54f, 54f);
-                    if (box.HasPoint(m))
+                    if (!p.SlotAllowed(i)) continue;
+                    var r = new Rect2(slots[i].X, slots[i].Y, 20f, 20f);
+                    if (r.HasPoint(new Vector2(dx, dy)))
                     {
-                        Gm.Player.TogglePrimary(i, Gm);
-                        break;
+                        p.TogglePrimary(i, Gm);
+                        return;
+                    }
+                }
+                for (int i = 0; i < 3; i++)
+                {
+                    var r = new Rect2(SecondaryX[i], 98f, 38f, 20f);
+                    if (r.HasPoint(new Vector2(dx, dy)))
+                    {
+                        var sec = p.Secondary[i];
+                        if (sec != null && sec.ItemId != 0 && sec.Ammo > 0) p.SecondaryIdx = i;
+                        return;
                     }
                 }
             }
@@ -54,326 +143,372 @@ namespace DarkOrbitPort.UI
             DrawWorldHud(s, mouse);
         }
 
+        // ------------------------------------------------------------------ helpers
+
+        private void Art(string name, float x, float y, Color? tint = null)
+        {
+            var t = Assets.Texture(name);
+            if (t == null) return;
+            float k = K;
+            DrawTextureRect(t, new Rect2(x * k, y * k, t.GetWidth() * k, t.GetHeight() * k), false, tint ?? Colors.White);
+        }
+
+        /// <summary>Draws the left part (maxW design px wide) of a texture, like the original copyRect fill.</summary>
+        private void ArtFill(string name, float x, float y, float maxWDesign, float texW, float texH, Color? tint = null)
+        {
+            if (maxWDesign <= 0.01f) return;
+            var t = Assets.Texture(name);
+            if (t == null) return;
+            float k = K;
+            float w = Mathf.Min(maxWDesign, texW);
+            DrawTextureRectRegion(t,
+                new Rect2(x * k, y * k, w * k, texH * k),
+                new Rect2(0f, 0f, w, texH),
+                tint ?? Colors.White);
+        }
+
         private static Color VitalCyan => new Color(0.35f, 0.8f, 1f);
         private static Color VitalRed => new Color(1f, 0.42f, 0.28f);
-        private static Color VitalAmber => new Color(1f, 0.82f, 0.3f);
 
-        private Vector2 MapPoint(Rect2 mapR, Vector3 w)
-        {
-            float nx = Mathf.Clamp(w.X / Gm.Map.WorldWidth, 0f, 1f);
-            float nz = Mathf.Clamp(w.Z / Gm.Map.WorldHeight, 0f, 1f);
-            return new Vector2(mapR.Position.X + nx * mapR.Size.X, mapR.Position.Y + nz * mapR.Size.Y);
-        }
+        // ------------------------------------------------------------------ world HUD
 
         private void DrawWorldHud(Vector2 s, Vector2 mouse)
         {
             var p = Gm.Player;
-            DrawMinimap(s);
-            DrawTitleBlock(s);
-            DrawVitals(s);
-            DrawWeapons(s);
-            DrawSpeed(s);
-            DrawTargetInfo(s);
+            float k = K;
+            DrawHudStrip();
+            DrawHullShieldEnergy();
+            DrawWeaponIcons();
+            DrawCargo();
+            UpdateMinimap(p.Pos);
+            DrawMinimap();
+            DrawCompass();
+            DrawBriefing();
             DrawNotifications(s);
-            DrawBriefing(s);
             if (p.IsDead) DrawDeathOverlay(s);
-            DrawHints(s);
             DrawReticle(mouse);
-            Ui.Cursor(this, mouse);
+            Ui.CursorAt(this, mouse, k);
         }
 
-        private void DrawMinimap(Vector2 s)
+        private void DrawHudStrip()
         {
-            float mw = 200f, mh = 142f;
-            Vector2 mp = new Vector2(s.X * 0.5f - mw * 0.5f, 6f);
-            var frame = Assets.Texture("art/hud/map_frame");
-            if (frame != null) Ui.TextureFit(this, frame, new Rect2(mp, new Vector2(mw, mh)), new Color(0.8f, 0.88f, 1f, 0.95f));
-            Rect2 mapR = new Rect2(mp.X + 16f, mp.Y + 13f, mw - 32f, mh - 27f);
-            var mm = Assets.MinimapTexture(Gm.Level.MapName);
-            if (mm != null) DrawTextureRect(mm, mapR, false, new Color(0.88f, 0.93f, 1f, 0.92f));
-            else DrawRect(mapR, new Color(0.04f, 0.08f, 0.16f, 0.92f));
-            DrawRect(mapR, new Color(0.45f, 0.65f, 0.95f, 0.4f), false, 1f);
-
-            foreach (var res in Gm.Resources)
+            float k = K;
+            float dw = DW;
+            for (int i = 0; i < HudA.Length; i++)
             {
-                if (res.Amount <= 0f) continue;
-                DrawCircle(MapPoint(mapR, res.Pos), 1.7f, new Color(0.3f, 0.95f, 0.65f, 0.85f));
+                var t = Assets.Texture("art/hud/hud_a_" + i);
+                if (t != null) DrawTextureRect(t, new Rect2(HudA[i].X * k, (StripTop + HudA[i].Y) * k, t.GetWidth() * k, t.GetHeight() * k), false, Colors.White);
             }
-            foreach (var pk in Gm.Pickups)
+            float bx = dw - 260f;
+            for (int i = 0; i < HudB.Length; i++)
             {
-                if (pk.Collected) continue;
-                Vector2 q = MapPoint(mapR, pk.Pos);
-                DrawCircle(q, 2.4f, new Color(1f, 0.88f, 0.3f));
-                DrawArc(q, 4.2f, 0f, Mathf.Tau, 10, new Color(1f, 0.88f, 0.3f, 0.45f), 1f);
+                var t = Assets.Texture("art/hud/hud_b_" + i);
+                if (t != null) DrawTextureRect(t, new Rect2((bx + HudB[i].X) * k, (StripTop + HudB[i].Y) * k, t.GetWidth() * k, t.GetHeight() * k), false, Colors.White);
             }
-            foreach (var bay in Gm.Bays)
-            {
-                Vector2 q = MapPoint(mapR, bay.Pos);
-                DrawRect(new Rect2(q - new Vector2(3.5f, 3.5f), new Vector2(7f, 7f)), new Color(0.2f, 0.95f, 1f));
-                DrawRect(new Rect2(q - new Vector2(5f, 5f), new Vector2(10f, 10f)), new Color(0.2f, 0.95f, 1f, 0.65f), false, 1.2f);
-            }
-            foreach (var e in Gm.Enemies)
-            {
-                if (!e.Alive || e.Hidden) continue;
-                Vector2 q = MapPoint(mapR, e.Pos);
-                float r = e.Radius >= 8f ? 3.6f : (e.Awake ? 2.3f : 1.7f);
-                Color c = e.Awake ? new Color(1f, 0.25f, 0.2f, 0.95f) : new Color(1f, 0.35f, 0.3f, 0.6f);
-                DrawCircle(q, r, c);
-            }
-            if (Gm.Boss != null && !Gm.Boss.Defeated)
-            {
-                Vector2 q = MapPoint(mapR, Gm.Boss.Pos);
-                DrawCircle(q, 5f, new Color(0.8f, 0.35f, 1f, 0.95f));
-                DrawArc(q, 8f, 0f, Mathf.Tau, 16, new Color(0.9f, 0.6f, 1f, 0.7f), 1.5f);
-            }
-
-            // player arrow
-            var p = Gm.Player;
-            Vector2 pc = MapPoint(mapR, p.Pos);
-            float hr = Mathf.DegToRad(p.Heading);
-            Vector2 fwd = new Vector2(Mathf.Sin(hr), Mathf.Cos(hr));
-            Vector2 right = new Vector2(Mathf.Cos(hr), -Mathf.Sin(hr));
-            var pts = new[]
-            {
-                pc + fwd * 8f,
-                pc - fwd * 4.5f + right * 4.6f,
-                pc - fwd * 2.2f,
-                pc - fwd * 4.5f - right * 4.6f,
-            };
-            DrawColoredPolygon(pts, Colors.White);
-            DrawPolyline(new[] { pts[0], pts[1], pts[2], pts[3], pts[0] }, new Color(0f, 0f, 0f, 0.85f), 1.2f);
         }
 
-        private void DrawTitleBlock(Vector2 s)
-        {
-            Ui.TextShadow(this, new Vector2(18f, 34f), "LEVEL " + Gm.LevelIndex + "  -  " + (Gm.Level?.Name ?? ""), 22, new Color(0.95f, 0.97f, 1f));
-            Ui.Text(this, new Vector2(18f, 56f), "Difficulty: " + Gm.Difficulty.Name + "     Sector: " + (Gm.Level?.MapName ?? ""), 14, new Color(0.65f, 0.75f, 0.9f));
-            Ui.Text(this, new Vector2(18f, 76f), "Kills: " + Gm.TotalKills + "     Deaths: " + Gm.Deaths + "     Time: " + Ui.FormatTime(Gm.TimePlayed), 13, new Color(0.55f, 0.65f, 0.8f));
-        }
-
-        private void DrawVitals(Vector2 s)
+        private void DrawHullShieldEnergy()
         {
             var p = Gm.Player;
-            float w = 290f, h = 122f;
-            Vector2 pos = new Vector2(s.X - w - 14f, 12f);
-            Ui.Panel(this, new Rect2(pos, new Vector2(w, h)), new Color(0.02f, 0.05f, 0.1f, 0.72f), new Color(0.3f, 0.45f, 0.65f, 0.7f), 1.5f);
+            float k = K;
+            int hull = HullNumber;
+            // hull silhouette: 65x70 at (32, 17), fill clipped to 54 px by hull percent
+            Art("art/hud/ship_" + hull + "_e", 32f, StripTop + 17f);
+            float hp = p.MaxHull > 0f ? Mathf.Clamp(p.Hull / p.MaxHull, 0f, 1f) : 0f;
+            ArtFill("art/hud/ship_" + hull + "_f", 32f, StripTop + 17f, 54f * hp, 65f, 70f);
 
-            float x = pos.X + 12f, y = pos.Y + 20f;
-            Ui.Text(this, new Vector2(x, y), "HULL", 12, new Color(0.8f, 0.85f, 0.95f));
-            Ui.Text(this, new Vector2(x, y), $"{Mathf.CeilToInt(p.Hull)} / {Mathf.RoundToInt(p.MaxHull)}", 13, Colors.White, HorizontalAlignment.Right, w - 24f);
-            Ui.Bar(this, new Rect2(x, y + 4f, w - 24f, 12f), p.MaxHull > 0f ? p.Hull / p.MaxHull : 0f, VitalRed, new Color(0.2f, 0.06f, 0.05f, 0.9f));
+            // shield: 66x74 at (102, 13), fill width depends on shield tier (18/34/50/66)
+            Art("art/hud/shield_e", 102f, StripTop + 13f);
+            int sMax = ShieldTier switch { 1 => 18, 2 => 34, 3 => 50, _ => 66 };
+            float sp = p.MaxShield > 0f ? Mathf.Clamp(p.Shield / p.MaxShield, 0f, 1f) : 0f;
+            ArtFill("art/hud/shield_f", 102f, StripTop + 13f, sMax * sp, 66f, 74f);
 
-            y += 30f;
-            Ui.Text(this, new Vector2(x, y), "SHIELD", 12, new Color(0.8f, 0.85f, 0.95f));
-            if (p.MaxShield > 0f) Ui.Text(this, new Vector2(x, y), $"{Mathf.CeilToInt(p.Shield)} / {Mathf.RoundToInt(p.MaxShield)}", 13, Colors.White, HorizontalAlignment.Right, w - 24f);
-            Ui.Bar(this, new Rect2(x, y + 4f, w - 24f, 10f), p.MaxShield > 0f ? p.Shield / p.MaxShield : 0f, VitalCyan, new Color(0.04f, 0.12f, 0.2f, 0.9f));
+            // energy: 141x28 at (24, 92), fill width depends on engine tier (35/73/110/141)
+            Art("art/hud/engine_e", 24f, StripTop + 92f);
+            int eMax = EngineTier switch { 1 => 35, 2 => 73, 3 => 110, _ => 141 };
+            float ep = p.MaxMana > 0f ? Mathf.Clamp(p.Mana / p.MaxMana, 0f, 1f) : 0f;
+            ArtFill("art/hud/engine_f", 24f, StripTop + 92f, eMax * ep, 141f, 28f);
 
-            y += 26f;
-            Ui.Text(this, new Vector2(x, y), "ENERGY", 12, new Color(0.8f, 0.85f, 0.95f));
-            Ui.Text(this, new Vector2(x, y), $"{Mathf.FloorToInt(p.Mana)} / {Mathf.RoundToInt(p.MaxMana)}", 13, Colors.White, HorizontalAlignment.Right, w - 24f);
-            Ui.Bar(this, new Rect2(x, y + 4f, w - 24f, 10f), p.MaxMana > 0f ? p.Mana / p.MaxMana : 0f, VitalAmber, new Color(0.18f, 0.13f, 0.03f, 0.9f));
-
-            y += 27f;
-            Ui.Text(this, new Vector2(x, y), $"CARGO {Mathf.FloorToInt(p.Cargo)} / {Mathf.RoundToInt(p.CargoCapacity)}", 13, new Color(0.6f, 0.95f, 0.8f));
-            Ui.Text(this, new Vector2(x, y), $"BANK {Gm.Stash}", 14, new Color(1f, 0.9f, 0.55f), HorizontalAlignment.Right, w - 24f);
-            float flash = Gm.CollectFlash;
-            if (flash > 0.01f) DrawRect(new Rect2(pos, new Vector2(w, h)), new Color(1f, 0.9f, 0.4f, 0.25f * flash), false, 3f);
+            // small readouts (original hudText=10pt): energy percent / hull & shield values are not
+            // shown by the original HUD, only the bars above.
         }
 
-        private void DrawWeapons(Vector2 s)
+        private void DrawWeaponIcons()
         {
             var p = Gm.Player;
-            float w = 372f, h = 138f;
-            Vector2 pos = new Vector2(16f, s.Y - h - 16f);
-            Ui.Panel(this, new Rect2(pos, new Vector2(w, h)), new Color(0.02f, 0.05f, 0.1f, 0.72f), new Color(0.3f, 0.45f, 0.65f, 0.7f), 1.5f);
-            Ui.Text(this, new Vector2(pos.X + 10f, pos.Y + 18f), "PRIMARY WEAPONS", 12, new Color(0.7f, 0.8f, 0.95f));
-
-            for (int i = 0; i < 4; i++)
+            float k = K;
+            int hull = HullNumber;
+            var slots = SlotPos[hull - 1];
+            for (int i = 0; i < slots.Length; i++)
             {
-                Vector2 bp = new Vector2(pos.X + 10f + i * 60f, pos.Y + 26f);
-                Rect2 box = new Rect2(bp, new Vector2(54f, 54f));
+                if (!p.SlotAllowed(i)) continue;
                 int id = p.Primary[i];
-                var item = Gm.Items.Get(id);
-                bool allowed = p.SlotAllowed(i);
-                bool on = item != null && allowed && p.PrimaryEnabled[i];
-                Color border = item == null || !allowed ? new Color(0.25f, 0.3f, 0.4f) : (on ? new Color(0.98f, 0.82f, 0.32f) : new Color(0.4f, 0.42f, 0.48f));
-                DrawRect(box, new Color(0.05f, 0.08f, 0.14f, 0.92f), true);
-                if (item != null && allowed)
+                var item = id != 0 ? Gm.Items.Get(id) : null;
+                if (item == null) continue;
+                float x = slots[i].X, y = StripTop + slots[i].Y;
+                bool on = p.PrimaryEnabled[i];
+                if (on)
                 {
-                    var icon = Assets.TextureFromDataPath(item.Icon);
-                    if (icon != null) DrawTextureRect(icon, new Rect2(bp + new Vector2(5f, 5f), new Vector2(44f, 44f)), false, on ? Colors.White : new Color(0.45f, 0.45f, 0.5f));
-                    else Ui.Text(this, new Vector2(bp.X, bp.Y + 34f), item.Name, 9, on ? Colors.White : new Color(0.5f, 0.5f, 0.55f), HorizontalAlignment.Center, 54f);
+                    DrawRect(new Rect2(x * k, y * k, 20f * k, 20f * k), new Color(168f / 255f, 0f, 0f, 0.72f), true);
                 }
-                DrawRect(box, border, false, 2f);
-                Ui.Text(this, new Vector2(box.Position.X + 4f, box.Position.Y + 13f), (i + 1).ToString(), 12, new Color(0.7f, 0.8f, 0.95f));
-                if (item == null) Ui.Text(this, new Vector2(bp.X, bp.Y + 34f), "empty", 11, new Color(0.45f, 0.5f, 0.58f), HorizontalAlignment.Center, 54f);
-                else if (!allowed) Ui.Text(this, new Vector2(bp.X, bp.Y + 34f), "locked", 11, new Color(0.45f, 0.5f, 0.58f), HorizontalAlignment.Center, 54f);
-                else if (!p.PrimaryEnabled[i]) Ui.Text(this, new Vector2(bp.X, bp.Y + 34f), "off", 13, new Color(0.55f, 0.58f, 0.62f), HorizontalAlignment.Center, 54f);
-                if (id == 106 && p.ChargeFraction(i) > 0f)
+                var icon = Assets.TextureFromDataPath(item.Icon);
+                if (icon != null)
                 {
-                    Ui.Bar(this, new Rect2(bp.X, bp.Y + 58f, 54f, 5f), p.ChargeFraction(i), new Color(1f, 0.55f, 0.2f), new Color(0.15f, 0.08f, 0.03f));
+                    DrawTextureRect(icon, new Rect2(x * k, y * k, 20f * k, 20f * k), false,
+                        on ? Colors.White : new Color(0.45f, 0.45f, 0.5f));
                 }
             }
-            Ui.Text(this, new Vector2(pos.X + 266f, pos.Y + 40f), "click to toggle", 11, new Color(0.5f, 0.6f, 0.75f));
-            Ui.Text(this, new Vector2(pos.X + 266f, pos.Y + 56f), "enabled", 11, new Color(0.5f, 0.6f, 0.75f));
 
-            // secondary launcher
-            Vector2 sp = new Vector2(pos.X + 10f, pos.Y + 86f);
-            Rect2 sbox = new Rect2(sp, new Vector2(40f, 40f));
-            var sec = p.Secondary[p.SecondaryIdx];
-            var sitem = sec != null ? Gm.Items.Get(sec.ItemId) : null;
-            DrawRect(sbox, new Color(0.05f, 0.08f, 0.14f, 0.92f), true);
-            if (sitem != null)
+            // secondary launcher slots: 3 icons at (193/232/271, 98), 20x20 + 10pt count
+            var small = Fonts.Small;
+            for (int i = 0; i < 3; i++)
             {
-                var icon = Assets.TextureFromDataPath(sitem.Icon);
-                if (icon != null) DrawTextureRect(icon, new Rect2(sp + new Vector2(3f, 3f), new Vector2(34f, 34f)), false, Colors.White);
-            }
-            DrawRect(sbox, sitem != null ? new Color(0.45f, 0.9f, 1f) : new Color(0.25f, 0.3f, 0.4f), false, 1.8f);
-            if (sitem != null)
-            {
-                Ui.Text(this, new Vector2(sp.X + 48f, sp.Y + 16f), sitem.Name + "  x" + sec.Ammo, 15, new Color(0.9f, 0.95f, 1f));
-                Ui.Text(this, new Vector2(sp.X + 48f, sp.Y + 33f), Gm.Controls.Label(Controls.SecondaryFire) + " fire    " + Gm.Controls.Label(Controls.CycleWeapon) + " cycle", 12, new Color(0.6f, 0.7f, 0.85f));
-            }
-            else
-            {
-                Ui.Text(this, new Vector2(sp.X + 48f, sp.Y + 24f), "No secondary launcher", 13, new Color(0.55f, 0.62f, 0.72f));
+                var sec = p.Secondary[i];
+                if (sec == null || sec.ItemId == 0 || sec.Ammo <= 0) continue;
+                var item = Gm.Items.Get(sec.ItemId);
+                if (item == null) continue;
+                float x = SecondaryX[i], y = StripTop + 98f;
+                if (p.SecondaryIdx == i)
+                {
+                    DrawRect(new Rect2(x * k, y * k, 20f * k, 20f * k), new Color(168f / 255f, 0f, 0f, 0.72f), true);
+                }
+                var icon = Assets.TextureFromDataPath(item.Icon);
+                if (icon != null) DrawTextureRect(icon, new Rect2(x * k, y * k, 20f * k, 20f * k), false, Colors.White);
+                if (small != null)
+                {
+                    small.Draw(this, new Vector2((x + 22f) * k, (StripTop + 102f) * k), sec.Ammo.ToString(), Colors.White, k);
+                }
             }
         }
 
-        private void DrawSpeed(Vector2 s)
+        private void DrawCargo()
         {
             var p = Gm.Player;
-            float w = 220f, h = 72f;
-            Vector2 pos = new Vector2(s.X - w - 16f, s.Y - h - 16f);
-            Ui.Panel(this, new Rect2(pos, new Vector2(w, h)), new Color(0.02f, 0.05f, 0.1f, 0.72f), new Color(0.3f, 0.45f, 0.65f, 0.7f), 1.5f);
-            Ui.Text(this, new Vector2(pos.X + 12f, pos.Y + 26f), "SPEED", 12, new Color(0.7f, 0.8f, 0.95f));
-            Ui.Text(this, new Vector2(pos.X + 12f, pos.Y + 26f), $"{p.CurSpeed:0} / {p.MaxVel:0}", 16, Colors.White, HorizontalAlignment.Right, w - 24f);
-            Ui.Bar(this, new Rect2(pos.X + 12f, pos.Y + 34f, w - 24f, 12f), p.ThrottlePct, new Color(0.4f, 0.9f, 0.55f), new Color(0.04f, 0.14f, 0.08f, 0.9f));
-            Ui.Text(this, new Vector2(pos.X + 12f, pos.Y + 62f), "Guns: " + p.GunSlots + "   Zoom: " + Gm.Controls.Label(Controls.ZoomIn) + "/" + Gm.Controls.Label(Controls.ZoomOut) + "  Recenter: " + Gm.Controls.Label(Controls.Recenter), 10, new Color(0.55f, 0.65f, 0.8f));
-        }
-
-        private void DrawTargetInfo(Vector2 s)
-        {
-            EnemyAI te = null;
-            float best = float.MaxValue;
-            Vector3 mw = Gm.MouseWorld;
-            foreach (var e in Gm.Enemies)
+            float k = K;
+            float dw = DW;
+            float frac = p.CargoCapacity > 0f ? Mathf.Clamp(p.Cargo / p.CargoCapacity, 0f, 1f) : 0f;
+            int hgt = Mathf.RoundToInt(58f * frac);
+            if (hgt > 0)
             {
-                if (!e.Targetable) continue;
-                float dx = mw.X - e.Pos.X, dz = mw.Z - e.Pos.Z;
-                float d = MathF.Sqrt(dx * dx + dz * dz);
-                if (d < e.Radius + 10f && d < best) { best = d; te = e; }
-            }
-            BossController.Part tp = null;
-            float bestP = float.MaxValue;
-            if (Gm.Boss != null && !Gm.Boss.Defeated && !Gm.Player.IsDead)
-            {
-                foreach (var part in Gm.Boss.Parts)
+                var blue = Assets.Texture("art/hud/blue_grad");
+                if (blue != null)
                 {
-                    if (!part.Alive) continue;
-                    Vector3 wp = part.WorldPos;
-                    float dx = mw.X - wp.X, dz = mw.Z - wp.Z;
-                    float d = MathF.Sqrt(dx * dx + dz * dz);
-                    if (d < part.Radius + 8f && d < bestP) { bestP = d; tp = part; }
+                    DrawTextureRectRegion(blue,
+                        new Rect2((dw - 192f) * k, (StripTop + 10f + (58 - hgt)) * k, 14f * k, hgt * k),
+                        new Rect2(0f, 58 - hgt, 14f, hgt));
                 }
             }
-            if (te == null && tp == null) return;
-
-            float w = 320f, h = 62f;
-            Vector2 pos = new Vector2(s.X * 0.5f - w * 0.5f, 156f);
-            Ui.Panel(this, new Rect2(pos, new Vector2(w, h)), new Color(0.06f, 0.02f, 0.02f, 0.78f), new Color(0.85f, 0.35f, 0.3f, 0.8f), 1.5f);
-            if (te != null)
+            var small = Fonts.Small;
+            if (small != null)
             {
-                Ui.Text(this, new Vector2(pos.X + 12f, pos.Y + 20f), te.DisplayName + "  (Tier " + te.Tier + ")", 15, new Color(1f, 0.85f, 0.8f));
-                string sh = te.MaxShield > 0f ? $"  Shield {Mathf.CeilToInt(te.Shield)}" : "";
-                Ui.Text(this, new Vector2(pos.X + 12f, pos.Y + 20f), (te.Awake ? "ENGAGED" : "idle") + sh, 12, new Color(0.8f, 0.7f, 0.65f), HorizontalAlignment.Right, w - 24f);
-                Ui.Bar(this, new Rect2(pos.X + 12f, pos.Y + 28f, w - 24f, 11f), te.MaxHp > 0f ? te.Hp / te.MaxHp : 0f, new Color(1f, 0.35f, 0.25f), new Color(0.2f, 0.05f, 0.05f, 0.9f));
-                if (te.MaxShield > 0f) Ui.Bar(this, new Rect2(pos.X + 12f, pos.Y + 43f, w - 24f, 6f), te.MaxShield > 0f ? te.Shield / te.MaxShield : 0f, VitalCyan, new Color(0.04f, 0.1f, 0.18f, 0.9f));
-                Ui.Text(this, new Vector2(pos.X + 12f, pos.Y + 59f), $"{Mathf.CeilToInt(te.Hp)} HP", 10, new Color(0.75f, 0.7f, 0.68f));
+                small.DrawRight(this, new Vector2((dw - 228f + 54f) * k, (StripTop + 96f) * k),
+                    Mathf.FloorToInt(p.Cargo).ToString(), Colors.White, k);
+                small.DrawRight(this, new Vector2((dw - 228f + 54f) * k, (StripTop + 112f) * k),
+                    Gm.Stash.ToString(), Colors.White, k);
+            }
+        }
+
+        // ------------------------------------------------------------------ minimap
+
+        private void UpdateMinimap(Vector3 pos)
+        {
+            if (Gm.Level == null || Gm.Map == null) return;
+            string name = Gm.Level.MapName;
+            if (string.IsNullOrEmpty(name)) return;
+            if (name != _mmName)
+            {
+                _mmName = name;
+                _mmSrc = null;
+                _mmImg = null;
+                _mmTex = null;
+                _mmPx = _mmPy = -999;
+                string res = "res://assets/textures/maps/" + name + "_mm.png";
+                if (FileAccess.FileExists(res))
+                {
+                    byte[] bytes = FileAccess.GetFileAsBytes(res);
+                    var img = new Image();
+                    if (img.LoadPngFromBuffer(bytes) == Error.Ok)
+                    {
+                        if (img.IsCompressed()) img.Decompress();
+                        img.Convert(Image.Format.Rgba8);
+                        _mmSrc = img;
+                    }
+                }
+                if (_mmSrc != null)
+                {
+                    _mmImg = Image.CreateEmpty(MapW, MapH, false, Image.Format.Rgba8);
+                    _mmImg.Fill(new Color(0f, 0f, 0f, 1f));
+                    if (Gm.LevelIndex == 2)
+                    {
+                        // The station map (level 2) is shown fully, like the original changeMap(str, 2).
+                        var sz = _mmSrc.GetSize();
+                        int w = Mathf.Min(MapW, sz.X), h = Mathf.Min(MapH, sz.Y);
+                        _mmImg.BlitRect(_mmSrc, new Rect2I(0, 0, w, h), new Vector2I(0, 0));
+                    }
+                    _mmTex = ImageTexture.CreateFromImage(_mmImg);
+                }
+            }
+            if (_mmSrc == null || _mmImg == null) return;
+            if (Gm.LevelIndex == 2) return;
+            float ww = Mathf.Max(1f, Gm.Map.WorldWidth), wh = Mathf.Max(1f, Gm.Map.WorldHeight);
+            int px = Mathf.Clamp((int)(pos.X / ww * MapW), 0, MapW - 1);
+            int py = Mathf.Clamp((int)((1f - pos.Z / wh) * MapH), 0, MapH - 1);
+            if (px == _mmPx && py == _mmPy) return;
+            _mmPx = px;
+            _mmPy = py;
+            var ssz = _mmSrc.GetSize();
+            int sx = Mathf.Clamp(px - 3, 0, Mathf.Min(MapW, ssz.X) - 1);
+            int sy = Mathf.Clamp(py - 3, 0, Mathf.Min(MapH, ssz.Y) - 1);
+            int sw = Mathf.Min(8, Mathf.Min(MapW, ssz.X) - sx);
+            int sh = Mathf.Min(8, Mathf.Min(MapH, ssz.Y) - sy);
+            if (sw > 0 && sh > 0)
+            {
+                _mmImg.BlitRect(_mmSrc, new Rect2I(sx, sy, sw, sh), new Vector2I(sx, sy));
+                _mmDirty = true;
+            }
+        }
+
+        private void DrawMinimap()
+        {
+            float k = K;
+            float dw = DW;
+            float mx = dw - 164f, my = StripTop + 13f;
+            Art("art/hud/map_frame", mx, my);
+            if (_mmDirty && _mmTex != null && _mmImg != null)
+            {
+                _mmTex.Update(_mmImg);
+                _mmDirty = false;
+            }
+            if (_mmTex != null)
+            {
+                DrawTextureRect(_mmTex, new Rect2(mx * k, my * k, MapW * k, MapH * k), false, Colors.White);
             }
             else
             {
-                Ui.Text(this, new Vector2(pos.X + 12f, pos.Y + 20f), "ICEBUG  -  " + tp.Name, 15, new Color(0.9f, 0.75f, 1f));
-                Ui.Bar(this, new Rect2(pos.X + 12f, pos.Y + 28f, w - 24f, 11f), tp.MaxHp > 0f ? tp.Hp / tp.MaxHp : 0f, new Color(0.75f, 0.35f, 1f), new Color(0.12f, 0.05f, 0.2f, 0.9f));
-                Ui.Text(this, new Vector2(pos.X + 12f, pos.Y + 53f), $"{Mathf.CeilToInt(Mathf.Max(0f, tp.Hp))} / {Mathf.RoundToInt(tp.MaxHp)}", 11, new Color(0.8f, 0.72f, 0.9f));
+                DrawRect(new Rect2(mx * k, my * k, MapW * k, MapH * k), new Color(0f, 0f, 0f, 1f), true);
+            }
+
+            // pulsing green player marker (original player_bmp, colour pulses 100..255)
+            if (Gm.Player != null && Gm.Map != null)
+            {
+                float ww = Mathf.Max(1f, Gm.Map.WorldWidth), wh = Mathf.Max(1f, Gm.Map.WorldHeight);
+                float px = Mathf.Clamp(Gm.Player.Pos.X / ww * MapW, 0f, MapW - 1f);
+                float py = Mathf.Clamp((1f - Gm.Player.Pos.Z / wh) * MapH, 0f, MapH - 1f);
+                int pulse = 100 + (int)(Mathf.Abs(Mathf.Sin(Gm.GameTime * 4f)) * 155f);
+                DrawRect(new Rect2((mx + px - 2f) * k, (my + py - 2f) * k, 4f * k, 4f * k), new Color(0f, pulse / 255f, 0f, 1f), true);
+            }
+        }
+
+        private void DrawCompass()
+        {
+            float k = K;
+            float dw = DW;
+            // original compass is centred at (screenX-240, screenY-93); 64x64 plane
+            Vector2 center = new Vector2((dw - 240f) * k, (480f - 93f) * k);
+            var rose = Assets.Texture("art/hud/compassrose");
+            if (rose != null)
+            {
+                DrawTextureRect(rose, new Rect2(center.X - 32f * k, center.Y - 32f * k, 64f * k, 64f * k), false,
+                    new Color(0f, 100f / 255f, 127f / 255f, 0.9f));
+            }
+            var arrow = Assets.Texture("art/hud/compassarrow");
+            if (arrow != null)
+            {
+                float rot = Mathf.DegToRad(Gm.Player != null ? Gm.Player.Heading : 0f);
+                DrawSetTransform(center, rot, Vector2.One);
+                DrawTextureRect(arrow, new Rect2(-32f * k, -32f * k, 64f * k, 64f * k), false,
+                    new Color(0f, 200f / 255f, 255f / 255f, 1f));
+                DrawSetTransform(Vector2.Zero, 0f, Vector2.One);
+            }
+        }
+
+        // ------------------------------------------------------------------ briefing banner
+
+        private void EnsureBriefText(float k)
+        {
+            if (_briefText == Gm.BriefingText && Mathf.IsEqualApprox(_briefScale, k)) return;
+            _briefText = Gm.BriefingText;
+            _briefScale = k;
+            _briefPage = 0;
+            var med = Fonts.Medium;
+            if (med == null || string.IsNullOrEmpty(_briefText))
+            {
+                _briefLines = new List<string>();
+                return;
+            }
+            _briefLines = med.Wrap(_briefText, 415f * k, k);
+        }
+
+        private void DrawBriefing()
+        {
+            if (Gm.BriefingTimer <= 0f || string.IsNullOrEmpty(Gm.BriefingText)) return;
+            float k = K;
+            float dw = DW;
+            EnsureBriefText(k);
+            float bx = (dw - 450f) * 0.5f;
+            Art("art/hud/messagebox", bx, 0f);
+
+            var med = Fonts.Medium;
+            if (med != null && _briefLines != null)
+            {
+                int start = _briefPage * 3;
+                for (int line = 0; line < 3 && start + line < _briefLines.Count; line++)
+                {
+                    med.Draw(this, new Vector2((bx + 15f) * k, (4f + line * 17f) * k), _briefLines[start + line], Colors.White, k);
+                }
+                int pages = (_briefLines.Count + 2) / 3;
+                int left = pages - _briefPage - 1;
+                string key = Gm.Controls.Label(Controls.AdvanceText);
+                string prompt = left > 0
+                    ? "-Press <" + key + "> to continue- Queued: " + left
+                    : "-Press <" + key + "> to continue-";
+                var small = Fonts.Small;
+                if (small != null)
+                {
+                    small.Draw(this, new Vector2((bx + 15f) * k, (4f + 54f) * k), prompt, new Color(0.72f, 0.82f, 1f), k);
+                }
             }
         }
 
         private void DrawNotifications(Vector2 s)
         {
             if (Gm.Notifications.Count == 0) return;
-            float baseY = s.Y - 178f;
+            var small = Fonts.Small;
+            if (small == null) return;
+            float k = K;
+            float y = (StripTop - 14f) * k;
             for (int i = Gm.Notifications.Count - 1; i >= 0; i--)
             {
                 var n = Gm.Notifications[i];
                 float age = Gm.GameTime - n.Time;
                 float a = Mathf.Clamp(1f - (age - 3.8f) / 1.2f, 0f, 1f);
-                if (a <= 0.01f) continue;
-                Vector2 size = Ui.Measure(n.Text, 16);
-                float w = size.X + 24f;
-                Vector2 pos = new Vector2(s.X * 0.5f - w * 0.5f, baseY);
-                DrawRect(new Rect2(pos, new Vector2(w, 26f)), new Color(0.02f, 0.06f, 0.12f, 0.72f * a), true);
-                Ui.Text(this, new Vector2(pos.X, pos.Y + 19f), n.Text, 16, new Color(1f, 0.92f, 0.65f, a), HorizontalAlignment.Center, w);
-                baseY -= 30f;
+                if (a <= 0.01f) { y -= 14f * k; continue; }
+                small.DrawCentered(this, new Vector2(s.X * 0.5f, y), n.Text, new Color(1f, 0.92f, 0.65f, a), k);
+                y -= 14f * k;
             }
-        }
-
-        private void DrawBriefing(Vector2 s)
-        {
-            if (Gm.BriefingTimer <= 0f || string.IsNullOrEmpty(Gm.BriefingText)) return;
-            float w = 760f;
-            Vector2 pos = new Vector2(s.X * 0.5f - w * 0.5f, s.Y * 0.2f);
-            string text = Gm.BriefingText;
-            var lines = WrapText(text, w - 48f, 20);
-            float h = 34f + lines.Count * 27f + 14f;
-            Ui.Panel(this, new Rect2(pos, new Vector2(w, h)), new Color(0.03f, 0.06f, 0.14f, 0.88f), new Color(0.95f, 0.8f, 0.4f, 0.9f), 2f);
-            float y = pos.Y + 32f;
-            foreach (var line in lines)
-            {
-                Ui.Text(this, new Vector2(pos.X + 24f, y), line, 20, new Color(0.95f, 0.97f, 1f));
-                y += 27f;
-            }
-            Ui.Text(this, new Vector2(pos.X + 24f, pos.Y + h - 8f), Gm.Controls.Label(Controls.AdvanceText) + " to continue", 11, new Color(0.6f, 0.7f, 0.82f, 0.8f), HorizontalAlignment.Right, w - 40f);
-        }
-
-        private List<string> WrapText(string text, float width, int size)
-        {
-            var result = new List<string>();
-            foreach (var para in text.Split('\n'))
-            {
-                var words = para.Split(' ');
-                string cur = "";
-                foreach (var wd in words)
-                {
-                    string cand = cur.Length == 0 ? wd : cur + " " + wd;
-                    if (Ui.Measure(cand, size).X > width && cur.Length > 0)
-                    {
-                        result.Add(cur);
-                        cur = wd;
-                    }
-                    else cur = cand;
-                }
-                result.Add(cur);
-            }
-            return result;
         }
 
         private void DrawDeathOverlay(Vector2 s)
         {
-            DrawRect(new Rect2(Vector2.Zero, s), new Color(0f, 0f, 0f, 0.48f), true);
-            float cy = s.Y * 0.42f;
-            Ui.TextShadow(this, new Vector2(0f, cy), "SHIP DESTROYED", 52, new Color(1f, 0.3f, 0.22f), HorizontalAlignment.Center, s.X);
+            var p = Gm.Player;
+            float k = K;
+            var med = Fonts.Medium;
+            string msg = "-Ship Destroyed- Press " + Gm.Controls.Label(Controls.Fire) + " to re-construct";
+            if (med != null)
+            {
+                med.DrawCentered(this, new Vector2(s.X * 0.5f, s.Y * 0.46f), msg, new Color(1f, 0.88f, 0.84f), k);
+            }
+            else
+            {
+                Ui.TextShadow(this, new Vector2(0f, s.Y * 0.46f), "SHIP DESTROYED", 36, new Color(1f, 0.35f, 0.25f), HorizontalAlignment.Center, s.X);
+            }
             float cd = Gm.DeathCountdown;
-            string sub = cd > 0f ? "Systems rebooting..." : "Press " + Gm.Controls.Label(Controls.Fire) + " to respawn";
-            Ui.TextShadow(this, new Vector2(0f, cy + 48f), sub, 24, new Color(0.95f, 0.95f, 1f), HorizontalAlignment.Center, s.X);
-            Ui.Text(this, new Vector2(0f, cy + 82f), "Deaths: " + Gm.Deaths + "   The respawn point is shown on the minimap.", 15, new Color(0.75f, 0.8f, 0.9f), HorizontalAlignment.Center, s.X);
-        }
-
-        private void DrawHints(Vector2 s)
-        {
-            var c = Gm.Controls;
-            string hint = $"{c.Label(Controls.Forward)}/{c.Label(Controls.Backward)} thrust   {c.Label(Controls.StrafeLeft)}/{c.Label(Controls.StrafeRight)} strafe   Mouse aim   {c.Label(Controls.Fire)} fire   {c.Label(Controls.SecondaryFire)} secondary   {c.Label(Controls.CycleWeapon)} cycle   {c.Label(Controls.Pause)} pause";
-            Ui.Text(this, new Vector2(0f, s.Y - 4f), hint, 11, new Color(0.6f, 0.68f, 0.8f, 0.7f), HorizontalAlignment.Center, s.X);
+            var small = Fonts.Small;
+            if (small != null)
+            {
+                string sub = cd > 0f ? "Systems rebooting..." : "Press " + Gm.Controls.Label(Controls.Fire) + " to launch.";
+                small.DrawCentered(this, new Vector2(s.X * 0.5f, s.Y * 0.46f + 30f * k), sub, new Color(0.85f, 0.9f, 1f), k);
+            }
         }
 
         private void DrawReticle(Vector2 mouse)
@@ -386,19 +521,18 @@ namespace DarkOrbitPort.UI
                 float dx = Gm.MouseWorld.X - e.Pos.X, dz = Gm.MouseWorld.Z - e.Pos.Z;
                 if (dx * dx + dz * dz < (e.Radius + 6f) * (e.Radius + 6f)) { onEnemy = true; break; }
             }
+            float k = K;
             var ret = Assets.Texture("art/hud/reticle");
-            Color tint = onEnemy ? new Color(1f, 0.35f, 0.3f) : new Color(1f, 0.95f, 0.75f);
-            if (ret != null) DrawTextureRect(ret, new Rect2(mouse - new Vector2(15f, 15f), new Vector2(30f, 30f)), false, tint);
+            Color tint = onEnemy ? new Color(1f, 0.35f, 0.3f) : new Color(1f, 1f, 1f, 0.92f);
+            if (ret != null)
+            {
+                float size = 15f * k;
+                DrawTextureRect(ret, new Rect2(mouse.X - size * 0.5f, mouse.Y - size * 0.5f, size, size), false, tint);
+            }
             else
             {
                 DrawArc(mouse, 12f, 0f, Mathf.Tau, 24, tint, 2f);
-                DrawLine(mouse - new Vector2(20f, 0f), mouse - new Vector2(8f, 0f), tint, 2f);
-                DrawLine(mouse + new Vector2(8f, 0f), mouse + new Vector2(20f, 0f), tint, 2f);
-                DrawLine(mouse - new Vector2(0f, 20f), mouse - new Vector2(0f, 8f), tint, 2f);
-                DrawLine(mouse + new Vector2(0f, 8f), mouse + new Vector2(0f, 20f), tint, 2f);
             }
-            if (!p.IsDead) DrawArc(mouse, 17f, 0f, Mathf.Tau, 20, new Color(1f, 1f, 1f, 0.15f), 1f);
-            if (p.IsDead) DrawRect(new Rect2(mouse - new Vector2(8f, 8f), new Vector2(16f, 16f)), new Color(0.5f, 0.5f, 0.5f, 0.6f), false, 2f);
         }
 
         private void DrawTransition(Vector2 s)
@@ -414,11 +548,16 @@ namespace DarkOrbitPort.UI
                     if (alt != null) Ui.TextureKept(this, alt, new Rect2(0f, 0f, s.X, s.Y), new Color(0.5f, 0.55f, 0.7f));
                 }
             }
-            float barW = 420f;
-            Rect2 bar = new Rect2(s.X * 0.5f - barW * 0.5f, s.Y - 74f, barW, 14f);
+            float k = Mathf.Max(0.1f, K);
+            var med = Fonts.Medium;
+            float barW = 420f * k;
+            Rect2 bar = new Rect2(s.X * 0.5f - barW * 0.5f, s.Y - 74f * k, barW, 14f * k);
             float t = 1f - Mathf.Clamp(Gm.TransitionTimer / 2.4f, 0f, 1f);
             Ui.Bar(this, bar, t, new Color(0.35f, 0.8f, 1f), new Color(0.05f, 0.08f, 0.15f, 0.9f));
-            Ui.TextShadow(this, new Vector2(0f, bar.Position.Y - 12f), "LOADING...", 20, new Color(0.9f, 0.95f, 1f), HorizontalAlignment.Center, s.X);
+            if (med != null)
+            {
+                med.DrawCentered(this, new Vector2(s.X * 0.5f, bar.Position.Y - 24f * k), "LOADING...", new Color(0.9f, 0.95f, 1f), k);
+            }
         }
     }
 }

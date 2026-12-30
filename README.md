@@ -66,7 +66,9 @@ Buttons are bound by `scripts/Core/Controls.cs` from the `keys` section of
 ### Game flow
 - Title screen (`art/menu/dosplash.jpg`), difficulty select (Cadet, Pilot, Ace,
   Hero with the original scalers), Load screen, Controls screen, Pause overlay,
-  Victory screen; custom-drawn UI in the original blue/gold HUD style.
+  Victory screen; the in-flight HUD is rebuilt from the original `hud.java`
+  layout: original `art/hud` bitmaps, the original 10pt and medium bitmap fonts,
+  fog-of-war minimap, compass, briefing banner and weapon icon slots.
 - Five sectors with the original names and map data:
   1. **Awakenings** (`ice`) — 173 enemies, 66 resource patches, 70 triggers
   2. **Transitions** (`hub`) — station map, 4 teleport gates, repair bay
@@ -153,7 +155,7 @@ DarkOrbitPort/
     ├── Entities/ PlayerController, EnemyAI, BossController
     ├── Combat/  Projectile
     ├── World/   TriggerZone, Pickup, GroundResource, RepairBay
-    └── UI/      UiUtil, HudLayer, MenuUI, RepairBayUI
+    └── UI/      UiUtil, BitmapFont, HudLayer, MenuUI, RepairBayUI
 ```
 
 Assets are loaded directly at runtime with `FileAccess` / `Image` /
@@ -169,6 +171,7 @@ Assets are loaded directly at runtime with `FileAccess` / `Image` /
 | `tools/pwt.py` | Decoder for PWT `.wt` model files and Wavefront OBJ exporter |
 | `tools/map_parser.py` | Decoder for `maps/*.wdat` (DAT101A terrain) with world-space object positions |
 | `tools/cfgscript.py` | Python parser for the Dark Orbit config scripts |
+| `tools/font_medium.py` | Built-in "medium" font glyph table (from `TFONT.java`), written as `medium.cfg` |
 | `tools/build_assets.py` | Batch conversion of the 2001 setup archive into `DarkOrbitPort/assets` |
 
 Rebuild every asset from the original archive:
@@ -177,8 +180,9 @@ Rebuild every asset from the original archive:
 python3 tools/build_assets.py            # reads Wildtangent_Dark_Orbit_1.0_Setup.zip
 ```
 
-Output of the last run: 369 textures, 102 audio files, 64 models, 13 configs,
-9 data/map files, 13 merged RGBA effect/projectile sprites, 0 failures.
+Output of the last run: 369 textures, 102 audio files, 64 models, 13 configs
+(plus the generated `medium.cfg`), 9 data/map files, 13 merged RGBA
+effect/projectile sprites, 77 colour-keyed UI textures, 0 failures.
 
 Notes on formats:
 
@@ -192,6 +196,14 @@ Notes on formats:
   parts.
 - Paired effect/weapon textures (`*_image` + `*_alpha`, `*_color` + `*_alpha`)
   are merged into RGBA PNGs.
+- UI art is colour-keyed exactly like the original engine: magenta `#FF00FF`
+  becomes transparent in the `art/` bitmaps (HUD, bay, menu, load screens,
+  composite bay art) and the black background of the font atlases, compass
+  and bay item icons becomes transparent.
+- Fonts: `assets/data/cfg/{10pt,12ptblue,12ptgrey,18ptblue,18ptgrey,...}.cfg`
+  are the original `.wcfg` glyph tables, and `medium.cfg` is generated from the
+  hard-coded glyph table in `TFONT.java`. `UI/BitmapFont.cs` renders text from
+  these atlases, like the original `TFONT.RenderText`.
 - MIDI music is skipped; `sounds/world/outside` and `sounds/world/abandoned`
   ambience loops play per sector instead.
 
@@ -228,8 +240,12 @@ Notes on formats:
   original flags when the script defines them.
 - Terrain contact slows the ship and pushes it back instead of killing it.
 - MIDI music is not converted; only WAV sound effects and ambience loops play.
-- The Repair Bay is a custom-drawn single screen (no original bay bitmaps UI
-  beyond the item icons and textures).
+- The in-flight HUD now uses the original artwork, fonts and layout, but the
+  Repair Bay screen and the menus (title, difficulty, pause, load, controls,
+  victory) are still custom-drawn layouts; they use the original item icons and
+  textures, not the full original `art/inv/composite.wpg` bay interface.
+  The world models for ships, enemies and the boss are still procedural (see
+  above).
 
 ---
 

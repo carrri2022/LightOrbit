@@ -118,6 +118,21 @@ namespace DarkOrbitPort.UI
             }
         }
 
+        /// <summary>Draws the original mouse cursor at the given UI scale (hot spot = top-left).</summary>
+        public static void CursorAt(CanvasItem c, Vector2 mouse, float scale)
+        {
+            var tex = Assets.Texture("art/hud/mousecursor");
+            if (tex != null)
+            {
+                float s = 16f * Mathf.Max(0.5f, scale);
+                c.DrawTextureRect(tex, new Rect2(mouse, new Vector2(s, s)), false, Colors.White);
+            }
+            else
+            {
+                c.DrawCircle(mouse, 4f, Colors.White);
+            }
+        }
+
         public static Color Alpha(Color c, float a)
         {
             return new Color(c.R, c.G, c.B, c.A * a);
