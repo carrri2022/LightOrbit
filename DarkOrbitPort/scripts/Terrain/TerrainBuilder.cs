@@ -146,7 +146,7 @@ namespace DarkOrbitPort.Terrain
                 var mat = Models.Mat(tex, Colors.White, 1f, unshaded: true);
                 mat.VertexColorUseAsAlbedo = true;
                 mat.CullMode = BaseMaterial3D.CullModeEnum.Disabled;
-                mat.TextureFilter = BaseMaterial3D.TextureFilterEnum.LinearWithMipmaps;
+                mat.TextureFilter = BaseMaterial3D.TextureFilterEnum.LinearWithMipmapsAnisotropic;
                 mat.Metallic = 0f;
                 mat.TextureRepeat = false;
                 var mi = new MeshInstance3D
@@ -154,6 +154,7 @@ namespace DarkOrbitPort.Terrain
                     Name = "Terrain_" + key + "_" + s,
                     Mesh = mesh,
                     MaterialOverride = mat,
+                    CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
                 };
                 root.AddChild(mi);
             }

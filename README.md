@@ -207,6 +207,14 @@ Notes on formats:
   the `baybmps.dat` sprite rectangles, the `bayconfig.dat` hull slot layouts and
   the original 800x600 control positions (tabs, inventory list with quantities
   and item badges, equipped hull diagram, description pane, Build/Reclaim, Exit).
+- Rendering quality: 4x MSAA, anisotropic texture filtering, smoother procedural
+  primitives and an original `models/shield.jpg` energy shield around the ship.
+  A warm key light with PCF shadows lights the 3D models (hulls, enemies, props,
+  pickups) for depth; only solid lit parts cast shadows, and the terrain stays
+  unshaded so its original tile colours and vertex colours are exact. The ship
+  shield bubble uses the original `models/shield.jpg` swirl skin. Fog and background follow `game.java`: black space
+  and no fog on every level except `boss`, which uses the `orbit.cfg` fog values
+  (start 110, end 200, RGB 90,90,230) with the background set to the fog colour.
 - Terrain is baked with the original renderer algorithm: each 64x64 map cell
   is blended from its four corner brushes with the 4x4 alpha masks (lowest
   brush first, `(src*a + out*(256-a))/256`), packed into 8x8-tile 512x512

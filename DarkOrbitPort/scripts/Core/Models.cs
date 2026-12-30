@@ -14,7 +14,7 @@ namespace DarkOrbitPort.Core
             if (tex != null)
             {
                 m.AlbedoTexture = tex;
-                m.TextureFilter = BaseMaterial3D.TextureFilterEnum.LinearWithMipmaps;
+                m.TextureFilter = BaseMaterial3D.TextureFilterEnum.LinearWithMipmapsAnisotropic;
             }
             m.Roughness = rough;
             m.Metallic = 0.15f;
@@ -38,6 +38,14 @@ namespace DarkOrbitPort.Core
         public static MeshInstance3D Part(Node3D parent, Mesh mesh, Vector3 pos, Material mat, Vector3? rotDeg = null, Vector3? scale = null)
         {
             var mi = new MeshInstance3D { Mesh = mesh, MaterialOverride = mat, Position = pos };
+            // Only solid lit parts cast shadows: glows, shield bubbles, halos, projectiles,
+            // beams, explosions and billboard bars must not darken other models.
+            if (mat is StandardMaterial3D sm &&
+                (sm.ShadingMode == BaseMaterial3D.ShadingModeEnum.Unshaded ||
+                 sm.Transparency != BaseMaterial3D.TransparencyEnum.Disabled ||
+                 sm.BillboardMode != BaseMaterial3D.BillboardModeEnum.Disabled ||
+                 sm.NoDepthTest))
+                mi.CastShadow = GeometryInstance3D.ShadowCastingSetting.Off;
             if (rotDeg.HasValue) mi.RotationDegrees = rotDeg.Value;
             if (scale.HasValue) mi.Scale = scale.Value;
             parent.AddChild(mi);
@@ -52,25 +60,25 @@ namespace DarkOrbitPort.Core
 
         public static MeshInstance3D Sphere(Node3D parent, float radius, Vector3 pos, Material mat, Vector3? scale = null)
         {
-            var mesh = new SphereMesh { Radius = radius, Height = radius * 2f, RadialSegments = 12, Rings = 6 };
+            var mesh = new SphereMesh { Radius = radius, Height = radius * 2f, RadialSegments = 20, Rings = 10 };
             return Part(parent, mesh, pos, mat, null, scale);
         }
 
         public static MeshInstance3D Ellipsoid(Node3D parent, Vector3 radii, Vector3 pos, Material mat, Vector3? rotDeg = null)
         {
-            var mesh = new SphereMesh { Radius = 1f, Height = 2f, RadialSegments = 14, Rings = 8 };
+            var mesh = new SphereMesh { Radius = 1f, Height = 2f, RadialSegments = 24, Rings = 12 };
             return Part(parent, mesh, pos, mat, rotDeg, radii);
         }
 
         public static MeshInstance3D Cyl(Node3D parent, float rTop, float rBottom, float height, Vector3 pos, Material mat, Vector3? rotDeg = null)
         {
-            var mesh = new CylinderMesh { TopRadius = rTop, BottomRadius = rBottom, Height = height, RadialSegments = 10, Rings = 1 };
+            var mesh = new CylinderMesh { TopRadius = rTop, BottomRadius = rBottom, Height = height, RadialSegments = 16, Rings = 1 };
             return Part(parent, mesh, pos, mat, rotDeg);
         }
 
         public static MeshInstance3D Cone(Node3D parent, float radius, float height, Vector3 pos, Material mat, Vector3? rotDeg = null)
         {
-            var mesh = new CylinderMesh { TopRadius = 0f, BottomRadius = radius, Height = height, RadialSegments = 8, Rings = 1 };
+            var mesh = new CylinderMesh { TopRadius = 0f, BottomRadius = radius, Height = height, RadialSegments = 14, Rings = 1 };
             return Part(parent, mesh, pos, mat, rotDeg);
         }
 
@@ -172,19 +180,35 @@ namespace DarkOrbitPort.Core
                         Box(root, new Vector3(1.6f, 0.7f, 2.4f), new Vector3(0, 0.55f, 1.3f), mAccent);
                         engineGlow = Ellipsoid(root, new Vector3(1.5f, 0.42f, 0.5f), new Vector3(0, 0.05f, -4.3f), Flat(new Color(1f, 0.45f, 0.85f)));
                         break;
-                    default: // 601 MC Skimmer
-                        Box(root, new Vector3(1.5f, 0.55f, 4.8f), new Vector3(0, 0, 0.1f), mBody);
-                        Box(root, new Vector3(4.6f, 0.16f, 1.5f), new Vector3(0, -0.05f, -0.7f), mBody);
-                        Box(root, new Vector3(0.9f, 0.45f, 1.6f), new Vector3(0, 0.35f, 0.8f), mAccent);
-                        Box(root, new Vector3(0.3f, 0.3f, 2.4f), new Vector3(-1.65f, 0, 0.1f), mDark);
-                        Box(root, new Vector3(0.3f, 0.3f, 2.4f), new Vector3(1.65f, 0, 0.1f), mDark);
-                        Cyl(root, 0.32f, 0.32f, 1.4f, new Vector3(-0.85f, 0.05f, -2.6f), mMetal, new Vector3(90, 0, 0));
-                        Cyl(root, 0.32f, 0.32f, 1.4f, new Vector3(0.85f, 0.05f, -2.6f), mMetal, new Vector3(90, 0, 0));
-                        engineGlow = Ellipsoid(root, new Vector3(0.6f, 0.28f, 0.45f), new Vector3(0, 0.05f, -3.35f), Flat(new Color(1f, 0.7f, 0.25f)));
+                    default: // 601 MC Skimmer: round saucer hull with ring wing and side pods, like HUD ship_1
+                        Cyl(root, 2.3f, 2.6f, 0.55f, Vector3.Zero, mBody);
+                        Cyl(root, 1.5f, 1.7f, 0.4f, new Vector3(0f, 0.3f, 0f), mBody);
+                        Ellipsoid(root, new Vector3(0.85f, 0.45f, 1.15f), new Vector3(0f, 0.52f, 0.45f), mAccent);
+                        for (int i = 0; i < 16; i++)
+                        {
+                            float a = i * Mathf.Pi * 2f / 16f;
+                            Vector3 p = new Vector3(Mathf.Cos(a) * 3.05f, 0f, Mathf.Sin(a) * 3.05f);
+                            Box(root, new Vector3(1.3f, 0.3f, 0.42f), p, mDark, new Vector3(0f, -Mathf.RadToDeg(a) - 90f, 0f));
+                        }
+                        for (int i = 0; i < 4; i++)
+                        {
+                            float a = i * Mathf.Pi / 2f + Mathf.Pi / 4f;
+                            Vector3 p = new Vector3(Mathf.Cos(a) * 1.95f, 0f, Mathf.Sin(a) * 1.95f);
+                            Box(root, new Vector3(1.5f, 0.16f, 0.34f), p, mDark, new Vector3(0f, -Mathf.RadToDeg(a), 0f));
+                        }
+                        for (int side = -1; side <= 1; side += 2)
+                        {
+                            Box(root, new Vector3(0.36f, 0.36f, 2.5f), new Vector3(side * 1.55f, 0.12f, -1.35f), mBody, new Vector3(0f, side * 8f, 0f));
+                            Ellipsoid(root, new Vector3(0.42f, 0.34f, 1.35f), new Vector3(side * 2.75f, 0.05f, -0.55f), mAccent);
+                            Cyl(root, 0.3f, 0.36f, 1.2f, new Vector3(side * 0.95f, 0.05f, -2.3f), mMetal, new Vector3(90f, 0f, 0f));
+                        }
+                        engineGlow = Ellipsoid(root, new Vector3(1.05f, 0.32f, 0.5f), new Vector3(0f, 0.05f, -2.95f), Flat(new Color(1f, 0.7f, 0.25f)));
                         break;
                 }
             }
-            var bubbleMat = Mat(null, new Color(0.3f, 0.75f, 1f, 0.28f), 0.1f, true, true, true);
+            // Original shield.wsad skin (models/shield.jpg) on the energy bubble. The pulse
+            // colour is updated in PlayerController.UpdateVisuals.
+            var bubbleMat = Mat(Assets.Texture("models/shield"), new Color(0.62f, 0.8f, 1f, 0.34f), 0.1f, true, true, true);
             shieldBubble = Sphere(root, 4.4f, Vector3.Zero, bubbleMat);
             shieldBubble.Name = "ShieldBubble";
             shieldBubble.Visible = false;

@@ -798,7 +798,7 @@ namespace DarkOrbitPort.Entities
                     if (mat != null)
                     {
                         float frac = MaxShield > 0f ? Shield / MaxShield : 0f;
-                        mat.AlbedoColor = new Color(0.3f, 0.75f, 1f, pulse * (0.5f + 0.5f * frac));
+                        mat.AlbedoColor = new Color(0.62f, 0.8f, 1f, pulse * (0.5f + 0.5f * frac));
                     }
                 }
             }

@@ -102,7 +102,7 @@ namespace DarkOrbitPort.Data
                     };
                     var cam = levels.NumList(k + "cam");
                     if (cam.Count >= 3) lv.Cam = new[] { cam[0], cam[1], cam[2] };
-                    if (levels.Has(k + "FogSD"))
+                    if (levels.Has(k + "FogSD") && levels.Has(k + "FogED"))
                     {
                         lv.HasFog = true;
                         lv.FogStart = levels.Num(k + "FogSD", 100f);

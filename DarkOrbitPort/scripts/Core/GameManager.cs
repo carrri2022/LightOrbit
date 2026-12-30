@@ -25,6 +25,7 @@ namespace DarkOrbitPort.Core
         public AudioManager Audio;
         public Camera3D Camera;
         public WorldEnvironment WorldEnv;
+        public DirectionalLight3D KeyLight;
 
         public Node3D WorldRoot, EntityRoot, FxRoot;
         public PlayerController Player;
@@ -130,14 +131,29 @@ namespace DarkOrbitPort.Core
             var env = new Godot.Environment
             {
                 BackgroundMode = Godot.Environment.BGMode.Color,
-                BackgroundColor = new Color(0.02f, 0.03f, 0.07f),
+                BackgroundColor = Colors.Black,
                 AmbientLightSource = Godot.Environment.AmbientSource.Color,
-                AmbientLightColor = new Color(0.75f, 0.8f, 0.95f),
-                AmbientLightEnergy = 0.85f,
-                TonemapMode = Godot.Environment.ToneMapper.Filmic,
+                AmbientLightColor = new Color(0.72f, 0.78f, 0.95f),
+                AmbientLightEnergy = 0.7f,
+                // Linear keeps the raw original texture and vertex colours of the unshaded terrain.
+                TonemapMode = Godot.Environment.ToneMapper.Linear,
             };
             WorldEnv = new WorldEnvironment { Name = "WorldEnv", Environment = env };
             AddChild(WorldEnv);
+
+            // Key light for the 3D models (hulls, enemies, props, pickups): gives them depth and
+            // PCF shadows. The terrain material stays unshaded like the original tile renderer.
+            KeyLight = new DirectionalLight3D
+            {
+                Name = "KeyLight",
+                LightColor = new Color(1f, 0.97f, 0.92f),
+                LightEnergy = 0.42f,
+                RotationDegrees = new Vector3(-52f, 38f, 0f),
+                ShadowEnabled = true,
+                DirectionalShadowMaxDistance = 220f,
+                ShadowBias = 0.08f,
+            };
+            AddChild(KeyLight);
 
             WorldRoot = new Node3D { Name = "World" };
             AddChild(WorldRoot);
@@ -688,33 +704,22 @@ namespace DarkOrbitPort.Core
         {
             if (WorldEnv?.Environment == null || Map == null) return;
             var env = WorldEnv.Environment;
-            Color bg;
-            Color fog;
-            float fs = 220f, fe = 520f;
-            switch (Level.MapName)
+            // Original game.java: only levels with Fog entries enable depth fog and set the
+            // background to the fog colour; every other level has a black background, no fog.
+            bool fog = Level.HasFog;
+            env.BackgroundColor = fog ? Level.FogColor : Colors.Black;
+            env.FogEnabled = fog;
+            if (fog)
             {
-                case "ice": bg = new Color(0.1f, 0.15f, 0.24f); fog = new Color(0.42f, 0.55f, 0.74f); fs = 210f; fe = 560f; break;
-                case "hub": bg = new Color(0.03f, 0.05f, 0.11f); fog = new Color(0.07f, 0.1f, 0.2f); fs = 300f; fe = 760f; break;
-                case "maze": bg = new Color(0.05f, 0.11f, 0.1f); fog = new Color(0.1f, 0.22f, 0.18f); fs = 200f; fe = 520f; break;
-                case "ravines": bg = new Color(0.13f, 0.07f, 0.06f); fog = new Color(0.32f, 0.17f, 0.13f); fs = 210f; fe = 520f; break;
-                case "boss": bg = new Color(0.07f, 0.07f, 0.22f); fog = new Color(0.35f, 0.35f, 0.9f); fs = 140f; fe = 420f; break;
-                default: bg = new Color(0.02f, 0.03f, 0.07f); fog = new Color(0.1f, 0.12f, 0.2f); break;
+                env.FogMode = Godot.Environment.FogModeEnum.Depth;
+                env.FogLightColor = Level.FogColor;
+                env.FogDepthBegin = Level.FogStart;
+                env.FogDepthEnd = Level.FogEnd;
+                env.FogDensity = 1f;
+                env.FogLightEnergy = 1f;
             }
-            if (Level.HasFog && Level.MapName == "boss")
-            {
-                fog = Level.FogColor;
-                fs = Mathf.Max(110f, Level.FogStart * 1.2f);
-                fe = Mathf.Max(340f, Level.FogEnd * 1.9f);
-            }
-            env.BackgroundColor = bg;
-            env.FogEnabled = true;
-            env.FogMode = Godot.Environment.FogModeEnum.Depth;
-            env.FogLightColor = fog;
-            env.FogDepthBegin = fs;
-            env.FogDepthEnd = fe;
-            env.FogDensity = 0.85f;
-            env.FogLightEnergy = 0.8f;
-            env.AmbientLightColor = new Color(0.75f, 0.8f, 0.95f).Lerp(fog, 0.35f);
+            env.AmbientLightColor = new Color(0.72f, 0.78f, 0.95f);
+            env.AmbientLightEnergy = fog ? 0.62f : 0.7f;
         }
 
         public static bool IsEnemyDesc(string desc, out EnemyKind kind, out int tier)
