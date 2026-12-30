@@ -42,13 +42,14 @@ namespace DarkOrbitPort.World
         public const int ActScriptedSeq = 24;
         public const int ActPlayMusic = 25;
 
+        /// <summary>Actions that GameManager.FireTrigger actually executes.</summary>
         public static bool IsHandledAction(int action)
         {
             return action == ActEndLevel || action == ActBriefing || action == ActBindSpawn ||
                    action == ActTeleportStart || action == ActTeleportEnd ||
                    action == ActUnlockItem || action == ActGiveItem || action == ActScriptedSeq ||
-                   action == ActGiveFlags || action == ActUberTrigger || action == ActSetCamera ||
-                   action == ActPlayMusic;
+                   action == ActGiveFlags || action == ActUberTrigger ||
+                   action == ActPlaySound || action == ActPlayMusic;
         }
 
         public TriggerZone(MapObject o)

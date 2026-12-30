@@ -35,6 +35,27 @@ namespace DarkOrbitPort.Core
         public static StandardMaterial3D Flat(Color c, bool unshaded = true, bool transparent = false)
             => Mat(null, c, 1f, unshaded, transparent);
 
+        /// <summary>
+        /// Enemy ship material: original skin plus rim light and a low self-glow from the
+        /// same skin so enemy silhouettes and facing angles read clearly against dark snow.
+        /// </summary>
+        public static StandardMaterial3D EnemyMat(Texture2D tex, Color tint, Color? glow = null)
+        {
+            var m = Mat(tex, tint, 0.45f, false, false, true);
+            m.CullMode = BaseMaterial3D.CullModeEnum.Disabled;
+            m.RimEnabled = true;
+            m.Rim = 0.7f;
+            m.RimTint = 0.55f;
+            if (tex != null)
+            {
+                m.EmissionEnabled = true;
+                m.EmissionTexture = tex;
+                m.Emission = glow ?? new Color(0.30f, 0.33f, 0.44f);
+                m.EmissionEnergyMultiplier = 1f;
+            }
+            return m;
+        }
+
         /// <summary>Material for a decoded .wssc building scene texture (models/&lt;tex&gt;).</summary>
         public static StandardMaterial3D SceneMat(string texName, string sceneName = null)
         {

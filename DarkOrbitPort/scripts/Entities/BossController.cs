@@ -115,8 +115,8 @@ namespace DarkOrbitPort.Entities
         {
             var mesh = Assets.ObjMesh(meshRel);
             if (mesh == null) return;
-            var mat = Models.Mat(tex, tint, 0.5f);
-            mat.CullMode = BaseMaterial3D.CullModeEnum.Disabled;
+            // Original skin plus rim light and subtle self-glow for dark snow contrast.
+            var mat = Models.EnemyMat(tex, tint, new Color(0.34f, 0.32f, 0.44f));
             var mi = new MeshInstance3D
             {
                 Name = meshRel,
@@ -362,6 +362,8 @@ namespace DarkOrbitPort.Entities
                 if (p.Visual != null) p.Visual.Visible = false;
                 Vector3 wp = p.WorldPos;
                 gm.ExplosionFx(wp, 16f, 2.4f);
+                gm.DebrisFx(wp, 14f, 7);
+                gm.MalidiumBurstFx(wp, 4);
                 gm.Audio.Play("sounds/effects/explosion2", 0.8f, 0.1f);
                 gm.Shake = Mathf.Max(gm.Shake, 0.7f);
                 if (p.IsMain)

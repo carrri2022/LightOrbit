@@ -76,6 +76,12 @@ namespace DarkOrbitPort.Entities
         private Node3D _bodyRoot;
         private Node3D _wingL, _wingR;
         private Node3D _mandL, _mandR;
+        private Node3D _shellL, _shellR;
+        private MeshInstance3D _chargeGlow;
+        private StandardMaterial3D _chargeMat;
+        private float _hiderOpen;
+        private bool _zapFiring;
+        private float _zapVisualCd;
         private MeshInstance3D _engineGlowL, _engineGlowR, _engineTrail;
         private StandardMaterial3D _engineGlowMat, _trailMat;
         private bool _engineLit;
@@ -91,6 +97,10 @@ namespace DarkOrbitPort.Entities
         private const float BankMaxDeg = 32f;
 
         public bool Hidden => Kind == EnemyKind.Hider && (_st == St.Hidden || _st == St.Waking);
+        public float HiderOpen => _hiderOpen;
+        public bool HiderWindup => Kind == EnemyKind.Hider && _attackMotionTimer > 0f;
+        public bool HiderShocking => Kind == EnemyKind.Hider && _zapFiring;
+        public string HiderState => _st.ToString();
         public bool Targetable => Alive && !Hidden;
         public Vector3 Forward
         {
@@ -193,7 +203,11 @@ namespace DarkOrbitPort.Entities
             // sinks underground through rise(false).
             _flankTimer = -1f;
             _shootTimer = -1f;
-            _flankOffset = kind == EnemyKind.Bonker ? (GD.Randf() * 50f + 30f) * (GD.Randf() < 0.5f ? -1f : 1f) : 0f;
+            bool sideSign = GD.Randf() < 0.5f;
+            // Fighters start on an orbit offset so their first pass circles at firing
+            // range instead of flying straight into the ship's nose.
+            _flankOffset = kind == EnemyKind.Bonker ? (GD.Randf() * 50f + 30f) * (sideSign ? -1f : 1f)
+                : kind == EnemyKind.Fighter ? (GD.Randf() * 30f + 30f) * (sideSign ? -1f : 1f) : 0f;
             _fireCd = 0f;
             _chargeTimer = -1f;
             _recoverTimer = 0f;
@@ -207,6 +221,9 @@ namespace DarkOrbitPort.Entities
             _zigOffset = 0f;
             _zapTimer = -1f;
             _attackMotionTimer = 0f;
+            _zapFiring = false;
+            _zapVisualCd = 0f;
+            _hiderOpen = 0f;
             if (kind == EnemyKind.Hider)
             {
                 _st = St.Hidden;
@@ -261,6 +278,14 @@ namespace DarkOrbitPort.Entities
             };
         }
 
+        private Color EnemyGlowTint() => Kind switch
+        {
+            EnemyKind.Fighter => new Color(0.34f, 0.27f, 0.28f),
+            EnemyKind.Bonker => new Color(0.32f, 0.27f, 0.36f),
+            EnemyKind.Hider => new Color(0.24f, 0.30f, 0.44f),
+            _ => new Color(0.35f, 0.33f, 0.38f),
+        };
+
         private void BuildVisual(GameManager gm)
         {
             _vis = new Node3D { Name = "Visual" };
@@ -271,7 +296,7 @@ namespace DarkOrbitPort.Entities
             // as its Model in objects.cfg (e.g. IFighter -> Icefighter.wsad -> EFighter_pink).
             string skinRel = SkinFor(Def != null ? Def.Name : Desc, Kind);
             Texture2D skin = Assets.Texture(skinRel);
-            var mBody = Models.Mat(skin, Colors.White, 0.55f);
+            var mBody = Models.EnemyMat(skin, Colors.White, EnemyGlowTint());
             var mDark = Models.Mat(skin, new Color(0.35f, 0.3f, 0.35f), 0.7f);
             var mEye = Models.Flat(new Color(1f, 0.2f, 0.15f), true);
             var mGlow = Models.Flat(Kind == EnemyKind.Hider ? new Color(0.75f, 0.5f, 1f) : new Color(1f, 0.55f, 0.2f), true);
@@ -288,8 +313,9 @@ namespace DarkOrbitPort.Entities
             var origMesh = Assets.ObjMesh(origMeshName);
             if (origMesh != null)
             {
-                var mat = Models.Mat(skin, Colors.White, 0.5f);
-                mat.CullMode = BaseMaterial3D.CullModeEnum.Disabled;
+                // Original skin plus rim light and low self-glow so enemy silhouettes
+                // and facing angles read clearly against the dark snow.
+                var mat = Models.EnemyMat(skin, Colors.White, EnemyGlowTint());
                 // Original WSAD enemy models face -Z in raw model space; rotate 180
                 // degrees around Y so they face +Z like the game heading / forward vector.
                 _bodyRoot = new Node3D { Name = "ModelPivot", RotationDegrees = new Vector3(0f, 180f, 0f) };
@@ -301,13 +327,14 @@ namespace DarkOrbitPort.Entities
                     // original mesh (EFighter wings / EBonker mandibles).
                     if (split.Body != null)
                         _bodyRoot.AddChild(new MeshInstance3D { Mesh = split.Body, MaterialOverride = mat, Name = origMeshName + "_body" });
-                    var left = new Node3D { Name = split.IsMandible ? "LeftMandible" : "LeftWing", Position = split.PivotL };
+                    var left = new Node3D { Name = split.IsMandible ? "LeftMandible" : split.IsShell ? "LeftShell" : "LeftWing", Position = split.PivotL };
                     left.AddChild(new MeshInstance3D { Mesh = split.Left, MaterialOverride = mat, Name = "LimbL" });
                     _bodyRoot.AddChild(left);
-                    var right = new Node3D { Name = split.IsMandible ? "RightMandible" : "RightWing", Position = split.PivotR };
+                    var right = new Node3D { Name = split.IsMandible ? "RightMandible" : split.IsShell ? "RightShell" : "RightWing", Position = split.PivotR };
                     right.AddChild(new MeshInstance3D { Mesh = split.Right, MaterialOverride = mat, Name = "LimbR" });
                     _bodyRoot.AddChild(right);
                     if (split.IsMandible) { _mandL = left; _mandR = right; }
+                    else if (split.IsShell) { _shellL = left; _shellR = right; }
                     else { _wingL = left; _wingR = right; }
                 }
                 else
@@ -521,6 +548,20 @@ namespace DarkOrbitPort.Entities
                 UpdateFighter(gm, dt, dist, playerAlive);
             }
             FinishKinematics(gm, dt);
+            // Standoff spacing: the fighter orbits at firing range and never rams or
+            // clips into the player's nose.
+            if (playerAlive)
+            {
+                float pdx = Pos.X - gm.Player.Pos.X, pdz = Pos.Z - gm.Player.Pos.Z;
+                float pd = Mathf.Sqrt(pdx * pdx + pdz * pdz);
+                float minSep = Radius * 1.8f + 3.5f;
+                if (pd < minSep && pd > 0.01f)
+                {
+                    float push = minSep - pd;
+                    Pos.X += pdx / pd * push;
+                    Pos.Z += pdz / pd * push;
+                }
+            }
             Pos = gm.KeepEnemiesOutOfBays(Pos);
             ApplyTransform(dt);
             UpdateBar();
@@ -645,7 +686,9 @@ namespace DarkOrbitPort.Entities
                     _shootTimer = Mathf.Max(0.5f, ShootTime) * (GD.Randf() + 0.5f);
                 if (MathF.Abs(tFloat) < 15f) StrafeDir(-(int)tFloat, dt);
                 _desiredHeading = toPlayer + _flankOffset;
-                Accelerate(1, -15f, MaxVel, dt);
+                // Orbit at standoff distance: brake out when the pass gets too close.
+                if (dist < Firing * 0.75f) Accelerate(-1, -15f, MaxVel, dt);
+                else Accelerate(1, -15f, MaxVel, dt);
             }
             else
             {
@@ -745,6 +788,7 @@ namespace DarkOrbitPort.Entities
                             _st = St.Charge;
                             _targetLoc = playerPos;
                             _gasTimer = 1.5f;
+                            _recoil = -0.6f; // forward lunge into the charge rush
                             break;
                         }
                         _desiredHeading = Wrap360(HeadingTo(Pos, playerPos) + _flankOffset);
@@ -836,6 +880,7 @@ namespace DarkOrbitPort.Entities
             gm.Player.HitFor(BonkDamage * DmgMult, gm);
             gm.ExplosionFx(gm.Player.Pos, 5f, 1.2f);
             gm.Audio.Play("sounds/collision/hit2", 0.55f, 0.12f);
+            _recoil = 1.9f; // visible recoil jolt on impact
             _recoverTimer = ChargeRecovery;
             _st = St.Recover;
             _desiredHeading = Heading;
@@ -878,7 +923,11 @@ namespace DarkOrbitPort.Entities
             Vector3 playerPos = gm.Player.Pos;
             float distSq = dist * dist;
             if (_st != St.Hidden && _st != St.Sinking && (!playerAlive || distSq > Chase * Chase))
+            {
                 _st = St.Sinking;
+                _zapFiring = false;
+                _attackMotionTimer = 0f;
+            }
             switch (_st)
             {
                 case St.Hidden:
@@ -923,11 +972,11 @@ namespace DarkOrbitPort.Entities
                         _st = St.Rising;
                         _zigTimer = -1f;
                         _fireReleased = false;
-                        if (gm != null && gm.Audio != null && Def != null)
-                        {
-                            string activate = Def.Sound("activate");
-                            if (!string.IsNullOrEmpty(activate)) gm.PlayAt(activate, Pos, 1f, 0f);
-                        }
+                        _zapFiring = false;
+                        _attackMotionTimer = 0f;
+                        _zapVisualCd = 0f;
+                        // Original nmeHider: soundFiles[1] + awaken motion as the shell opens.
+                        PlayActivate(gm);
                         goto case St.Rising;
                     }
                     break;
@@ -966,43 +1015,67 @@ namespace DarkOrbitPort.Entities
                         if (distSq < (Firing * Firing) / 2f) Accelerate(-1, -15f, MaxVel, dt);
                         _zapTimer -= dt;
                         bool clear = !TerrainBetween(gm, Pos, playerPos);
-                        if (_zapTimer < 0f && tFloat > -30f && tFloat < 30f && clear)
+                        bool aligned = tFloat > -30f && tFloat < 30f && clear;
+                        if (_attackMotionTimer > 0f)
                         {
+                            // Attack windup (activating the lightning weapon): the shell
+                            // opens wide and the charge orb grows before any damage.
+                            _attackMotionTimer -= dt;
                             if (_attackMotionTimer <= 0f)
                             {
-                                _attackMotionTimer = 0.55f;
+                                _attackMotionTimer = 0f;
+                                _zapFiring = true;
+                                _zapVisualCd = 0f;
+                                _zapSoundCd = 0f;
                             }
-                            else
+                        }
+                        else if (_zapFiring)
+                        {
+                            if (aligned)
                             {
-                                _attackMotionTimer -= dt;
-                                if (_attackMotionTimer <= 0.05f)
+                                float dps = (Weapon != null ? Weapon.Damage : 20f) * 0.5f * DmgMult;
+                                gm.Player.HitFor(dps * dt, gm);
+                                _zapVisualCd -= dt;
+                                if (_zapVisualCd <= 0f)
                                 {
-                                    float dps = (Weapon != null ? Weapon.Damage : 20f) * 0.5f * DmgMult;
-                                    gm.Player.HitFor(dps * dt, gm);
-                                    gm.SpawnBeam(Pos + Forward * Radius * 0.5f + new Vector3(0f, 1.4f, 0f),
-                                        playerPos + new Vector3(0f, 1f, 0f), new Color(0.65f, 0.85f, 1f), 0.4f);
+                                    // Continuous crackling fx_lightning arc to the ship, refreshed
+                                    // every few ticks while the shock beam is active.
+                                    _zapVisualCd = 0.055f;
+                                    Vector3 mouth = Pos + Forward * (Radius * 0.55f) + new Vector3(0f, 1.0f, 0f);
+                                    gm.SpawnLightning(mouth, playerPos + new Vector3(0f, 1.0f, 0f),
+                                        new Color(0.55f, 0.85f, 1f), 0.09f, 0.34f, 1.6f);
                                     if (_zapSoundCd <= 0f)
                                     {
-                                        _zapSoundCd = 0.55f;
-                                        gm.PlayAt("sounds/weapons/lightning", Pos, 1f, 0f);
+                                        _zapSoundCd = 0.42f;
+                                        PlayAttackSound(gm);
                                     }
                                 }
                             }
                             if (_zapTimer < -2.5f - GD.Randf() * 2f)
                             {
+                                _zapFiring = false;
                                 _zapTimer = GD.Randf() * 2f + 1.5f;
                                 _attackMotionTimer = 0f;
                             }
                         }
-                        else
+                        else if (_zapTimer < 0f && aligned)
                         {
-                            _attackMotionTimer = 0f;
+                            // Original attack motion: 0.6 s charge telegraph, then fire.
+                            _attackMotionTimer = 0.6f;
+                            PlayAttackSound(gm);
                         }
                     }
-                    else _st = St.Rising;
+                    else
+                    {
+                        _zapFiring = false;
+                        _attackMotionTimer = 0f;
+                        _st = St.Rising;
+                    }
                     break;
                 case St.Sinking:
                     _desiredHeading = Heading;
+                    _zapFiring = false;
+                    _attackMotionTimer = 0f;
                     Rise(false, gm, dt);
                     break;
             }
@@ -1072,6 +1145,8 @@ namespace DarkOrbitPort.Entities
             {
                 _st = St.Sinking;
                 _t = 0f;
+                _zapFiring = false;
+                _attackMotionTimer = 0f;
             }
             // Original nme.hitFor: pain sound only for hits over 2 damage, at most every 0.5 s.
             if (_painCd <= 0f && rawDamage > 2f && Def != null)
@@ -1096,10 +1171,8 @@ namespace DarkOrbitPort.Entities
             Position = Pos;
             Rotation = new Vector3(0f, Mathf.DegToRad(Heading), 0f);
             if (_vis == null) return;
-            if (Kind == EnemyKind.Hider)
-            {
-                _vis.Visible = _st != St.Hidden && _st != St.Waking;
-            }
+            bool hider = Kind == EnemyKind.Hider;
+            if (hider) _vis.Visible = true;
             if (dt > 0f)
             {
                 _animTime += dt;
@@ -1112,10 +1185,31 @@ namespace DarkOrbitPort.Entities
                 _bank = Mathf.MoveToward(_bank, bankTarget, 170f * dt);
                 _pitch = Mathf.MoveToward(_pitch, pitchTarget, 55f * dt);
                 _recoil = Mathf.MoveToward(_recoil, 0f, 5.5f * dt);
+                if (hider)
+                {
+                    // Curled/closed only while dormant; unfolds on wake-up and attack.
+                    float openTarget = _st switch
+                    {
+                        St.Waking => 0.18f,
+                        St.Rising => 1f,
+                        St.Hover => 1f,
+                        St.Sinking => 0.15f,
+                        _ => 0f,
+                    };
+                    _hiderOpen = Mathf.MoveToward(_hiderOpen, openTarget, (_hiderOpen < openTarget ? 2.6f : 1.8f) * dt);
+                }
             }
             _vis.Rotation = new Vector3(Mathf.DegToRad(_pitch), 0f, Mathf.DegToRad(_bank));
             float hs = _hitFlash > 0f ? 1.08f : 1f;
             _vis.Scale = new Vector3(hs, hs, hs);
+            if (hider)
+            {
+                // Egg tremor while dormant/waking, then pop open as the shell unfolds.
+                float shake = _st == St.Waking ? Mathf.Sin(_animTime * 40f) * 4f : 0f;
+                _vis.Rotation = new Vector3(Mathf.DegToRad(_pitch + shake), 0f, Mathf.DegToRad(_bank + shake * 0.6f));
+                float curl = 1f - _hiderOpen;
+                _vis.Scale = new Vector3(hs * (1f + 0.22f * curl), hs * (1f - 0.42f * curl), hs * (1f + 0.22f * curl));
+            }
             float speedRatio = MaxVel > 0.01f ? Mathf.Clamp(Mathf.Abs(CurSpeed) / MaxVel, 0f, 1f) : 0f;
 
             if (_bodyRoot != null) _bodyRoot.Position = new Vector3(0f, 0f, -_recoil * 0.55f);
@@ -1136,6 +1230,36 @@ namespace DarkOrbitPort.Entities
                 float bob = Mathf.Sin(_animTime * 2.1f) * 2f;
                 _mandL.RotationDegrees = new Vector3(bob, open, 0f);
                 _mandR.RotationDegrees = new Vector3(bob, -open, 0f);
+            }
+            // EHider shell unfold: halves splay open as it rises, wider during the
+            // lightning windup and crackling while the shock arc is firing.
+            if (_shellL != null && _shellR != null)
+            {
+                float windup = _st == St.Hover && _attackMotionTimer > 0f
+                    ? 10f * (1f - Mathf.Clamp(_attackMotionTimer / 0.6f, 0f, 1f)) : 0f;
+                float firing = _zapFiring ? 6f + Mathf.Sin(_animTime * 46f) * 3f : 0f;
+                float open = 26f * _hiderOpen + (_st == St.Waking ? Mathf.Sin(_animTime * 36f) * 2f : 0f) + windup + firing;
+                _shellL.RotationDegrees = new Vector3(0f, 0f, open);
+                _shellR.RotationDegrees = new Vector3(0f, 0f, -open);
+            }
+            if (hider && _chargeGlow != null && _chargeMat != null)
+            {
+                float charge = 0f;
+                if (_st == St.Waking) charge = 0.30f + 0.18f * Mathf.Sin(_animTime * 16f);
+                else if (_st == St.Rising) charge = 0.50f + 0.22f * Mathf.Sin(_animTime * 14f);
+                else if (_st == St.Hover)
+                {
+                    if (_attackMotionTimer > 0f) charge = 0.35f + 0.65f * (1f - Mathf.Clamp(_attackMotionTimer / 0.6f, 0f, 1f));
+                    else if (_zapFiring) charge = 0.90f + 0.10f * Mathf.Sin(_animTime * 42f);
+                }
+                _chargeGlow.Visible = charge > 0.02f;
+                if (_chargeGlow.Visible)
+                {
+                    float flick = 0.9f + 0.1f * Mathf.Sin(_animTime * 37f);
+                    _chargeMat.AlbedoColor = new Color(0.42f, 0.80f, 1f, Mathf.Clamp(0.9f * charge * flick, 0f, 1f));
+                    float cs = (0.35f + 0.95f * charge) * flick;
+                    _chargeGlow.Scale = new Vector3(cs, cs, 1f);
+                }
             }
 
             // Subtle engine glow and exhaust trail, driven by current speed.
@@ -1165,6 +1289,13 @@ namespace DarkOrbitPort.Entities
             if (gm == null || Def == null) return;
             string act = Def.Sound("activate");
             if (!string.IsNullOrEmpty(act)) gm.PlayAt(act, Pos, 1f, 0f);
+        }
+
+        private void PlayAttackSound(GameManager gm)
+        {
+            if (gm == null || Def == null) return;
+            string snd = Def.Sound("attack");
+            if (!string.IsNullOrEmpty(snd)) gm.PlayAt(snd, Pos, 1f, 0f);
         }
 
         /// <summary>nmeFighter aiState 0 -> 1: spot the player, reset flank/shoot timers and alert the squad.</summary>
@@ -1225,6 +1356,7 @@ namespace DarkOrbitPort.Entities
             public ArrayMesh Body, Left, Right;
             public Vector3 PivotL, PivotR;
             public bool IsMandible;
+            public bool IsShell;
             public bool Split => Left != null && Right != null;
         }
 
@@ -1262,6 +1394,17 @@ namespace DarkOrbitPort.Entities
                     (a.X + b.X + c.X) / 3f > 0f && (a.Z + b.Z + c.Z) / 3f > 2.9f, sp.PivotR);
                 sp.Body = Assets.FilterMesh(mesh, (a, b, c) => (a.Z + b.Z + c.Z) / 3f <= 2.9f, Vector3.Zero);
             }
+            else if (key == "enemies/ehider")
+            {
+                // EHider is an egg/shell creature: split the original mesh into left
+                // and right shell halves around the vertical seam so the shell can
+                // unfold open (EHider_OPEN) and close again (EHider_CLOSED).
+                sp.IsShell = true;
+                sp.PivotL = new Vector3(0f, 0.35f, 0f);
+                sp.PivotR = new Vector3(0f, 0.35f, 0f);
+                sp.Left = Assets.FilterMesh(mesh, (a, b, c) => (a.X + b.X + c.X) / 3f < 0f, sp.PivotL);
+                sp.Right = Assets.FilterMesh(mesh, (a, b, c) => (a.X + b.X + c.X) / 3f >= 0f, sp.PivotR);
+            }
             _limbCache[key] = sp;
             return sp;
         }
@@ -1278,6 +1421,23 @@ namespace DarkOrbitPort.Entities
             };
             if (Kind == EnemyKind.Turret) return; // static emplacement: no engine
             Texture2D glowTex = Assets.Texture("art/ships/weapons/pulse_laser_alpha");
+            if (Kind == EnemyKind.Hider)
+            {
+                // Shock enemy: no engine.  A blue-white charge orb at the mouth grows
+                // during the wake-up and attack windup as the electric telegraph.
+                _chargeMat = Models.Mat(glowTex, new Color(0.42f, 0.80f, 1f, 0f), 1f, true, true, false, true, false);
+                _chargeMat.BlendMode = BaseMaterial3D.BlendModeEnum.Add;
+                _chargeMat.BillboardMode = BaseMaterial3D.BillboardModeEnum.Enabled;
+                _chargeMat.BillboardKeepScale = true;
+                _chargeMat.CullMode = BaseMaterial3D.CullModeEnum.Disabled;
+                float cr = Mathf.Max(2.2f, Radius);
+                _chargeGlow = Models.Part(_vis, new QuadMesh { Size = new Vector2(cr * 1.7f, cr * 1.7f) },
+                    new Vector3(0f, 0.9f, cr * 0.85f), _chargeMat);
+                _chargeGlow.Name = "HiderChargeGlow";
+                _chargeGlow.Visible = false;
+                _engineLit = false;
+                return;
+            }
             _engineGlowMat = Models.Mat(glowTex, new Color(_engineCol.R, _engineCol.G, _engineCol.B, 0.75f), 1f, true, true, false, true, false);
             _engineGlowMat.BlendMode = BaseMaterial3D.BlendModeEnum.Add;
             _engineGlowMat.BillboardMode = BaseMaterial3D.BillboardModeEnum.Enabled;

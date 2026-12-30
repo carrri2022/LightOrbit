@@ -155,8 +155,12 @@ namespace DarkOrbitPort.Core
             public float Alpha = 1f;
             public bool Ring;
             public float RingRadius;
-            public bool FadeOnly;
             public bool Explosion;
+            public bool Tumble;
+            public bool Crystal;
+            public Vector3 Vel;
+            public Vector3 Spin;
+            public float Gravity, Drag;
         }
         private readonly List<FxItem> _fx = new List<FxItem>();
 
@@ -370,6 +374,7 @@ namespace DarkOrbitPort.Core
                         LoadLevel(lvl);
                         State = GameState.Playing;
                         GD.Print($"[Smoke] level {lvl} '{Level.Name}' map={Level.MapName} enemies={Enemies.Count} pickups={Pickups.Count} resources={Resources.Count} triggers={Triggers.Count} bays={Bays.Count} boss={(Boss != null ? "yes" : "no")} fog={Level.FogStart:0}-{Level.FogEnd:0} arms={_repairArms.Count}");
+                        LogSectorAudit(lvl);
                         if (!roofChecked && _bayRoofs.Count > 0 && Bays.Count > 0)
                         {
                             // Verify the ModBay roof canopy hides only while docked at its bay.
@@ -1045,6 +1050,7 @@ namespace DarkOrbitPort.Core
             _dockingBay = null;
             Bays.Clear();
             _catwalkRooms.Clear();
+            _slidingDoors.Clear();
             _transporters.Clear();
             _worldColliderTris.Clear();
             Triggers.Clear();
@@ -1890,10 +1896,81 @@ namespace DarkOrbitPort.Core
             State = GameState.Transition;
         }
 
-        /// <summary>Drives the new auto-dock and teleporter warp loops deterministically in smoke.</summary>
+        /// <summary>
+        /// Cross-sector audit line: loads every map's object list and reports triggers,
+        /// sliding doors, pickups, resources, bays, transporters, ModBay shells, boss
+        /// parts, the building nearest each RepairBay pad, and all objects placed
+        /// within 30 m of a ModTransporter or ModBay.
+        /// </summary>
+        private void LogSectorAudit(int lvl)
+        {
+            var allObjs = new List<MapObject>();
+            if (Map != null)
+            {
+                allObjs.AddRange(Map.GlobalObjects);
+                allObjs.AddRange(Map.Objects);
+            }
+            int nTp = 0, nMb = 0;
+            var near = new List<string>();
+            // Trigger action histogram and any action FireTrigger does not handle.
+            var actHist = new SortedDictionary<int, int>();
+            var unhandled = new List<string>();
+            foreach (var t in Triggers)
+            {
+                actHist.TryGetValue(t.Action, out int ac);
+                actHist[t.Action] = ac + 1;
+                if (!TriggerZone.IsHandledAction(t.Action))
+                {
+                    string u = $"{t.Name}(a{t.Action})";
+                    if (unhandled.Count < 12) unhandled.Add(u);
+                }
+            }
+            var actStr = new List<string>();
+            foreach (var kv in actHist) actStr.Add($"a{kv.Key}:{kv.Value}");
+            var skipped = new List<string>();
+            foreach (var kv in _diagDescs)
+                if (kv.Value > 0 && skipped.Count < 10) skipped.Add($"{kv.Key}={kv.Value}");
+            foreach (var t in allObjs)
+            {
+                string td = t.Desc ?? "";
+                bool isTp = td.StartsWith("ModTransporter", StringComparison.Ordinal);
+                bool isMb = td == "ModBay";
+                if (!isTp && !isMb) continue;
+                if (isTp) nTp++; else nMb++;
+                string tag = isTp ? "tp" : "bay";
+                foreach (var q in allObjs)
+                {
+                    if (ReferenceEquals(q, t) || string.IsNullOrEmpty(q.Desc)) continue;
+                    float qdx = q.Position.X - t.Position.X, qdz = q.Position.Z - t.Position.Z;
+                    if (qdx * qdx + qdz * qdz > 30f * 30f) continue;
+                    string label = tag + ":" + q.Desc;
+                    if (!near.Contains(label)) near.Add(label);
+                }
+            }
+            var bayNotes = new List<string>();
+            foreach (var rb in allObjs)
+            {
+                if (rb.Desc != "RepairBay") continue;
+                string best = "none";
+                float bestD2 = float.MaxValue;
+                foreach (var b in allObjs)
+                {
+                    string d = b.Desc ?? "";
+                    bool bld = d.StartsWith("ModDoor", StringComparison.Ordinal) || d == "ModTower" || d == "BaseAlpha" || d == "Hub" || d == "ModSpawn" || d == "ModSpawn2" || d == "ModBay";
+                    if (!bld) continue;
+                    float bdx = b.Position.X - rb.Position.X, bdz = b.Position.Z - rb.Position.Z;
+                    float d2 = bdx * bdx + bdz * bdz;
+                    if (d2 < bestD2) { bestD2 = d2; best = d; }
+                }
+                bayNotes.Add($"{rb.Position.X:0},{rb.Position.Z:0}->{best}@{Mathf.Sqrt(bestD2):0}");
+            }
+            GD.Print($"[Smoke] sector audit: level={lvl} map={Level.MapName} mapFile={Level.MapFile} objs={allObjs.Count} triggers={Triggers.Count} trigActions=[{string.Join(" ", actStr)}] unhandled=[{string.Join(", ", unhandled)}] skipped=[{string.Join(", ", skipped)}] doors={_slidingDoors.Count} pickups={Pickups.Count} resources={Resources.Count} enemies={Enemies.Count} bays={Bays.Count} transporters={nTp} modBays={nMb} bayPads=[{string.Join(", ", bayNotes)}] bossParts={(Boss != null ? Boss.Parts.Count : 0)} near=[{string.Join(", ", near)}]");
+        }
+
         private void SmokeFlowChecks()
         {
             StartNewGame(1, true);
+            LogSectorAudit(1);
             State = GameState.Playing;
             if (Bays.Count > 0)
             {
@@ -2009,6 +2086,70 @@ namespace DarkOrbitPort.Core
                 bool hadSave = SaveSystem.Exists();
                 SaveSystem.SaveControllerSettings((int)Controls.Profile, Controls.ProfileLocked, Controls.VibrationEnabled, Controls.ExportJoyBindings());
                 GD.Print($"[Smoke] settings save: hadSave={hadSave} stillHasGameSave={SaveSystem.Exists()} rawLoad={SaveSystem.LoadRaw() != null}");
+            }
+            // EHider shock probe: put the ship near one hider and step only that hider.
+            // It must wake, unfold (open > 0), telegraph (windup), fire a visible
+            // lightning arc and only then drain the ship's shield.
+            {
+                EnemyAI hider = null;
+                foreach (var e in Enemies) { if (e != null && e.Alive && e.Kind == EnemyKind.Hider) { hider = e; break; } }
+                if (hider != null)
+                {
+                    Vector3 oldPos = Player.Pos;
+                    float oldHeading = Player.Heading;
+                    float oldHull = Player.Hull, oldShield = Player.Shield;
+                    bool oldDead = Player.IsDead;
+                    Player.IsDead = false;
+                    Player.Hull = 100000f;
+                    Player.Shield = Mathf.Max(Player.Shield, 100000f);
+                    Vector3 hf = hider.Forward;
+                    Player.Pos = new Vector3(hider.Pos.X + hf.X * 11f, Player.Pos.Y, hider.Pos.Z + hf.Z * 11f);
+                    bool sawOpen = false, sawWindup = false, sawShock = false, sawLightning = false, arcAtShip = false;
+                    int firstDmgFrame = -1;
+                    float startShield = Player.Shield, startHull = Player.Hull;
+                    for (int f = 0; f < 480 && hider.Alive; f++)
+                    {
+                        hider.UpdateEnemy(this, 1f / 60f);
+                        if (hider.HiderOpen > 0.6f) sawOpen = true;
+                        if (hider.HiderWindup) sawWindup = true;
+                        if (hider.HiderShocking) sawShock = true;
+                        if (FxRoot != null)
+                        {
+                            foreach (Node n in FxRoot.GetChildren())
+                            {
+                                if (n.Name != "Lightning") continue;
+                                sawLightning = true;
+                                // Every arc segment must sit between the hider and the ship,
+                                // never near the world origin (catches global/local transform bugs).
+                                if (!arcAtShip)
+                                {
+                                    int segs = 0, nearLine = 0;
+                                    foreach (Node c in n.GetChildren())
+                                    {
+                                        if (c is not Node3D seg) continue;
+                                        segs++;
+                                        Vector3 gp = seg.GlobalPosition;
+                                        Vector3 rel = gp - Player.Pos;
+                                        float dShip = Mathf.Sqrt(rel.X * rel.X + rel.Z * rel.Z);
+                                        float dHider = gp.DistanceTo(hider.Pos);
+                                        if (dShip < 45f && dHider < 45f && gp.X > 50f && gp.Z > 50f) nearLine++;
+                                    }
+                                    if (segs >= 12 && nearLine == segs) arcAtShip = true;
+                                }
+                            }
+                        }
+                        if (firstDmgFrame < 0 && (Player.Shield < startShield - 0.01f || Player.Hull < startHull - 0.01f)) firstDmgFrame = f;
+                    }
+                    float dmg = (startShield - Player.Shield) + (startHull - Player.Hull);
+                    GD.Print($"[Smoke] hider shock: open={sawOpen} windup={sawWindup} shock={sawShock} lightning={sawLightning} arcAtShip={arcAtShip} dmg={dmg:0.0} firstDmgFrame={firstDmgFrame} state={hider.HiderState}");
+                    if (!sawOpen || !sawWindup || !sawShock || !sawLightning || !arcAtShip || dmg <= 0f || firstDmgFrame < 0)
+                        GD.PrintErr("[Smoke] hider shock probe failed");
+                    Player.Pos = oldPos;
+                    Player.Heading = oldHeading;
+                    Player.Hull = oldHull;
+                    Player.Shield = oldShield;
+                    Player.IsDead = oldDead;
+                }
             }
             // Enemy hunting probe: place the ship inside one Bloodwasp's sensor radius
             // (55 < detection 60) with a nearby idle squadmate outside its own sensor
@@ -3497,6 +3638,74 @@ namespace DarkOrbitPort.Core
             _fx.Add(new FxItem { Node = node, Mat = mat, Age = 0f, Life = 0.16f, BaseScale = 1f, Grow = 1.8f, Color = col, Alpha = 0.95f, Explosion = true });
         }
 
+        /// <summary>
+        /// fx_lightning: jagged crackling electric arc from a to b.  Several additive
+        /// zig-zag strands (wide blue outer arcs plus a white-hot core) that refresh
+        /// quickly, so an EHider shock reads as visible lightning.
+        /// </summary>
+        public void SpawnLightning(Vector3 a, Vector3 b, Color color, float life = 0.09f, float thickness = 0.34f, float jag = 1.6f)
+        {
+            Vector3 d = b - a;
+            float len = d.Length();
+            if (len < 0.2f) return;
+            Vector3 fwd = d / len;
+            Vector3 up = Mathf.Abs(fwd.Y) > 0.95f ? Vector3.Right : Vector3.Up;
+            Vector3 side = fwd.Cross(up).Normalized();
+            Vector3 side2 = fwd.Cross(side).Normalized();
+            var root = new Node3D { Name = "Lightning", Position = a };
+            FxRoot.AddChild(root);
+            // One shared additive material for every strand and flash so the whole
+            // arc fades and frees together.
+            var mat = Models.Mat(null, new Color(color.R, color.G, color.B, 0.95f), 1f, true, true, true, false, false);
+            mat.BlendMode = BaseMaterial3D.BlendModeEnum.Add;
+            const int segs = 8;
+            Vector3 prevMain = Vector3.Zero, prevA = Vector3.Zero, prevB = Vector3.Zero, prevCore = Vector3.Zero;
+            for (int i = 1; i <= segs; i++)
+            {
+                float t = i / (float)segs;
+                Vector3 mid = fwd * (len * t);
+                if (i < segs)
+                {
+                    float fade = Mathf.Sin(t * Mathf.Pi);
+                    mid += side * ((GD.Randf() - 0.5f) * 2f * jag * fade) + side2 * ((GD.Randf() - 0.5f) * 2f * jag * fade);
+                }
+                AddArcSeg(root, prevMain, mid, thickness, mat);
+                AddArcSeg(root, prevCore, mid, thickness * 0.36f, mat);
+                Vector3 amp = side * (jag * 1.8f * Mathf.Sin(t * Mathf.Pi)) + side2 * ((GD.Randf() - 0.5f) * jag);
+                Vector3 a2 = mid + amp * (i < segs ? 1f : 0f);
+                Vector3 b2 = mid - amp * (i < segs ? 1f : 0f);
+                AddArcSeg(root, prevA, a2, thickness * 0.5f, mat);
+                AddArcSeg(root, prevB, b2, thickness * 0.5f, mat);
+                prevMain = mid; prevA = a2; prevB = b2; prevCore = mid;
+            }
+            // Bright impact flashes at the mouth and on the ship shield.
+            Models.Sphere(root, thickness * 1.7f, Vector3.Zero, mat);
+            Models.Sphere(root, thickness * 2.2f, b - a, mat);
+            _fx.Add(new FxItem { Node = root, Mat = mat, Age = 0f, Life = Mathf.Max(0.03f, life), Color = color, Alpha = 0.95f });
+        }
+
+        /// <summary>
+        /// Adds one lightning segment as a child of root (positioned at the arc start).
+        /// The segment transform is local to root: never use global LookAt helpers here,
+        /// because they would move the box to world-space coordinates near the origin.
+        /// </summary>
+        private static void AddArcSeg(Node3D root, Vector3 p0, Vector3 p1, float thick, Material mat)
+        {
+            Vector3 d = p1 - p0;
+            float l = d.Length();
+            if (l < 0.05f) return;
+            Vector3 dn = d / l;
+            Vector3 up = Mathf.Abs(dn.Y) > 0.95f ? Vector3.Right : Vector3.Up;
+            var basis = Basis.LookingAt(dn, up);
+            var mi = new MeshInstance3D
+            {
+                Mesh = new BoxMesh { Size = new Vector3(thick, thick, l) },
+                MaterialOverride = mat,
+                Transform = new Transform3D(basis, (p0 + p1) * 0.5f),
+            };
+            root.AddChild(mi);
+        }
+
         public void SpawnBeam(Vector3 a, Vector3 b, Color color, float life = 0.08f, float thickness = 0.42f)
         {
             Vector3 d = b - a;
@@ -3508,7 +3717,84 @@ namespace DarkOrbitPort.Core
             FxRoot.AddChild(mi);
             mi.Scale = new Vector3(1f, 1f, len);
             mi.LookAtFromPosition((a + b) * 0.5f, b, Vector3.Up);
-            _fx.Add(new FxItem { Node = mi, Mat = mat, Age = 0f, Life = Mathf.Max(0.03f, life), BaseScale = len, Color = color, Alpha = 0.9f, FadeOnly = true });
+            _fx.Add(new FxItem { Node = mi, Mat = mat, Age = 0f, Life = Mathf.Max(0.03f, life), BaseScale = len, Color = color, Alpha = 0.9f });
+        }
+
+        /// <summary>fx_explosion debris: tumbling armor chunks thrown out from an enemy blast.</summary>
+        public void DebrisFx(Vector3 pos, float size, int count = 5)
+        {
+            Color[] tints = { new Color(0.62f, 0.68f, 0.78f), new Color(0.52f, 0.42f, 0.5f), new Color(0.74f, 0.54f, 0.32f) };
+            for (int i = 0; i < count; i++)
+            {
+                string rel = "debris" + (1 + i % 3);
+                var mesh = Assets.ObjMesh(rel);
+                Color tint = tints[i % tints.Length];
+                var mat = Models.Mat(null, tint, 0.45f, false, true, true);
+                mat.Metallic = 0.4f;
+                float sc = Mathf.Clamp(size * 0.11f, 0.35f, 1.7f) * (0.6f + GD.Randf() * 0.8f);
+                var node = new Node3D
+                {
+                    Name = "Debris",
+                    Position = pos + new Vector3((GD.Randf() - 0.5f) * size * 0.5f, 0.6f + GD.Randf() * size * 0.3f, (GD.Randf() - 0.5f) * size * 0.5f),
+                    RotationDegrees = new Vector3(GD.Randf() * 360f, GD.Randf() * 360f, GD.Randf() * 360f),
+                };
+                FxRoot.AddChild(node);
+                if (mesh != null)
+                    node.AddChild(new MeshInstance3D { Mesh = mesh, MaterialOverride = mat, Scale = Vector3.One * sc });
+                else
+                    node.AddChild(new MeshInstance3D { Mesh = new BoxMesh { Size = Vector3.One * sc }, MaterialOverride = mat });
+                float ang = GD.Randf() * Mathf.Tau;
+                float sp = 6f + GD.Randf() * size * 1.3f;
+                var vel = new Vector3(Mathf.Cos(ang) * sp, 4f + GD.Randf() * 7f, Mathf.Sin(ang) * sp);
+                var spin = new Vector3((GD.Randf() - 0.5f) * 11f, (GD.Randf() - 0.5f) * 11f, (GD.Randf() - 0.5f) * 11f);
+                _fx.Add(new FxItem
+                {
+                    Node = node, Mat = mat, Age = 0f, Life = 1.6f + GD.Randf() * 1.4f, Tumble = true,
+                    Vel = vel, Spin = spin, Gravity = 22f, Drag = 0.25f, Color = tint, Alpha = 0.95f, BaseScale = sc,
+                });
+            }
+        }
+
+        /// <summary>Glowing Malidium crystal shards bursting from a destroyed enemy.</summary>
+        public void MalidiumBurstFx(Vector3 pos, int count = 4)
+        {
+            Texture2D glow = Assets.Texture("art/ships/weapons/pulse_laser_alpha");
+            for (int i = 0; i < count; i++)
+            {
+                var mesh = Assets.ObjMesh("crystal");
+                Color col = i % 2 == 0 ? new Color(0.35f, 1f, 0.82f) : new Color(0.55f, 0.85f, 1f);
+                var mat = Models.Mat(null, col, 0.2f, true, true, true, false, false, col);
+                mat.EmissionEnabled = true;
+                mat.Emission = col;
+                mat.EmissionEnergyMultiplier = 2.2f;
+                var node = new Node3D
+                {
+                    Name = "MalidiumCrystal",
+                    Position = pos + new Vector3((GD.Randf() - 0.5f) * 2.8f, 0.6f + GD.Randf() * 0.8f, (GD.Randf() - 0.5f) * 2.8f),
+                };
+                FxRoot.AddChild(node);
+                if (mesh != null)
+                    node.AddChild(new MeshInstance3D { Mesh = mesh, MaterialOverride = mat, Scale = Vector3.One * (0.55f + GD.Randf() * 0.5f) });
+                else
+                    node.AddChild(new MeshInstance3D { Mesh = new PrismMesh { Size = new Vector3(0.5f, 1.1f, 0.5f) }, MaterialOverride = mat });
+                if (glow != null)
+                {
+                    var haloMat = Models.Mat(glow, new Color(col.R, col.G, col.B, 0.55f), 1f, true, true, false, true, false);
+                    haloMat.BlendMode = BaseMaterial3D.BlendModeEnum.Add;
+                    haloMat.BillboardMode = BaseMaterial3D.BillboardModeEnum.Enabled;
+                    haloMat.BillboardKeepScale = true;
+                    var halo = Models.Part(node, new QuadMesh { Size = new Vector2(2.8f, 2.8f) }, Vector3.Zero, haloMat);
+                    halo.Name = "Halo";
+                }
+                float ang = GD.Randf() * Mathf.Tau;
+                float sp = 3f + GD.Randf() * 5f;
+                _fx.Add(new FxItem
+                {
+                    Node = node, Mat = mat, Age = 0f, Life = 1.5f + GD.Randf() * 1.0f, Crystal = true,
+                    Vel = new Vector3(Mathf.Cos(ang) * sp, 6f + GD.Randf() * 5f, Mathf.Sin(ang) * sp),
+                    Spin = new Vector3(0f, 180f, 0f), Gravity = 12f, Drag = 0.4f, Color = col, Alpha = 1f, BaseScale = 1f,
+                });
+            }
         }
 
         public void SpawnRing(Vector3 pos, float radius, Color color, float life)
@@ -3538,6 +3824,26 @@ namespace DarkOrbitPort.Core
                 {
                     f.Node.QueueFree();
                     _fx.RemoveAt(i);
+                    continue;
+                }
+                if (f.Tumble || f.Crystal)
+                {
+                    // Ballistic debris / Malidium shards: fly out, tumble, fall and fade.
+                    f.Vel = new Vector3(f.Vel.X * (1f - f.Drag * dt), f.Vel.Y - f.Gravity * dt, f.Vel.Z * (1f - f.Drag * dt));
+                    f.Node.Position += f.Vel * dt;
+                    f.Node.RotateX(f.Spin.X * dt);
+                    f.Node.RotateY(f.Spin.Y * dt);
+                    f.Node.RotateZ(f.Spin.Z * dt);
+                    if (f.Crystal)
+                    {
+                        float cs = f.BaseScale * (1f - 0.35f * t);
+                        f.Node.Scale = new Vector3(cs, cs, cs);
+                    }
+                    if (f.Mat != null)
+                    {
+                        float a = f.Alpha * Mathf.Clamp((1f - t) * 2.4f, 0f, 1f) * Mathf.Clamp(t / 0.05f, 0f, 1f);
+                        f.Mat.AlbedoColor = new Color(f.Color.R, f.Color.G, f.Color.B, a);
+                    }
                     continue;
                 }
                 if (f.Ring)
@@ -3594,6 +3900,9 @@ namespace DarkOrbitPort.Core
             float size = e.IsBossVariant ? 16f : Mathf.Clamp(e.Radius * 2.1f, 4.5f, 11f);
             ExplosionFx(e.Pos, size, 0.75f);
             ExplosionFx(e.Pos + new Vector3((GD.Randf() - 0.5f) * e.Radius, 0.5f, (GD.Randf() - 0.5f) * e.Radius), size * 0.6f, 0.55f);
+            // fx_explosion debris chunks and glowing Malidium crystal shards.
+            DebrisFx(e.Pos, size, e.IsBossVariant ? 14 : (e.Kind == EnemyKind.Bonker ? 7 : 5));
+            MalidiumBurstFx(e.Pos + new Vector3(0f, 1.2f, 0f), e.IsBossVariant ? 9 : 3 + (e.Tier > 1 ? 2 : 0));
             if (e.IsBossVariant)
             {
                 for (int k = 0; k < 5; k++)

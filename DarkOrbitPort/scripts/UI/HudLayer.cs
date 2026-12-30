@@ -10,7 +10,9 @@ namespace DarkOrbitPort.UI
     /// <summary>
     /// In-flight HUD rebuilt from the original hud.java layout (640x480 design, bottom
     /// 128 px strip, right-hand cluster anchored to the screen width). All artwork is
-    /// the original art/hud bitmaps and the original 10pt/medium bitmap fonts.
+    /// the original art/hud bitmaps; every word and number is drawn with the crisp
+    /// native Godot vector font from the modernized briefing screen, with the exact
+    /// original 2001 strings.
     /// </summary>
     public sealed partial class HudLayer : Control
     {
@@ -63,8 +65,9 @@ namespace DarkOrbitPort.UI
         // Briefing banner paging.
         private string _briefText;
         private float _briefScale = -1f;
-        private List<string> _briefLines;
+        private List<string> _briefLines = new List<string>();
         private int _briefPage;
+        private int _briefPx = 18;
 
         private int HullNumber => Mathf.Clamp((Gm?.Player?.HullId ?? 601) - 600, 1, 4);
         private int ShieldTier => Mathf.Clamp((Gm?.Player?.ShieldId ?? 401) - 400, 1, 4);
@@ -178,6 +181,15 @@ namespace DarkOrbitPort.UI
         private static Color VitalCyan => new Color(0.35f, 0.8f, 1f);
         private static Color VitalRed => new Color(1f, 0.42f, 0.28f);
 
+        private int SmallPx => Mathf.Max(10, Mathf.RoundToInt(11.5f * K));
+
+        /// <summary>Crisp vector HUD text with a dark shadow for high contrast over the 3D view.</summary>
+        private void HudText(Vector2 baseline, string text, int px, Color col, HorizontalAlignment align = HorizontalAlignment.Left, float width = -1f)
+        {
+            if (string.IsNullOrEmpty(text)) return;
+            Ui.TextShadow(this, baseline, text, px, col, align, width);
+        }
+
         // ------------------------------------------------------------------ world HUD
 
         private void DrawWorldHud(Vector2 s, Vector2 mouse, bool flightHud, bool drawCursor)
@@ -270,8 +282,7 @@ namespace DarkOrbitPort.UI
                 }
             }
 
-            // secondary launcher slots: 3 icons at (193/232/271, 98), 20x20 + 10pt count
-            var small = Fonts.Small;
+            // secondary launcher slots: 3 icons at (193/232/271, 98), 20x20 + crisp count
             for (int i = 0; i < 3; i++)
             {
                 var sec = p.Secondary[i];
@@ -285,10 +296,9 @@ namespace DarkOrbitPort.UI
                 }
                 var icon = Assets.TextureFromDataPath(item.Icon);
                 if (icon != null) DrawTextureRect(icon, new Rect2(x * k, y * k, 20f * k, 20f * k), false, Colors.White);
-                if (small != null)
-                {
-                    small.Draw(this, new Vector2((x + 22f) * k, (StripTop + 102f) * k), sec.Ammo.ToString(), Colors.White, k);
-                }
+                // Exact ammo number next to the launcher icon, in the crisp HUD font.
+                HudText(new Vector2((x + 22f) * k, (StripTop + 102f) * k + SmallPx * 0.82f),
+                    sec.Ammo.ToString(), SmallPx, new Color(0.97f, 0.99f, 1f));
             }
         }
 
@@ -309,14 +319,14 @@ namespace DarkOrbitPort.UI
                         new Rect2(0f, 58 - hgt, 14f, hgt));
                 }
             }
-            var small = Fonts.Small;
-            if (small != null)
-            {
-                small.DrawRight(this, new Vector2((dw - 228f + 54f) * k, (StripTop + 96f) * k),
-                    Mathf.FloorToInt(p.Cargo).ToString(), Colors.White, k);
-                small.DrawRight(this, new Vector2((dw - 228f + 54f) * k, (StripTop + 112f) * k),
-                    Gm.Stash.ToString(), Colors.White, k);
-            }
+            // Cargo hold and Malidium (credits) counters, exact numbers in crisp vector
+            // text right-aligned inside the 54 px gauge field (old Fonts.Small.DrawRight).
+            float rx = (dw - 228f) * k;
+            float rw = 54f * k;
+            HudText(new Vector2(rx, (StripTop + 96f) * k + SmallPx * 0.82f),
+                Mathf.FloorToInt(p.Cargo).ToString(), SmallPx, new Color(0.97f, 0.99f, 1f), HorizontalAlignment.Right, rw);
+            HudText(new Vector2(rx, (StripTop + 112f) * k + SmallPx * 0.82f),
+                Gm.Stash.ToString(), SmallPx, new Color(1f, 0.9f, 0.55f), HorizontalAlignment.Right, rw);
         }
 
         // ------------------------------------------------------------------ minimap
@@ -443,13 +453,26 @@ namespace DarkOrbitPort.UI
             _briefText = Gm.BriefingText;
             _briefScale = k;
             _briefPage = 0;
-            var med = Fonts.Medium;
-            if (med == null || string.IsNullOrEmpty(_briefText))
+            _briefLines = new List<string>();
+            if (string.IsNullOrEmpty(_briefText)) return;
+            _briefPx = Mathf.Max(13, Mathf.RoundToInt(13.5f * k));
+            float maxW = 410f * k;
+            foreach (var para in _briefText.Replace("\r", "").Split('\n'))
             {
-                _briefLines = new List<string>();
-                return;
+                if (para.Length == 0) { _briefLines.Add(""); continue; }
+                string cur = "";
+                foreach (var word in para.Split(' '))
+                {
+                    string trial = cur.Length == 0 ? word : cur + " " + word;
+                    if (cur.Length > 0 && Ui.Measure(trial, _briefPx).X > maxW)
+                    {
+                        _briefLines.Add(cur);
+                        cur = word;
+                    }
+                    else cur = trial;
+                }
+                _briefLines.Add(cur);
             }
-            _briefLines = med.Wrap(_briefText, 415f * k, k);
         }
 
         private void DrawBriefing()
@@ -460,65 +483,82 @@ namespace DarkOrbitPort.UI
             EnsureBriefText(k);
             float bx = (dw - 450f) * 0.5f;
             Art("art/hud/messagebox", bx, 0f);
+            if (_briefLines.Count == 0) return;
 
-            var med = Fonts.Medium;
-            if (med != null && _briefLines != null)
+            // Dark translucent pad inside the classic messagebox frame so the crisp
+            // vector message text keeps high contrast over bright terrain.
+            float px0 = (bx + 11f) * k, py0 = 4f * k, pw0 = 427f * k, ph0 = 54f * k;
+            DrawRect(new Rect2(px0, py0, pw0, ph0), new Color(0.02f, 0.04f, 0.09f, 0.8f), true);
+            DrawRect(new Rect2(px0, py0, pw0, 1.5f), new Color(0.45f, 0.68f, 0.95f, 0.55f), true);
+
+            int px = _briefPx;
+            int lineH = Mathf.RoundToInt(px * 1.16f);
+            int start = _briefPage * 3;
+            float firstBase = py0 + px * 0.86f;
+            for (int line = 0; line < 3 && start + line < _briefLines.Count; line++)
             {
-                int start = _briefPage * 3;
-                for (int line = 0; line < 3 && start + line < _briefLines.Count; line++)
-                {
-                    med.Draw(this, new Vector2((bx + 15f) * k, (4f + line * 17f) * k), _briefLines[start + line], Colors.White, k);
-                }
-                int pages = Mathf.Max(1, (_briefLines.Count + 2) / 3);
-                int left = pages - _briefPage - 1 + Gm.BriefingQueued;
-                string key = Gm.Controls.Label(Controls.AdvanceText);
-                string adv1 = Gm.Scripts.HudText("advtext1"); if (string.IsNullOrEmpty(adv1)) adv1 = "-Press <";
-                string adv2 = Gm.Scripts.HudText("advtext2"); if (string.IsNullOrEmpty(adv2)) adv2 = "> to continue-";
-                string adv3 = Gm.Scripts.HudText("advtext3"); if (string.IsNullOrEmpty(adv3)) adv3 = "> to continue- Queued: ";
-                string prompt = left > 0 ? adv1 + key + adv3 + left : adv1 + key + adv2;
-                var small = Fonts.Small;
-                if (small != null)
-                {
-                    small.Draw(this, new Vector2((bx + 15f) * k, (4f + 54f) * k), prompt, new Color(0.72f, 0.82f, 1f), k);
-                }
+                HudText(new Vector2((bx + 16f) * k, firstBase + line * lineH), _briefLines[start + line], px,
+                    new Color(0.97f, 0.99f, 1f));
             }
+
+            int pages = Mathf.Max(1, (_briefLines.Count + 2) / 3);
+            int left = pages - _briefPage - 1 + Gm.BriefingQueued;
+            string key = Gm.Controls.Label(Controls.AdvanceText);
+            string adv1 = Gm.Scripts.HudText("advtext1"); if (string.IsNullOrEmpty(adv1)) adv1 = "-Press <";
+            string adv2 = Gm.Scripts.HudText("advtext2"); if (string.IsNullOrEmpty(adv2)) adv2 = "> to continue-";
+            string adv3 = Gm.Scripts.HudText("advtext3"); if (string.IsNullOrEmpty(adv3)) adv3 = "> to continue- Queued: ";
+            string prompt = left > 0 ? adv1 + key + adv3 + left : adv1 + key + adv2;
+            int spx = SmallPx;
+            float promptBase = (4f + 56f) * k + spx * 0.84f;
+            // Prompt strip: padded gold key text on the dark band inside the frame.
+            float promptW = Mathf.Max(Ui.Measure(prompt, spx).X + 18f, 180f * k);
+            DrawRect(new Rect2((bx + 13f) * k, (4f + 55f) * k, promptW, spx + 10f), new Color(0.05f, 0.1f, 0.18f, 0.85f), true);
+            HudText(new Vector2((bx + 18f) * k, promptBase), prompt, spx, new Color(0.82f, 0.9f, 1f));
         }
 
         private void DrawNotifications(Vector2 s)
         {
             if (Gm.Notifications.Count == 0) return;
-            var small = Fonts.Small;
-            if (small == null) return;
             float k = K;
-            float y = (StripTop - 14f) * k;
-            for (int i = Gm.Notifications.Count - 1; i >= 0; i--)
+            int px = Mathf.Max(12, Mathf.RoundToInt(12.5f * k));
+            float cx = s.X * 0.5f;
+            float y = (StripTop - 8f) * k;
+            int shown = 0;
+            for (int i = Gm.Notifications.Count - 1; i >= 0 && shown < 4; i--)
             {
                 var n = Gm.Notifications[i];
+                if (string.IsNullOrEmpty(n.Text)) continue;
                 float age = Gm.GameTime - n.Time;
                 float a = Mathf.Clamp(1f - (age - 3.8f) / 1.2f, 0f, 1f);
-                if (a <= 0.01f) { y -= 14f * k; continue; }
-                small.DrawCentered(this, new Vector2(s.X * 0.5f, y), n.Text, new Color(1f, 0.92f, 0.65f, a), k);
-                y -= 14f * k;
+                if (a <= 0.01f) continue;
+                shown++;
+                float tw = Ui.Measure(n.Text, px).X;
+                float pw = tw + 30f, ph = px + 14f;
+                Rect2 r = new Rect2(Mathf.Round(cx - pw * 0.5f), Mathf.Round(y - ph), pw, ph);
+                DrawRect(r, new Color(0.03f, 0.06f, 0.12f, 0.84f * a), true);
+                DrawRect(r, new Color(0.45f, 0.68f, 0.95f, 0.72f * a), false, 1.5f);
+                HudText(new Vector2(r.Position.X, r.Position.Y + 7f + px * 0.82f), n.Text, px,
+                    new Color(1f, 0.92f, 0.65f, a), HorizontalAlignment.Center, pw);
+                y -= ph + 6f;
             }
         }
 
         private void DrawDeathOverlay(Vector2 s)
         {
-            var p = Gm.Player;
             float k = K;
-            var med = Fonts.Medium;
             // Original hud.setRespawnMessage: destroyed1 + fire key + destroyed2 (messages.cfg /hud).
             string d1 = Gm.Scripts.HudText("destroyed1"); if (string.IsNullOrEmpty(d1)) d1 = "-Ship Destroyed- Press ";
             string d2 = Gm.Scripts.HudText("destroyed2"); if (string.IsNullOrEmpty(d2)) d2 = " to re-construct";
             string msg = d1 + Gm.Controls.Label(Controls.Fire) + d2;
-            if (med != null)
-            {
-                med.DrawCentered(this, new Vector2(s.X * 0.5f, s.Y * 0.46f), msg, new Color(1f, 0.88f, 0.84f), k);
-            }
-            else
-            {
-                Ui.TextShadow(this, new Vector2(0f, s.Y * 0.46f), msg, 36, new Color(1f, 0.35f, 0.25f), HorizontalAlignment.Center, s.X);
-            }
+            int px = Mathf.Max(16, Mathf.RoundToInt(20f * k));
+            while (px > 12 && Ui.Measure(msg, px).X > s.X - 48f) px--;
+            float tw = Ui.Measure(msg, px).X;
+            float pw = tw + 64f, ph = px + 38f;
+            Rect2 r = new Rect2(Mathf.Round(s.X * 0.5f - pw * 0.5f), Mathf.Round(s.Y * 0.46f - ph * 0.5f), pw, ph);
+            Ui.Panel(this, r, new Color(0.15f, 0.02f, 0.02f, 0.86f), new Color(1f, 0.36f, 0.28f, 0.92f), 2f);
+            DrawRect(new Rect2(r.Position.X + 2f, r.Position.Y + 2f, r.Size.X - 4f, 2.5f), new Color(1f, 0.55f, 0.35f, 0.85f), true);
+            HudText(new Vector2(r.Position.X, r.Position.Y + ph * 0.5f + px * 0.36f), msg, px,
+                new Color(1f, 0.92f, 0.88f), HorizontalAlignment.Center, pw);
         }
 
         private void DrawReticle(Vector2 mouse)

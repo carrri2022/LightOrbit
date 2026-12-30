@@ -62,6 +62,8 @@ namespace DarkOrbitPort.Entities
         private float _secCd;
         private bool _qWasDown;
         private float _shieldDelay;
+        private float _shieldFlash;
+        private Vector3 _shieldBase = Vector3.One;
         private float _hitSoundCd;
         private float _beamSoundCd;
         private float _thrustSoundCd;
@@ -213,6 +215,8 @@ namespace DarkOrbitPort.Entities
             }
             _visual = Models.PlayerShipVisual(HullId, out _engineGlow, out _shieldBubble);
             _glowBase = _engineGlow != null ? _engineGlow.Scale : Vector3.One;
+            _shieldBase = _shieldBubble != null ? _shieldBubble.Scale : Vector3.One;
+            _shieldFlash = 0f;
             _contrailL = null;
             _contrailR = null;
             // Original fx_Contrail: twin glowing additive ribbons behind the engine nozzles.
@@ -340,6 +344,7 @@ namespace DarkOrbitPort.Entities
             _thrustSoundCd -= dt;
             _ammoWarnCd -= dt;
             _shieldDelay -= dt;
+            _shieldFlash = Mathf.MoveToward(_shieldFlash, 0f, 2.6f * dt);
 
             if (IsDead)
             {
@@ -932,6 +937,8 @@ namespace DarkOrbitPort.Entities
             float d = dmg;
             if (Shield > 0f)
             {
+                // Shield impact: bright flash on the translucent blue shield bubble.
+                _shieldFlash = 1f;
                 if (Shield >= d) { Shield -= d; d = 0f; }
                 else { d -= Shield; Shield = 0f; }
             }
@@ -1050,7 +1057,8 @@ namespace DarkOrbitPort.Entities
             }
             if (_shieldBubble != null)
             {
-                bool show = !IsDead && Shield > 0.5f && (_shieldDelay > 0f || Shield < MaxShield - 0.5f);
+                float flash = Mathf.Clamp(_shieldFlash, 0f, 1f);
+                bool show = !IsDead && ((Shield > 0.5f && (_shieldDelay > 0f || Shield < MaxShield - 0.5f)) || flash > 0.01f);
                 _shieldBubble.Visible = show;
                 if (show)
                 {
@@ -1059,8 +1067,12 @@ namespace DarkOrbitPort.Entities
                     if (mat != null)
                     {
                         float frac = MaxShield > 0f ? Shield / MaxShield : 0f;
-                        mat.AlbedoColor = new Color(0.62f, 0.8f, 1f, pulse * (0.5f + 0.5f * frac));
+                        float a = Mathf.Clamp(pulse * (0.5f + 0.5f * frac) + flash * 0.66f, 0f, 0.94f);
+                        Color c = new Color(0.62f, 0.8f, 1f).Lerp(new Color(0.88f, 0.97f, 1f), flash);
+                        mat.AlbedoColor = new Color(c.R, c.G, c.B, a);
                     }
+                    float sc = 1f + flash * 0.09f;
+                    _shieldBubble.Scale = _shieldBase * sc;
                 }
             }
             if (IsDead && _visual != null)
