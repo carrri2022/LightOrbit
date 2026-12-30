@@ -1070,7 +1070,7 @@ namespace DarkOrbitPort.Core
                 var room = Assets.ModelScene("modbay");
                 if (room != null)
                 {
-                    var bayPos = new Vector3(o.Position.X, Map.StructureY(o, 32f, -12f, 1f), o.Position.Z);
+                    var bayPos = new Vector3(o.Position.X, Map.StructureY(o, Terrain.MapData.BayFootprintRadius, -12f, 1f), o.Position.Z);
                     var bayNode = new Node3D { Name = "ModBay", Position = bayPos, RotationDegrees = o.Rotation };
                     bayNode.AddChild(room);
                     // Dedicated local bay lighting: warm-white work lamps over the shell and
@@ -1166,11 +1166,10 @@ namespace DarkOrbitPort.Core
             }
             if (desc.StartsWith("ModTransporter", StringComparison.Ordinal))
             {
-                // Original teleporter building scene, raised so the circular housing,
-                // pad and ring clear the snow.  It has no solid collider: the ship can
-                // fly on and off the pad from any direction and cannot be trapped inside
-                // the ring after an action 12 -> action 13 local teleport.
-                float gateY = Map.StructureY(o, 20f, -12f, 1f);
+                // Original teleporter building scene at its exact map position.  The
+                // clearance check uses only the pad disc (radius 8), so the pad sits
+                // cleanly above local terrain without lifting the gate off the ground.
+                float gateY = Map.StructureY(o, 8f, -8f, 0.5f);
                 WorldRoot.AddChild(new TransporterGate(this, o, gateY));
                 GateCount++;
                 return;
@@ -1180,14 +1179,21 @@ namespace DarkOrbitPort.Core
                 // Original ModSpawn.wssc room with three original energy gate rings
                 // (ModSpawn2.wssc is the larger entrance building on the ice level).
                 var spawnScene = Assets.ModelScene(desc == "ModSpawn" ? "modspawn" : "modspawn2");
-                var spawnNode = new Node3D { Name = "ModSpawn_" + desc, Position = o.Position, RotationDegrees = o.Rotation };
+                // ModSpawn2 is authored with its two pads along local -Z, but the map
+                // player start and Baseport trigger sit on the +Z side (one pad is at
+                // z=130, the other at the player start z=165).  Turn the scene 180
+                // degrees so both pads lie side by side on the flat south-west shelf
+                // instead of burying the far pad in the hillside.
+                Vector3 spawnRot = o.Rotation;
+                if (desc == "ModSpawn2") spawnRot = new Vector3(o.Rotation.X, o.Rotation.Y + 180f, o.Rotation.Z);
+                var spawnNode = new Node3D { Name = "ModSpawn_" + desc, Position = o.Position, RotationDegrees = spawnRot };
                 WorldRoot.AddChild(spawnNode);
                 if (spawnScene != null)
                 {
                     spawnNode.AddChild(spawnScene);
                     RegisterCatwalkRooms(spawnScene, spawnNode, desc);
                 }
-                AddSceneColliders(desc == "ModSpawn" ? "modspawn" : "modspawn2", o.Position, o.Rotation);
+                AddSceneColliders(desc == "ModSpawn" ? "modspawn" : "modspawn2", o.Position, spawnRot);
                 return;
             }
             if (desc.StartsWith("ModDoor", StringComparison.Ordinal) || desc == "ModTower" || desc == "BaseAlpha" || desc == "Hub")
@@ -2160,20 +2166,42 @@ namespace DarkOrbitPort.Core
                 return;
             }
 
-            // Glowing additive shot streak: unshaded, alpha-additive, double-sided,
-            // with crossed quads stretched along the projectile's local +Z velocity
-            // (root is rotated to p.Dir each frame).  Player Pulse Laser bolts use the
-            // original alpha mask tinted cyan-white and a longer, thinner profile; enemy
-            // shots keep their own colour texture but share the slimmer streak shape.
-            bool coolBolt = p.FromPlayer && p.Kind == ProjectileKind.Bolt;
-            Color shotCol = coolBolt ? new Color(0.62f, 0.94f, 1f) : col;
-            Texture2D boltTex = coolBolt ? Assets.Texture("art/ships/weapons/pulse_laser_alpha") : shot;
-            if (boltTex == null) boltTex = shot;
-            float size = Mathf.Max(1.6f, p.Radius * 3.2f);
+            // Original WP_Projectile draws one 1.5 x 1.5 camera-facing quad with
+            // the pulse bitmap.  The 2001 Pulse Laser (item 101 / shot1) is a
+            // chunky cyan-blue energy ball with a bright white centre, not a thin
+            // needle: stack camera-facing additive quads at the authored 1.5
+            // scale (outer blue glow, cyan body, white-hot centre).
+            bool pulse101 = p.FromPlayer && p.Kind == ProjectileKind.Bolt && p.Weapon != null && p.Weapon.Id == 101;
+            if (pulse101)
+            {
+                Texture2D pulseMask = Assets.Texture("art/ships/weapons/pulse_laser_alpha");
+                if (pulseMask == null) pulseMask = Assets.Texture("art/ships/weapons/pulse_laser");
+                void PulseQuad(string name, float size, Color tint)
+                {
+                    var m = Models.Mat(pulseMask, tint, 1f, true, true, false, true, false);
+                    m.BlendMode = BaseMaterial3D.BlendModeEnum.Add;
+                    m.BillboardMode = BaseMaterial3D.BillboardModeEnum.Enabled;
+                    m.BillboardKeepScale = true;
+                    m.CullMode = BaseMaterial3D.CullModeEnum.Disabled;
+                    var q = Models.Part(root, new QuadMesh { Size = new Vector2(size, size) }, Vector3.Zero, m);
+                    q.Name = name;
+                }
+                PulseQuad("PulseGlow", 1.9f, new Color(0.10f, 0.48f, 1.0f, 0.85f));
+                PulseQuad("PulseBody", 1.5f, new Color(0.28f, 0.82f, 1.0f, 0.98f));
+                PulseQuad("PulseCore", 0.78f, new Color(0.86f, 0.98f, 1.0f, 1.0f));
+                PulseQuad("PulseHot", 0.34f, new Color(1.0f, 1.0f, 1.0f, 1.0f));
+                return;
+            }
+
+            // Enemy and other weapon shots keep their own colour texture as a
+            // compact glowing streak (crossed quads along local +Z).
+            Color shotCol = col;
+            Texture2D boltTex = shot;
+            float size = Mathf.Max(1.5f, p.Radius * 3.0f);
             if (boltTex != null)
             {
-                float qw = Mathf.Max(0.42f, size * (coolBolt ? 0.23f : 0.32f));
-                float ql = Mathf.Max(2.8f, size * (coolBolt ? 3.25f : 2.8f));
+                float qw = Mathf.Max(0.55f, size * 0.42f);
+                float ql = Mathf.Max(1.7f, size * 1.9f);
                 var mat = Models.Mat(boltTex, new Color(shotCol.R, shotCol.G, shotCol.B, 0.94f), 1f, true, true, true, false, false);
                 mat.BlendMode = BaseMaterial3D.BlendModeEnum.Add;
                 mat.CullMode = BaseMaterial3D.CullModeEnum.Disabled;
@@ -2182,17 +2210,17 @@ namespace DarkOrbitPort.Core
                 var quadV = Models.Part(root, new QuadMesh { Size = new Vector2(ql, qw) }, Vector3.Zero, mat, new Vector3(0f, 90f, 0f));
                 quadV.Name = "ShotVertical";
             }
-            Color coreCol = coolBolt ? new Color(0.76f, 0.97f, 1f) : new Color(Mathf.Min(1f, col.R * 0.6f + 0.4f), Mathf.Min(1f, col.G * 0.6f + 0.4f), Mathf.Min(1f, col.B * 0.6f + 0.4f));
+            Color coreCol = new Color(Mathf.Min(1f, col.R * 0.6f + 0.4f), Mathf.Min(1f, col.G * 0.6f + 0.4f), Mathf.Min(1f, col.B * 0.6f + 0.4f));
             var coreMat = Models.Flat(coreCol, true, true);
             coreMat.BlendMode = BaseMaterial3D.BlendModeEnum.Add;
             var core = Models.Sphere(root, 0.5f, Vector3.Zero, coreMat);
-            core.Scale = new Vector3(p.Radius * 0.85f, p.Radius * 0.65f, p.Radius * 3.5f);
+            core.Scale = new Vector3(p.Radius * 0.95f, p.Radius * 0.95f, p.Radius * 2.4f);
             core.Name = "Core";
             var haloMat = Models.Mat(null, new Color(shotCol.R, shotCol.G, shotCol.B, 0.20f), 1f, true, true, false, false, false);
             haloMat.ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded;
             haloMat.BlendMode = BaseMaterial3D.BlendModeEnum.Add;
             var halo = Models.Sphere(root, 0.5f, Vector3.Zero, haloMat);
-            halo.Scale = new Vector3(p.Radius * 1.20f, p.Radius * 0.80f, p.Radius * 5.0f);
+            halo.Scale = new Vector3(p.Radius * 1.35f, p.Radius * 1.35f, p.Radius * 3.0f);
             halo.Name = "Halo";
         }
 

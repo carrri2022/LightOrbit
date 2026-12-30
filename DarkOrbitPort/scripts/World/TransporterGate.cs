@@ -37,6 +37,11 @@ namespace DarkOrbitPort.World
                 var deck = Models.Cyl(this, 11.5f, 12.5f, 1.4f, new Vector3(0f, 0.1f, 0f), padMat);
                 deck.Name = "Pad";
             }
+            // The raw ModTransporter scene has no Railing mesh (ModBay uses its
+            // Railing/grill_64 prop).  Add the missing perimeter guardrail from the
+            // original grill_64 texture around the pad rim (local y=-8, r=6.3),
+            // leaving a wide entry-ramp opening on the local -Z side.
+            BuildGuardRails();
             // Glowing concentric blue energy rings over the original tech_blue housing
             // so the transporter reads as an active portal even in the dark sector.
             var ringMat = Models.Flat(new Color(0.20f, 0.58f, 1f, 0.75f), true, true);
@@ -83,6 +88,48 @@ namespace DarkOrbitPort.World
                 OmniAttenuation = 0.95f,
                 ShadowEnabled = false,
             });
+        }
+
+        private void BuildGuardRails()
+        {
+            var root = new Node3D { Name = "GuardRail" };
+            AddChild(root);
+            Texture2D grill = Assets.Texture("models/grill_64");
+            var railMat = Models.Mat(grill, new Color(0.72f, 0.80f, 0.92f), 0.45f);
+            var postMat = Models.Mat(Assets.Texture("models/tech_blue"), new Color(0.66f, 0.78f, 0.92f), 0.5f);
+            const float radius = 9.3f;
+            const float padY = -8f;
+            const float gapDeg = 42f; // total entry ramp opening, centred on local -Z
+            float start = 180f + gapDeg * 0.5f;
+            float sweep = 360f - gapDeg;
+            int segs = 24;
+            for (int i = 0; i < segs; i++)
+            {
+                float a0 = Mathf.DegToRad(start + sweep * i / segs);
+                float a1 = Mathf.DegToRad(start + sweep * (i + 1) / segs);
+                Vector3 p0 = new Vector3(Mathf.Sin(a0) * radius, 0f, Mathf.Cos(a0) * radius);
+                Vector3 p1 = new Vector3(Mathf.Sin(a1) * radius, 0f, Mathf.Cos(a1) * radius);
+                Vector3 mid = (p0 + p1) * 0.5f;
+                Vector3 d = p1 - p0;
+                float len = d.Length();
+                float yaw = Mathf.RadToDeg(Mathf.Atan2(d.X, d.Z));
+                for (int r = 0; r < 3; r++)
+                {
+                    float y = padY + 1.15f + r * 1.05f;
+                    var bar = Models.Box(root, new Vector3(0.20f, 0.20f, len + 0.08f),
+                        new Vector3(mid.X, y, mid.Z), railMat, new Vector3(0f, yaw, 0f));
+                    bar.Name = "Rail";
+                }
+                if (i % 2 == 0)
+                {
+                    var post = Models.Cyl(root, 0.24f, 0.28f, 4.3f,
+                        new Vector3(p0.X, padY + 2.15f, p0.Z), postMat);
+                    post.Name = "RailPost";
+                    var cap = Models.Sphere(root, 0.34f,
+                        new Vector3(p0.X, padY + 4.32f, p0.Z), railMat);
+                    cap.Name = "RailCap";
+                }
+            }
         }
     }
 }

@@ -1139,7 +1139,7 @@
   "verts": 40
  },
  "scenes/basealpha": {
-  "faces": 1120,
+  "faces": 875,
   "parts": 15,
   "scene": "scenes/basealpha.json",
   "source": "models/buildings/Basealpha.wssc"
@@ -1157,7 +1157,7 @@
   "source": "models/buildings/Loose.wssc"
  },
  "scenes/modbay": {
-  "faces": 305,
+  "faces": 242,
   "parts": 7,
   "scene": "scenes/modbay.json",
   "source": "models/buildings/ModBay.wssc"

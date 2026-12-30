@@ -29,9 +29,9 @@ namespace DarkOrbitPort.Entities
         public float Heading;
         public float Radius = 4f;
         public float Hp, MaxHp, Shield, MaxShield;
-        public float Detection = 45f, Chase = 60f, Firing = 30f, MaxVel = 20f, TurnVel = 150f, Accel = 60f;
-        public float FlankTime = 2f, ShootTime = 3f, ChargeVel = 40f, ChargeDelay = 2f, ChargeRecovery = 1f, BonkDamage = 10f;
-        public float RisingSpeed = 15f, TimeToHide = 2f, FallChance = 0.1f;
+        public float Detection = 45f, Chase = 60f, Firing = 30f, MaxVel = 20f, TurnVel = 275f, Accel = 30f, StrafeVel = 25f;
+        public float FlankTime = 5f, ShootTime = 4f, ChargeVel = 50f, ChargeDelay = 3.5f, ChargeRecovery = 2f, BonkDamage = 40f;
+        public float RisingSpeed = 10f, TimeToHide = 3f, FallChance = 0.25f;
         public int WeaponId;
         public ItemDef Weapon;
         public int Tier = 1;
@@ -51,12 +51,21 @@ namespace DarkOrbitPort.Entities
         private float _flankTimer;
         private float _shootTimer;
         private float _flankOffset;
+        private float _chargeTimer;
         private float _zigTimer;
         private float _zigOffset;
-        private Vector3 _drift;
-        private float _flankSide = 1f;
-        private float _chargeTimer;
-        private float _hideTimer;
+        // Original object/nme velocity: velVector (world XZ + Y) eases toward
+        // forward * setVel(CurSpeed) each tick, while active strafe impulses add
+        // sideways velocity to the same vector.  CurSpeed maps to setVel.
+        private float _velX, _velY, _velZ;
+        private float _desiredHeading;
+        private bool _fireReleased;
+        private Vector3 _targetLoc;
+        private float _recoverTimer;
+        private float _gasTimer;
+        private bool _hasRoamTarget;
+        private float _zapTimer;
+        private float _attackMotionTimer;
         private float _zapSoundCd;
         private float _hitFlash;
         private float _painCd;
@@ -113,21 +122,29 @@ namespace DarkOrbitPort.Entities
             Hp = MaxHp;
             MaxShield = Mathf.Max(0f, def.V("shieldHp", 0f) * hpMult);
             Shield = MaxShield;
-            Detection = def.V("detectionRange", 45f);
-            Chase = def.V("chaseRange", 60f);
-            Firing = def.V("firingRange", 30f);
-            MaxVel = def.V("maxVel", 20f);
-            TurnVel = def.V("turnVel", kind == EnemyKind.Turret ? 105f : 150f);
-            Accel = def.V("acceleration", Mathf.Max(20f, MaxVel * 2.5f));
-            FlankTime = def.V("flankTime", 2f);
+            // Original constructor defaults (nmeFighter/nmeBonker/nmeHider) with
+            // objects.cfg Script overrides.  Engine defaults: maxVel 30, turnVel
+            // 275 deg/s, acceleration 30, strafeVel 25, massAdjustment 1.
+            float dDetect = kind switch { EnemyKind.Fighter => 45f, EnemyKind.Bonker => 50f, EnemyKind.Hider => 20f, _ => 95f };
+            float dChase = kind switch { EnemyKind.Fighter => 90f, EnemyKind.Bonker => 80f, EnemyKind.Hider => 40f, _ => 140f };
+            float dFire = kind switch { EnemyKind.Fighter => 30f, EnemyKind.Bonker => 9f, EnemyKind.Hider => 10f, _ => 60f };
+            float dMaxVel = kind switch { EnemyKind.Hider => 15f, EnemyKind.Turret => 0f, _ => 30f };
+            Detection = def.V("detectionRange", dDetect);
+            Chase = def.V("chaseRange", dChase);
+            Firing = def.V("firingRange", dFire);
+            MaxVel = def.V("maxVel", dMaxVel);
+            TurnVel = def.V("turnVel", kind == EnemyKind.Turret ? 105f : 275f);
+            Accel = def.V("acceleration", 30f);
+            StrafeVel = def.V("strafeVel", 25f);
+            FlankTime = def.V("flankTime", 5f);
             ShootTime = def.V("shootTime", 4f);
-            ChargeVel = def.V("chargeVel", 45f);
-            ChargeDelay = def.V("chargeDelay", 2f);
-            ChargeRecovery = def.V("chargeRecoveryTime", 1f);
-            BonkDamage = def.V("bonkDamage", 15f);
-            RisingSpeed = def.V("risingSpeed", 15f);
-            TimeToHide = def.V("timeToHide", 2f);
-            FallChance = def.V("fallChance", 0.1f);
+            ChargeVel = def.V("chargeVel", 50f);
+            ChargeDelay = def.V("chargeDelay", 3.5f);
+            ChargeRecovery = def.V("chargeRecoveryTime", 2f);
+            BonkDamage = def.V("bonkDamage", 40f);
+            RisingSpeed = def.V("risingSpeed", 10f);
+            TimeToHide = def.V("timeToHide", 3f);
+            FallChance = def.V("fallChance", 0.25f);
             WeaponId = def.VI("primaryWeapon", 0);
             Weapon = gm.Items.Get(WeaponId);
 
@@ -156,21 +173,33 @@ namespace DarkOrbitPort.Entities
             };
             if (IsBossVariant) DisplayName = "Elite " + DisplayName;
 
+            // Original constructors start fighter/bonker timers at -1 (first AI tick
+            // launches the first flank/charge), and hider starts at playHeight then
+            // sinks underground through rise(false).
+            _flankTimer = -1f;
+            _shootTimer = -1f;
+            _flankOffset = kind == EnemyKind.Bonker ? (GD.Randf() * 50f + 30f) * (GD.Randf() < 0.5f ? -1f : 1f) : 0f;
+            _fireCd = 0f;
+            _chargeTimer = -1f;
+            _recoverTimer = 0f;
+            _gasTimer = 0f;
+            _hasRoamTarget = false;
+            _targetLoc = Pos;
+            _desiredHeading = Heading;
+            _velX = _velY = _velZ = 0f;
+            _fireReleased = false;
+            _zigTimer = -1f;
+            _zigOffset = 0f;
+            _zapTimer = -1f;
+            _attackMotionTimer = 0f;
             if (kind == EnemyKind.Hider)
             {
                 _st = St.Hidden;
-                _hideTimer = 0.5f + GD.Randf() * 1.5f;
-                Pos.Y = gm.Map.Ground(Pos.X, Pos.Z) - 6f;
+                Pos.Y = gm.Map.PlayHeight;
+                Awake = false;
             }
-            _flankTimer = Mathf.Max(1f, FlankTime) * (0.5f + GD.Randf());
-            _shootTimer = Mathf.Max(1.5f, ShootTime) * (0.5f + GD.Randf());
-            _flankSide = GD.Randf() < 0.5f ? -1f : 1f;
-            _flankOffset = _flankSide * (30f + GD.Randf() * 30f);
-            _fireCd = GD.Randf() * 1.2f;
-            _chargeTimer = GD.Randf() * ChargeDelay;
-            _drift = Vector3.Zero;
+            else _st = kind == EnemyKind.Bonker ? St.Idle : St.Chase;
             BuildVisual(gm);
-            _st = kind == EnemyKind.Hider ? _st : St.Chase;
             ApplyTransform();
         }
 
@@ -366,8 +395,6 @@ namespace DarkOrbitPort.Entities
             if (_chatterTimer < 0f) _chatterTimer = 6f + GD.Randf() * 4f;
             _chatterTimer -= dt;
             _fireCd -= dt;
-            _chargeTimer -= dt;
-            _hideTimer -= dt;
             _zapSoundCd -= dt;
             _painCd -= dt;
             if (_hitFlash > 0f) _hitFlash -= dt;
@@ -379,8 +406,6 @@ namespace DarkOrbitPort.Entities
 
             // Original nme.update: every enemy chatters every 6-10 s regardless of
             // whether it is awake, with a global limit of one chatter per second.
-            // The original distance curve keeps distant chatter audible (floor 10/127),
-            // so the player hears enemies long before the darkness reveals them.
             if (_chatterTimer <= 0f)
             {
                 _chatterTimer = 6f + GD.Randf() * 4f;
@@ -395,66 +420,77 @@ namespace DarkOrbitPort.Entities
                 }
             }
 
+            // Hider and Bonker run their original AI state machines continuously:
+            // Hider detects the player underground, Bonker wanders around its spawn.
+            if (Kind == EnemyKind.Hider)
+            {
+                UpdateHider(gm, dt, dist, playerAlive);
+                FinishKinematics(gm, dt);
+                Awake = _st != St.Hidden && _st != St.Waking;
+                Pos = gm.KeepEnemiesOutOfBays(Pos);
+                ApplyTransform();
+                UpdateBar();
+                return;
+            }
+            if (Kind == EnemyKind.Bonker)
+            {
+                UpdateBonker(gm, dt, dist, playerAlive);
+                Awake = _st != St.Idle || dist < Detection;
+                FinishKinematics(gm, dt);
+                Pos = gm.KeepEnemiesOutOfBays(Pos);
+                ApplyTransform();
+                UpdateBar();
+                return;
+            }
+            if (Kind == EnemyKind.Turret)
+            {
+                if (!Awake && playerAlive && dist < ActivationRange())
+                {
+                    Awake = true;
+                    string act = Def != null ? Def.Sound("activate") : null;
+                    if (!string.IsNullOrEmpty(act)) gm.PlayAt(act, Pos, 1f, 0f);
+                }
+                if (Awake) UpdateTurret(gm, dt, dist, playerAlive);
+                ApplyTransform();
+                UpdateBar();
+                return;
+            }
+
+            // Fighter: original nmeFighter aiState 0 waits for detectionRange,
+            // then chases while within chaseRange; leaving chaseRange drops back to
+            // state 0 (targetAction 5, setVel=0) and it coasts to a stop.
             if (!Awake)
             {
                 if (playerAlive && dist < ActivationRange())
                 {
                     Awake = true;
-                    // Original nmeFighter/nmeBonker play the activate sound when they
-                    // first notice the player; Hider plays it when it starts to rise.
-                    if (Kind != EnemyKind.Hider && Def != null)
+                    _st = St.Chase;
+                    _flankTimer = -1f;
+                    _shootTimer = -1f;
+                    _fireReleased = false;
+                    if (Def != null)
                     {
                         string activate = Def.Sound("activate");
-                        if (!string.IsNullOrEmpty(activate))
-                            gm.PlayAt(activate, Pos, 1f, 0f);
+                        if (!string.IsNullOrEmpty(activate)) gm.PlayAt(activate, Pos, 1f, 0f);
                     }
                 }
                 else
                 {
-                    if (Kind == EnemyKind.Hider)
-                    {
-                        float groundY = gm.Map.Ground(Pos.X, Pos.Z) - 6f;
-                        if (_st == St.Hidden || _st == St.Waking)
-                        {
-                            _st = St.Hidden;
-                            Pos.Y = groundY;
-                        }
-                        else
-                        {
-                            // Sink smoothly back underground instead of teleporting.
-                            Pos.Y = Mathf.MoveToward(Pos.Y, groundY, Mathf.Max(4f, RisingSpeed) * dt);
-                            CurSpeed = Mathf.MoveToward(CurSpeed, 0f, Accel * dt);
-                            Pos += Forward * CurSpeed * dt + _drift * dt;
-                            _drift = Vector3.Zero;
-                            if (Pos.Y <= groundY + 0.05f)
-                            {
-                                Pos.Y = groundY;
-                                _st = St.Hidden;
-                                CurSpeed = 0f;
-                                _hideTimer = 1f + GD.Randf();
-                            }
-                        }
-                    }
-                    else
-                    {
-                        // Deactivated ships coast to a stop like original targetAction 5.
-                        CurSpeed = Mathf.MoveToward(CurSpeed, 0f, Accel * dt);
-                        if (Mathf.Abs(CurSpeed) > 0.01f) Pos += Forward * CurSpeed * dt;
-                        _drift = Vector3.Zero;
-                    }
+                    _desiredHeading = Heading;
+                    FinishKinematics(gm, dt);
                     Pos = gm.KeepEnemiesOutOfBays(Pos);
                     ApplyTransform();
                     UpdateBar();
                     return;
                 }
             }
-
-            switch (Kind)
+            UpdateFighter(gm, dt, dist, playerAlive);
+            FinishKinematics(gm, dt);
+            if (dist > Chase && _hitFlash <= 0f && playerAlive)
             {
-                case EnemyKind.Fighter: UpdateFighter(gm, dt, dist, playerAlive); break;
-                case EnemyKind.Bonker: UpdateBonker(gm, dt, dist, playerAlive); break;
-                case EnemyKind.Hider: UpdateHider(gm, dt, dist, playerAlive); break;
-                case EnemyKind.Turret: UpdateTurret(gm, dt, dist, playerAlive); break;
+                Awake = false;
+                _desiredHeading = Heading;
+                _fireReleased = true;
             }
             Pos = gm.KeepEnemiesOutOfBays(Pos);
             ApplyTransform();
@@ -472,29 +508,55 @@ namespace DarkOrbitPort.Entities
             return false;
         }
 
-        private void Steer(float desiredHeading, float speedTarget, float dt)
+        // ------------------------------------------------------------ original kinematics
+
+        private void Accelerate(int dir, float minV, float maxV, float dt)
         {
-            float delta = DeltaAngle(Heading, desiredHeading);
-            float maxTurn = TurnVel * dt;
-            Heading = Wrap360(Heading + Mathf.Clamp(delta, -maxTurn, maxTurn));
-            CurSpeed = Mathf.MoveToward(CurSpeed, speedTarget, Accel * dt);
-            // Original enemies combine forward setVel with sideways velVector
-            // (strafe impulses) and keep that inertia for a short time.
-            Pos += (Forward * CurSpeed + _drift) * dt;
-            float dl = _drift.Length();
-            if (dl > 0.001f)
-                _drift = _drift.MoveToward(Vector3.Zero, (dl * 2.4f + 1.5f) * dt);
+            // nme.accelerate: setVel += e_acceleration * hull.massAdjustment * dt * dir
+            CurSpeed += Accel * dt * dir;
+            if (CurSpeed > maxV) CurSpeed = maxV;
+            if (CurSpeed < minV) CurSpeed = minV;
         }
 
-        private void Strafe(float amount, float dt)
+        private void Accelerate(int dir, float dt) => Accelerate(dir, -15f, MaxVel, dt);
+
+        private void StrafeDir(int dir, float dt)
         {
-            if (Mathf.Abs(amount) < 0.01f) return;
+            // nme.strafe: left vector (-cos,0,sin) for dir<0, right (cos,0,-sin)
+            // for dir>=0; adds e_strafeVel * dt directly to velVector.
             float r = Mathf.DegToRad(Heading);
-            var right = new Vector3(Mathf.Cos(r), 0f, -Mathf.Sin(r));
-            _drift += right * Mathf.Clamp(amount, -1f, 1f) * Mathf.Max(10f, MaxVel * 0.9f) * 2.4f * dt;
-            float cap = Mathf.Max(18f, MaxVel * 1.1f);
-            float dl = _drift.Length();
-            if (dl > cap) _drift = _drift.Normalized() * cap;
+            float cs = MathF.Cos(r), sn = MathF.Sin(r);
+            if (dir < 0) { _velX += -cs * StrafeVel * dt; _velZ += sn * StrafeVel * dt; }
+            else { _velX += cs * StrafeVel * dt; _velZ += -sn * StrafeVel * dt; }
+        }
+
+        private void FinishKinematics(GameManager gm, float dt)
+        {
+            // nme.update: clamp heading turn by hull.massAdjustment * turnVel * dt,
+            // then nme.update decelerates setVel by acceleration * dt * 0.5.
+            _desiredHeading = Wrap360(_desiredHeading);
+            float delta = DeltaAngle(Heading, _desiredHeading);
+            float maxTurn = TurnVel * dt;
+            if (MathF.Abs(delta) <= maxTurn) Heading = _desiredHeading;
+            else Heading = Wrap360(Heading + MathF.Sign(delta) * maxTurn);
+
+            float dec = Accel * dt * 0.5f;
+            if (CurSpeed > dec) CurSpeed -= dec;
+            else if (CurSpeed < -dec) CurSpeed += dec;
+            else CurSpeed = 0f;
+
+            // object.update: velVector.x += (sin(h)*setVel - velVector.x) * tFloat
+            //                velVector.z += (cos(h)*setVel - velVector.z) * tFloat
+            // then position += velVector * dt.  This gives the smooth momentum arcs.
+            float k = Mathf.Min(1f, dt);
+            float hr = Mathf.DegToRad(Heading);
+            _velX += (MathF.Sin(hr) * CurSpeed - _velX) * k;
+            _velZ += (MathF.Cos(hr) * CurSpeed - _velZ) * k;
+            if (_velX * _velX + _velZ * _velZ < 0.0001f) { _velX = 0f; _velZ = 0f; }
+            Pos.X += _velX * dt;
+            Pos.Z += _velZ * dt;
+            Pos.Y += _velY * dt;
+            ClampWorld(gm);
         }
 
         private void ClampWorld(GameManager gm)
@@ -517,263 +579,401 @@ namespace DarkOrbitPort.Entities
             gm.SpawnEnemyProjectile(from, dir, speed, Weapon.Damage * DmgMult, Weapon, 1.0f, life);
         }
 
+        private void TryFireGun(GameManager gm, float spreadDeg = 2.5f)
+        {
+            if (Weapon == null || Weapon.IsBeamWeapon || WeaponId == 702) return;
+            if (_fireCd > 0f) return;
+            FireGunAtPlayer(gm, gm.Player.Pos, spreadDeg);
+            float interval = Weapon.Delay > 0f ? Weapon.Delay / 1000f : 1f;
+            _fireCd = Mathf.Max(0.15f, interval) * (0.85f + GD.Randf() * 0.3f);
+            string snd = Def != null ? Def.Sound("attack") : null;
+            if (!string.IsNullOrEmpty(snd)) gm.PlayAt(snd, Pos, 1f, 0f);
+        }
+
+        // ------------------------------------------------------------ nmeFighter
+
         private void UpdateFighter(GameManager gm, float dt, float dist, bool playerAlive)
         {
-            if (!playerAlive)
+            if (!playerAlive) { _desiredHeading = Heading; return; }
+            Vector3 playerPos = gm.Player.Pos;
+            bool beam = Weapon != null && (Weapon.IsBeamWeapon || WeaponId == 702);
+            float toPlayer = HeadingTo(Pos, playerPos);
+            _desiredHeading = toPlayer;
+            float tFloat = DeltaAngle(Heading, toPlayer);
+
+            if (_shootTimer <= 0f)
             {
-                Steer(Heading + 25f, MaxVel * 0.3f, dt);
-                ClampWorld(gm);
-                return;
-            }
-            float toPlayer = HeadingTo(Pos, gm.Player.Pos);
-            float aimDelta = DeltaAngle(Heading, toPlayer);
-            float faceDelta = MathF.Abs(aimDelta);
-            bool shooting = _shootTimer > 0f;
-            if (shooting)
-            {
-                _shootTimer -= dt;
-                // Original nmeFighter shooting phase: face the target, strafe to align
-                // when off-axis, keep firing range and close or open to it.
-                if (faceDelta >= 15f) Strafe(MathF.Sign(aimDelta) * Mathf.Min(1f, faceDelta / 45f), dt);
-                float speed = dist > Firing ? MaxVel
-                    : (dist < Firing * 0.577f ? 0f : MaxVel * 0.55f);
-                Steer(toPlayer, speed, dt);
+                // Flank phase: release fire, orbit at fFlankOffset for 2.5-7.5 s,
+                // strafe into the turn when nearly aligned, accelerate at full.
+                if (!_fireReleased)
+                {
+                    _fireReleased = true;
+                    if (!beam) TryFireGun(gm);
+                }
+                _flankTimer -= dt;
+                if (_flankTimer <= 0f)
+                    _shootTimer = Mathf.Max(0.5f, ShootTime) * (GD.Randf() + 0.5f);
+                if (MathF.Abs(tFloat) < 15f) StrafeDir(-(int)tFloat, dt);
+                _desiredHeading = toPlayer + _flankOffset;
+                Accelerate(1, -15f, MaxVel, dt);
             }
             else
             {
-                // Original nmeFighter flank phase: fly at a 30-60 degree offset around
-                // the player at full speed, strafing into the turn, then shoot again.
-                _flankTimer -= dt;
-                if (_flankTimer <= 0f)
+                _shootTimer -= dt;
+                if (_shootTimer <= 0f && gm.Player.CurSpeed > 10f)
                 {
-                    _shootTimer = Mathf.Max(1.5f, ShootTime) * (0.5f + GD.Randf());
-                    _flankTimer = Mathf.Max(1f, FlankTime) * (0.5f + GD.Randf());
-                    _flankSide = -_flankSide;
-                    _flankOffset = _flankSide * (30f + GD.Randf() * 30f);
+                    _shootTimer = -1f;
+                    _flankTimer = Mathf.Max(0.5f, FlankTime) * (GD.Randf() + 0.5f);
+                    _flankOffset = (GD.Randf() * 30f + 30f) * (GD.Randf() < 0.5f ? -1f : 1f);
                 }
-                float desired = toPlayer + _flankOffset;
-                if (Mathf.Abs(DeltaAngle(Heading, desired)) < 15f)
-                    Strafe(-Mathf.Clamp(aimDelta / 30f, -1f, 1f) * 0.75f, dt);
-                Steer(desired, MaxVel, dt);
+                bool clear = !TerrainBetween(gm, Pos, playerPos);
+                if (tFloat < 15f && tFloat > -15f && clear)
+                {
+                    _fireReleased = false;
+                    if (!beam) TryFireGun(gm);
+                }
+                else if (!_fireReleased)
+                {
+                    _fireReleased = true;
+                    if (!beam) TryFireGun(gm);
+                }
+                if (MathF.Abs(tFloat) >= 15f) StrafeDir((int)tFloat, dt);
+                else if (dist > Firing) Accelerate(1, -15f, MaxVel, dt);
+                else if (dist < Firing / Mathf.Sqrt(3f)) Accelerate(-1, -15f, MaxVel, dt);
             }
-            ClampWorld(gm);
 
-            if (dist > Chase && _hitFlash <= 0f)
+            if (beam && dist <= Firing && MathF.Abs(tFloat) < 22f && !TerrainBetween(gm, Pos, playerPos))
             {
-                Awake = false;
-                CurSpeed = 0f;
-                _drift = Vector3.Zero;
-                return;
-            }
-            if (Weapon != null && (Weapon.IsBeamWeapon || WeaponId == 702))
-            {
-                // Fusion beam fighter: continuous damage while the player is in the cone.
-                if (dist <= Firing && faceDelta < 22f && !TerrainBetween(gm, Pos, gm.Player.Pos))
+                gm.Player.HitFor(Weapon.Damage * 0.35f * DmgMult * dt, gm);
+                gm.SpawnBeam(Pos + Forward * Radius * 0.6f + Vector3.Up, playerPos + Vector3.Up, new Color(1f, 0.5f, 0.25f), 0.3f);
+                if (_zapSoundCd <= 0f)
                 {
-                    gm.Player.HitFor(Weapon.Damage * 0.35f * DmgMult * dt, gm);
-                    gm.SpawnBeam(Pos + Forward * Radius * 0.6f + Vector3.Up, gm.Player.Pos + Vector3.Up, new Color(1f, 0.5f, 0.25f), 0.3f);
-                    if (_zapSoundCd <= 0f)
-                    {
-                        _zapSoundCd = 0.5f;
-                        gm.PlayAt("sounds/weapons/beam", Pos, 1f, 0f);
-                    }
+                    _zapSoundCd = 0.5f;
+                    gm.PlayAt("sounds/weapons/beam", Pos, 1f, 0f);
                 }
-                return;
-            }
-            if (dist <= Firing && faceDelta < 15f && _fireCd <= 0f && !TerrainBetween(gm, Pos, gm.Player.Pos))
-            {
-                FireGunAtPlayer(gm, gm.Player.Pos);
-                _fireCd = Mathf.Max(0.3f, (Weapon.Delay > 0f ? Weapon.Delay / 1000f : 1f)) * (0.85f + GD.Randf() * 0.3f);
-                gm.PlayAt(Def.Sound("attack"), Pos, 1f, 0f);
             }
         }
+
+        // ------------------------------------------------------------ nmeBonker
 
         private void UpdateBonker(GameManager gm, float dt, float dist, bool playerAlive)
         {
             Vector3 playerPos = gm.Player.Pos;
+            float distSq = dist * dist;
             switch (_st)
             {
                 case St.Idle:
-                    _st = St.Chase;
-                    break;
-                case St.Chase:
-                    if (!playerAlive) { Steer(Heading + 20f, 0f, dt); ClampWorld(gm); break; }
+                {
+                    if (playerAlive && distSq < Detection * Detection)
                     {
-                        float desired = HeadingTo(Pos, playerPos);
-                        float speed = dist > Mathf.Max(10f, Firing) ? MaxVel : 0f;
-                        Steer(desired, speed, dt);
-                        ClampWorld(gm);
-                        float chargeRange = Def.V("chargeRange", 0f);
-                        float triggerDist = chargeRange > 0f ? chargeRange : Mathf.Max(Firing + 20f, Detection * 0.85f);
-                        if ((dist < triggerDist || dist < Radius + 22f) && _chargeTimer <= 0f && MathF.Abs(DeltaAngle(Heading, desired)) < 35f)
+                        _st = St.Chase;
+                        _t = 0f;
+                        _chargeTimer = -1f;
+                        _hasRoamTarget = false;
+                        if (Def != null)
                         {
+                            string act = Def.Sound("activate");
+                            if (!string.IsNullOrEmpty(act)) gm.PlayAt(act, Pos, 1f, 0f);
+                        }
+                        break;
+                    }
+                    if (GD.Randf() < dt)
+                    {
+                        _targetLoc = new Vector3(
+                            Pos.X + GD.Randf() * 20f - 10f,
+                            Pos.Y,
+                            Pos.Z + GD.Randf() * 20f - 10f);
+                        _hasRoamTarget = true;
+                    }
+                    if (_hasRoamTarget)
+                    {
+                        _desiredHeading = HeadingTo(Pos, _targetLoc);
+                        float td = DeltaAngle(Heading, _desiredHeading);
+                        if (!CheckBonk(gm, distSq, td))
+                        {
+                            if (td < 5f && td > -5f) Accelerate(1, -15f, MaxVel, dt);
+                            else Accelerate(-1, -15f, MaxVel, dt);
+                        }
+                    }
+                    else
+                    {
+                        // targetAction 5: gentle station-keeping wiggle, setVel stays near 0.
+                        CurSpeed += (GD.Randf() * 2f - 1f) * 0.5f;
+                        _desiredHeading += GD.Randf() * 5f - 2.5f;
+                    }
+                    break;
+                }
+                case St.Chase: // original aiState 3: circle approach at targetDir offset
+                {
+                    if (playerAlive && distSq <= Chase * Chase)
+                    {
+                        _chargeTimer -= dt;
+                        if (_chargeTimer <= 0f)
+                        {
+                            _chargeTimer = ChargeDelay;
+                            _flankOffset = GD.Randf() * 90f - 45f;
                             _st = St.Charge;
-                            _t = 0f;
-                            CurSpeed = Mathf.Max(CurSpeed, MaxVel);
-                            gm.PlayAt(Def.Sound("attack"), Pos, 1f, 0f);
+                            _targetLoc = playerPos;
+                            _gasTimer = 1.5f;
+                            break;
                         }
-                        if (dist > Chase && _hitFlash <= 0f)
+                        _desiredHeading = Wrap360(HeadingTo(Pos, playerPos) + _flankOffset);
+                        float td = DeltaAngle(Heading, _desiredHeading);
+                        if (!CheckBonk(gm, distSq, td))
                         {
-                            Awake = false;
-                            CurSpeed = 0f;
-                            _drift = Vector3.Zero;
+                            if (td < 5f && td > -5f) Accelerate(1, -15f, MaxVel, dt);
+                            else Accelerate(-1, -15f, MaxVel, dt);
                         }
                     }
+                    else
+                    {
+                        _st = St.Idle;
+                        _hasRoamTarget = false;
+                        _desiredHeading = Heading;
+                    }
                     break;
-                case St.Charge:
-                    _t += dt;
-                    if (playerAlive)
+                }
+                case St.Charge: // original aiState 1: accelerate at targetLoc up to chargeVel
+                {
+                    if (!playerAlive || distSq > Chase * Chase)
                     {
-                        float des = HeadingTo(Pos, playerPos);
-                        Heading = Wrap360(Heading + Mathf.Clamp(DeltaAngle(Heading, des), -40f * dt, 40f * dt));
+                        _st = St.Idle;
+                        _hasRoamTarget = false;
+                        _desiredHeading = Heading;
+                        break;
                     }
-                    CurSpeed = Mathf.MoveToward(CurSpeed, Mathf.Max(ChargeVel, MaxVel), Mathf.Max(20f, Accel) * dt);
-                    Pos += (Forward * CurSpeed + _drift) * dt;
-                    _drift = _drift.MoveToward(Vector3.Zero, (_drift.Length() * 2.5f + 1f) * dt);
-                    ClampWorld(gm);
-                    if (playerAlive && dist < Radius + 3.4f)
-                    {
-                        gm.Player.HitFor(BonkDamage * DmgMult, gm);
-                        Vector3 away = (playerPos - Pos);
-                        away.Y = 0f;
-                        if (away.LengthSquared() < 0.01f) away = -Forward;
-                        gm.Player.Knockback(away.Normalized() * 34f + Forward * 12f);
-                        gm.ExplosionFx(gm.Player.Pos, 5f, 1.2f);
-                        gm.Audio.Play("sounds/collision/hit2", 0.55f, 0.12f);
-                        _st = St.Recover;
-                        _t = 0f;
-                        _chargeTimer = ChargeDelay;
-                    }
-                    else if (_t > 2.4f)
+                    if (_recoverTimer > 0f)
                     {
                         _st = St.Recover;
-                        _t = 0f;
-                        _chargeTimer = ChargeDelay;
+                        break;
+                    }
+                    if ((playerPos - _targetLoc).LengthSquared() > 600f)
+                    {
+                        _st = St.Chase;
+                        break;
+                    }
+                    _desiredHeading = HeadingTo(Pos, _targetLoc);
+                    float tFloat = DeltaAngle(Heading, _desiredHeading);
+                    if (MathF.Abs(tFloat) >= 5f || distSq <= Firing * Firing)
+                    {
+                        TryFireGun(gm);
+                        if (!CheckBonk(gm, distSq, tFloat)) Accelerate(-1, -15f, MaxVel, dt);
+                    }
+                    else
+                    {
+                        Accelerate(1, 0f, ChargeVel, dt);
+                        if (Weapon == null || MathF.Abs(tFloat) >= 4.5f)
+                        {
+                            _gasTimer = 1.5f;
+                        }
+                        else if (_gasTimer > 0f)
+                        {
+                            TryFireGun(gm);
+                            _gasTimer -= dt;
+                            if (_gasTimer <= 0f)
+                            {
+                                _st = St.Chase;
+                                _chargeTimer = 1.0f;
+                            }
+                        }
+                    }
+                    if ((_targetLoc - Pos).LengthSquared() < 200f)
+                    {
+                        _st = St.Chase;
                     }
                     break;
-                case St.Recover:
-                    _t += dt;
-                    CurSpeed = Mathf.MoveToward(CurSpeed, 0f, Mathf.Max(20f, Accel) * 1.5f * dt);
-                    Heading = Wrap360(Heading + 50f * dt * _flankSide);
-                    Pos += (Forward * CurSpeed + _drift) * dt;
-                    _drift = _drift.MoveToward(Vector3.Zero, (_drift.Length() * 2.5f + 1f) * dt);
-                    ClampWorld(gm);
-                    if (_t >= ChargeRecovery) _st = St.Chase;
+                }
+                case St.Recover: // original aiState 2: setVel = 0 while recoveryTimeLeft counts down
+                {
+                    _recoverTimer -= dt;
+                    _desiredHeading = Heading;
+                    CurSpeed = 0f;
+                    if (_recoverTimer <= 0f)
+                    {
+                        _recoverTimer = 0f;
+                        _st = St.Chase;
+                        _chargeTimer = ChargeDelay;
+                        _gasTimer = 0f;
+                    }
                     break;
+                }
+            }
+        }
+
+        private bool CheckBonk(GameManager gm, float distSq, float tFloat)
+        {
+            if (distSq > Firing * Firing || tFloat >= 75f || tFloat <= -75f) return false;
+            gm.Player.HitFor(BonkDamage * DmgMult, gm);
+            gm.ExplosionFx(gm.Player.Pos, 5f, 1.2f);
+            gm.Audio.Play("sounds/collision/hit2", 0.55f, 0.12f);
+            _recoverTimer = ChargeRecovery;
+            _st = St.Recover;
+            _desiredHeading = Heading;
+            return true;
+        }
+
+        // ------------------------------------------------------------ nmeHider
+
+        private void Rise(bool up, GameManager gm, float dt)
+        {
+            if (!up)
+            {
+                float ground = gm.Map.Ground(Pos.X, Pos.Z);
+                if (ground < (Pos.Y - 2f) - RisingSpeed * dt)
+                {
+                    _velY -= RisingSpeed * dt;
+                    if (_velY < -RisingSpeed) _velY = -RisingSpeed;
+                    return;
+                }
+                if (_st != St.Waking) _st = St.Hidden;
+                _velY = 0f;
+                return;
+            }
+            float targetY = gm.Player.Pos.Y;
+            if (MathF.Abs(targetY - Pos.Y) < 0.0001f) return;
+            if (targetY > Pos.Y + RisingSpeed * dt)
+            {
+                _velY += RisingSpeed * dt;
+                if (_velY > RisingSpeed) _velY = RisingSpeed;
+            }
+            else
+            {
+                Pos.Y = targetY;
+                _velY = 0f;
             }
         }
 
         private void UpdateHider(GameManager gm, float dt, float dist, bool playerAlive)
         {
-            float ground = gm.Map.Ground(Pos.X, Pos.Z);
+            Vector3 playerPos = gm.Player.Pos;
+            float distSq = dist * dist;
+            if (_st != St.Hidden && _st != St.Sinking && (!playerAlive || distSq > Chase * Chase))
+                _st = St.Sinking;
             switch (_st)
             {
-                case St.Idle:
-                    _st = St.Hidden;
-                    _hideTimer = 0.6f + GD.Randf();
-                    break;
                 case St.Hidden:
-                    Pos.Y = ground - 6f;
-                    CurSpeed = 0f;
-                    _drift = Vector3.Zero;
-                    // Original nmeHider: when the player enters detectionRange, wait
-                    // timeToHide * (0.5..1.5) underground, then play the activate sound
-                    // and rise.  The sound comes before the enemy is visible.
-                    if (_hideTimer <= 0f && playerAlive && dist < Detection)
+                    Rise(false, gm, dt);
+                    if (playerAlive && distSq <= Detection * Detection)
                     {
                         _st = St.Waking;
-                        _t = Mathf.Max(0.4f, TimeToHide) * (0.5f + GD.Randf());
+                        _t = TimeToHide * (GD.Randf() + 0.5f);
+                        CurSpeed = 0f;
+                    }
+                    else
+                    {
+                        // targetAction 4/5: prowl underground toward random points.
+                        if (GD.Randf() < dt)
+                        {
+                            _targetLoc = new Vector3(
+                                Pos.X + GD.Randf() * 20f - 10f,
+                                Pos.Y,
+                                Pos.Z + GD.Randf() * 20f - 10f);
+                            _hasRoamTarget = true;
+                        }
+                        if (_hasRoamTarget)
+                        {
+                            _desiredHeading = HeadingTo(Pos, _targetLoc);
+                            float td = DeltaAngle(Heading, _desiredHeading);
+                            if (td < 5f && td > -5f) Accelerate(1, -15f, MaxVel, dt);
+                            else Accelerate(-1, -15f, MaxVel, dt);
+                        }
+                        else
+                        {
+                            CurSpeed += (GD.Randf() * 2f - 1f) * 0.5f;
+                            _desiredHeading += GD.Randf() * 5f - 2.5f;
+                        }
                     }
                     break;
                 case St.Waking:
-                    Pos.Y = ground - 6f;
-                    CurSpeed = 0f;
+                    Rise(false, gm, dt);
+                    _desiredHeading = Heading;
                     _t -= dt;
-                    if (_t <= 0f)
+                    if (_t < 0f)
                     {
                         _st = St.Rising;
+                        _zigTimer = -1f;
+                        _fireReleased = false;
                         if (gm != null && gm.Audio != null && Def != null)
                         {
                             string activate = Def.Sound("activate");
                             if (!string.IsNullOrEmpty(activate)) gm.PlayAt(activate, Pos, 1f, 0f);
                         }
+                        goto case St.Rising;
                     }
                     break;
                 case St.Rising:
-                    Pos.Y = Mathf.MoveToward(Pos.Y, gm.Map.PlayHeight, Mathf.Max(4f, RisingSpeed) * dt);
-                    if (Pos.Y >= gm.Map.PlayHeight - 0.05f)
+                    if (distSq <= Chase * Chase)
                     {
-                        Pos.Y = gm.Map.PlayHeight;
-                        _st = St.Hover;
-                        _zigTimer = 0f;
-                        _zigOffset = 0f;
-                        CurSpeed = 0f;
-                        _fireCd = 0f;
+                        Rise(true, gm, dt);
+                        if (distSq < Firing * Firing && MathF.Abs(Pos.Y - playerPos.Y) < 0.05f)
+                        {
+                            _st = St.Hover;
+                            _zapTimer = -1f;
+                            _attackMotionTimer = 0f;
+                        }
+                        else
+                        {
+                            _zigTimer -= dt;
+                            if (_zigTimer <= 0f)
+                            {
+                                _zigOffset = Wrap360(HeadingTo(Pos, playerPos) + (GD.Randf() * 60f - 30f));
+                                _zigTimer = GD.Randf() * 1.5f + 1.5f;
+                            }
+                            _desiredHeading = _zigOffset;
+                            float td = DeltaAngle(Heading, _desiredHeading);
+                            if (td < 5f && td > -5f) Accelerate(1, -15f, MaxVel, dt);
+                            else Accelerate(-1, -15f, MaxVel, dt);
+                        }
                     }
+                    else _st = St.Sinking;
                     break;
                 case St.Hover:
-                    if (!playerAlive)
+                    if (distSq <= Firing * Firing)
                     {
-                        Steer(Heading + 25f, MaxVel * 0.25f, dt);
-                    }
-                    else
-                    {
-                        float toPlayer = HeadingTo(Pos, gm.Player.Pos);
-                        float aimDelta = DeltaAngle(Heading, toPlayer);
-                        float faceDelta = MathF.Abs(aimDelta);
-                        if (dist <= Firing)
+                        Rise(true, gm, dt);
+                        _desiredHeading = HeadingTo(Pos, playerPos);
+                        float tFloat = DeltaAngle(Heading, _desiredHeading);
+                        if (distSq < (Firing * Firing) / 2f) Accelerate(-1, -15f, MaxVel, dt);
+                        _zapTimer -= dt;
+                        bool clear = !TerrainBetween(gm, Pos, playerPos);
+                        if (_zapTimer < 0f && tFloat > -30f && tFloat < 30f && clear)
                         {
-                            // Original state 3: close on the target and fire lightning.
-                            float speed = dist < Firing * 0.5f ? -MaxVel * 0.25f : 0f;
-                            Steer(toPlayer, speed, dt);
-                            if (faceDelta < 32f && Weapon != null && !TerrainBetween(gm, Pos, gm.Player.Pos))
+                            if (_attackMotionTimer <= 0f)
                             {
-                                float dps = Weapon.Damage * 0.5f * DmgMult;
-                                gm.Player.HitFor(dps * dt, gm);
-                                gm.SpawnBeam(Pos + Forward * Radius * 0.5f + new Vector3(0f, 1.4f, 0f), gm.Player.Pos + new Vector3(0f, 1f, 0f), new Color(0.65f, 0.85f, 1f), 0.4f);
-                                if (_zapSoundCd <= 0f)
+                                _attackMotionTimer = 0.55f;
+                            }
+                            else
+                            {
+                                _attackMotionTimer -= dt;
+                                if (_attackMotionTimer <= 0.05f)
                                 {
-                                    _zapSoundCd = 0.55f;
-                                    gm.PlayAt("sounds/weapons/lightning", Pos, 1f, 0f);
+                                    float dps = (Weapon != null ? Weapon.Damage : 20f) * 0.5f * DmgMult;
+                                    gm.Player.HitFor(dps * dt, gm);
+                                    gm.SpawnBeam(Pos + Forward * Radius * 0.5f + new Vector3(0f, 1.4f, 0f),
+                                        playerPos + new Vector3(0f, 1f, 0f), new Color(0.65f, 0.85f, 1f), 0.4f);
+                                    if (_zapSoundCd <= 0f)
+                                    {
+                                        _zapSoundCd = 0.55f;
+                                        gm.PlayAt("sounds/weapons/lightning", Pos, 1f, 0f);
+                                    }
                                 }
+                            }
+                            if (_zapTimer < -2.5f - GD.Randf() * 2f)
+                            {
+                                _zapTimer = GD.Randf() * 2f + 1.5f;
+                                _attackMotionTimer = 0f;
                             }
                         }
                         else
                         {
-                            // Original state 2: zigzag approach, heading to target +/-30 deg,
-                            // picking a new zigzag angle every 1.5-3.0 s.
-                            _zigTimer -= dt;
-                            if (_zigTimer <= 0f)
-                            {
-                                _zigTimer = 1.5f + GD.Randf() * 1.5f;
-                                _zigOffset = GD.Randf() * 60f - 30f;
-                            }
-                            float desired = toPlayer + _zigOffset;
-                            if (Mathf.Abs(DeltaAngle(Heading, desired)) < 15f)
-                                Strafe(-Mathf.Clamp(aimDelta / 35f, -1f, 1f) * 0.65f, dt);
-                            Steer(desired, MaxVel, dt);
+                            _attackMotionTimer = 0f;
                         }
                     }
-                    ClampWorld(gm);
-                    if (dist > Chase && _hitFlash <= 0f)
-                    {
-                        _st = St.Sinking;
-                    }
+                    else _st = St.Rising;
                     break;
                 case St.Sinking:
-                    CurSpeed = Mathf.MoveToward(CurSpeed, 0f, Accel * dt);
-                    Pos += (Forward * CurSpeed + _drift) * dt;
-                    _drift = _drift.MoveToward(Vector3.Zero, (_drift.Length() * 2.5f + 1f) * dt);
-                    Pos.Y -= Mathf.Max(4f, RisingSpeed) * dt;
-                    if (Pos.Y <= ground - 6f)
-                    {
-                        Pos.Y = ground - 6f;
-                        CurSpeed = 0f;
-                        _drift = Vector3.Zero;
-                        _st = St.Hidden;
-                        _hideTimer = 1.4f + GD.Randf() * 1.6f;
-                        Awake = false;
-                    }
+                    _desiredHeading = Heading;
+                    Rise(false, gm, dt);
                     break;
             }
         }

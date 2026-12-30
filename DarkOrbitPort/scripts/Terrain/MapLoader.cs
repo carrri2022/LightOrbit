@@ -122,6 +122,7 @@ namespace DarkOrbitPort.Terrain
         }
 
         /// <summary>Highest terrain height in a disc around (x,z), or -9999 when no terrain is visible there.</summary>
+        /// <summary>Highest terrain height inside one face tile around (x,z), used for local pad clearance.</summary>
         public float MaxTerrainAround(float x, float z, float radius, float step = 5f)
         {
             float best = -9999f;
@@ -141,9 +142,10 @@ namespace DarkOrbitPort.Terrain
         }
 
         /// <summary>
-        /// Raises a map object just enough that its local floor (localFloorY) sits at least
-        /// `clearance` above the highest terrain in its footprint, without lowering objects
-        /// that are already placed high enough by the map author.
+        /// Raises a map object only when terrain inside its own footprint would cover
+        /// the authored local floor/pad.  Objects that already sit high enough keep
+        /// their exact map Y (1:1 TMAPOBJECT position); the check never uses the
+        /// distant hillside, so buildings are not lifted onto a floating pedestal.
         /// </summary>
         public float StructureY(MapObject o, float footprintRadius, float localFloorY, float clearance = 1f)
         {
@@ -152,6 +154,9 @@ namespace DarkOrbitPort.Terrain
             if (ground > -9000f) y = MathF.Max(y, ground + clearance - localFloorY);
             return y;
         }
+
+        /// <summary>Local clearing radius used by the repair bay and its landing pad.</summary>
+        public const float BayFootprintRadius = 20f;
 
         /// <summary>True when terrain rises to the flight plane and blocks ships (port of the player death check).</summary>
         public bool TerrainBlocks(float x, float z, float altitude)

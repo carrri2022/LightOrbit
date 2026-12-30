@@ -490,24 +490,11 @@ namespace DarkOrbitPort.Entities
             next.X = Mathf.Clamp(next.X, 4f, gm.Map.WorldWidth - 4f);
             next.Z = Mathf.Clamp(next.Z, 4f, gm.Map.WorldHeight - 4f);
             next.Y = Pos.Y;
-            if (gm.Map.TerrainBlocks(next.X, next.Z, Pos.Y))
-            {
-                bool xOk = !gm.Map.TerrainBlocks(next.X, Pos.Z, Pos.Y);
-                bool zOk = !gm.Map.TerrainBlocks(Pos.X, next.Z, Pos.Y);
-                if (xOk && !zOk) { next.Z = Pos.Z; Velocity = new Vector3(Velocity.X, 0f, 0f); }
-                else if (zOk && !xOk) { next.X = Pos.X; Velocity = new Vector3(0f, 0f, Velocity.Z); }
-                else { next.X = Pos.X; next.Z = Pos.Z; Velocity = Vector3.Zero; }
-                if (CurSpeed > 5f)
-                {
-                    CurSpeed *= 0.8f;
-                    Velocity -= Forward * 6f;
-                    if (_thrustSoundCd <= 0f)
-                    {
-                        _thrustSoundCd = 0.35f;
-                        gm.Audio.Play("sounds/collision/hit3", 0.22f, 0.15f);
-                    }
-                }
-            }
+            // Live flight ignores terrain slope checks (original player.java only
+            // samples GetHeight for the destroyed-wreck fall).  Blocking on terrain
+            // height trapped the ship in low pads ringed by steep snow slopes after
+            // an action 12 -> action 13 local teleport.  Building clip meshes still
+            // push the ship out below.
             // Original building scenes carry clip* collision meshes; push the ship
             // out so gates, doors, spawn rooms, towers and the base are solid.
             next = gm.ResolveBuildingCollision(Pos, next, 4.2f, out bool hitBuilding);

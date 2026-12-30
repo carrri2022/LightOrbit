@@ -199,15 +199,15 @@
    ],
    "boundsMin": [
     -256.0,
-    -129.0,
+    160.0,
     -288.0
    ],
-   "faces": 68,
-   "material": "Catwalk",
+   "faces": 5,
+   "material": "CatwalkRoof",
    "mesh": "Default",
    "obj": "buildings/modbay_Default_Catwalk",
    "texture": "Catwalk",
-   "tris": 190
+   "tris": 13
   },
   {
    "boundsMax": [
