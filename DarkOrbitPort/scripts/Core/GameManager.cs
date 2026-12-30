@@ -546,9 +546,10 @@ namespace DarkOrbitPort.Core
                 _zoom = Mathf.Clamp(_zoom - zi * 1.1f * dt, 0.62f, 1.75f);
                 if (Controls.JustPressed(Controls.Recenter)) _zoom = 1f;
             }
-            Vector3 offset = _camBase * _zoom;
+            bool dockedCam = State == GameState.RepairBay && _currentBay != null;
+            Vector3 offset = dockedCam ? _currentBay.CamOffset : _camBase * _zoom;
             Vector3 target = Player.Pos + offset;
-            Vector3 look = Player.Pos + Player.Forward * 15f + new Vector3(0f, 2f, 0f);
+            Vector3 look = dockedCam ? Player.Pos + new Vector3(0f, 1f, 0f) : Player.Pos + Player.Forward * 15f + new Vector3(0f, 2f, 0f);
             if (_camSnap || State == GameState.Transition)
             {
                 Camera.Position = target;
@@ -829,6 +830,19 @@ namespace DarkOrbitPort.Core
             if (string.IsNullOrEmpty(desc)) return;
             if (desc == "Player" || desc == "PlayerStart") return;
 
+            if (desc == "ModBay")
+            {
+                // Decoded original ModBay.wssc repair bay shell (floor, walls, railing, pad), placed
+                // at the exact map object position / rotation like the original engine.
+                var room = Assets.ModelScene("modbay");
+                if (room != null)
+                {
+                    WorldRoot.AddChild(room);
+                    room.Position = o.Position;
+                    room.RotationDegrees = o.Rotation;
+                }
+                return;
+            }
             if (desc == "RepairBay")
             {
                 Bays.Add(new RepairBayPad(this, o, isGlobal));
@@ -865,6 +879,28 @@ namespace DarkOrbitPort.Core
                 WorldRoot.AddChild(new TransporterGate(this, o));
                 GateCount++;
                 return;
+            }
+            if (desc == "ModSpawn" || desc == "ModSpawn2")
+            {
+                // Original ModSpawn.wssc room with three original energy gate rings
+                // (ModSpawn2.wssc is the larger entrance building on the ice level).
+                var spawnScene = Assets.ModelScene(desc == "ModSpawn" ? "modspawn" : "modspawn2");
+                var spawnNode = new Node3D { Name = "ModSpawn_" + desc, Position = o.Position, RotationDegrees = o.Rotation };
+                WorldRoot.AddChild(spawnNode);
+                if (spawnScene != null) spawnNode.AddChild(spawnScene);
+                return;
+            }
+            if (desc.StartsWith("ModDoor", StringComparison.Ordinal) || desc == "ModTower" || desc == "BaseAlpha" || desc == "Hub")
+            {
+                // Decoded original building scenes: ModDoor*, ModTower, BaseAlpha, Hub.
+                var bscene = Assets.ModelScene(desc.ToLowerInvariant());
+                if (bscene != null)
+                {
+                    var bnode = new Node3D { Name = desc, Position = o.Position, RotationDegrees = o.Rotation };
+                    bnode.AddChild(bscene);
+                    WorldRoot.AddChild(bnode);
+                    return;
+                }
             }
             if (o.Has("action"))
             {
@@ -1112,7 +1148,18 @@ namespace DarkOrbitPort.Core
             bool meshesOk = Assets.HasModel("enemies/efighter") && Assets.HasModel("enemies/ehider") &&
                 Assets.HasModel("enemies/ebonker") && Assets.HasModel("enemies/eturret") &&
                 Assets.HasModel("enemies/ebossmain") && Assets.HasModel("enemies/ebosseggsac") &&
-                Assets.HasModel("models/buildings/landingpad");
+                Assets.HasModel("models/buildings/landingpad") && Assets.HasModel("ships/ship1") &&
+                Assets.HasModel("ships/ship2") && Assets.HasModel("ships/ship3") &&
+                Assets.HasModel("ships/ship4") &&                 Assets.HasScene("modbay") &&
+                Assets.HasScene("modtransporter") && Assets.HasScene("modspawn");
+            var probeBay = Assets.ModelScene("modbay");
+            var probeGate = Assets.ModelScene("modtransporter");
+            var probeSpawn = Assets.ModelScene("modspawn");
+            bool scenesOk = probeBay != null && probeBay.GetChildCount() >= 5 &&
+                probeGate != null && probeGate.GetChildCount() >= 5 &&
+                probeSpawn != null && probeSpawn.GetChildCount() >= 8;
+            probeBay?.Free(); probeGate?.Free(); probeSpawn?.Free();
+            if (!scenesOk) GD.PrintErr("[Smoke] decoded scene parts missing");
             bool musicFiles = FileAccess.FileExists("res://assets/audio/music/darkorbit.wav") &&
                 FileAccess.FileExists("res://assets/audio/music/darkorbitboss.wav") &&
                 FileAccess.FileExists("res://assets/audio/music/darkorbitboss2.wav") &&
@@ -2149,8 +2196,9 @@ namespace DarkOrbitPort.Core
             float missingShield = Mathf.Max(0f, Player.MaxShield - Player.Shield);
             LastRepairCost = 0f; // repairs are free at the bay, like the original station dock
             Player.RecomputeStats(this, true);
-            Player.Pos = new Vector3(bay.Pos.X, Map.PlayHeight, bay.Pos.Z + 0.01f);
+            Player.Pos = bay.Pos + bay.ShipPosOffset + new Vector3(0f, 0f, 0.01f);
             Player.Heading = bay.BayRotation;
+            _camSnap = true;
             BayNotice = "";
             BayNoticeTimer = 0f;
             BayUi.Open();
@@ -2186,9 +2234,9 @@ namespace DarkOrbitPort.Core
             NameEntryReset();
             if (bay != null)
             {
-                // Original repairBay shipLeavingOffset (10, 0, 10) from the bay position.
-                float ox = Mathf.Clamp(bay.Pos.X + 10f, 8f, Map.WorldWidth - 8f);
-                float oz = Mathf.Clamp(bay.Pos.Z + 10f, 8f, Map.WorldHeight - 8f);
+                // Original repairBay shipLeavingOffset from the bay position at playHeight.
+                float ox = Mathf.Clamp(bay.Pos.X + bay.LeaveOffsetXZ.X, 8f, Map.WorldWidth - 8f);
+                float oz = Mathf.Clamp(bay.Pos.Z + bay.LeaveOffsetXZ.Y, 8f, Map.WorldHeight - 8f);
                 Player.Pos = new Vector3(ox, Map.PlayHeight, oz);
                 Player.Heading = bay.BayRotation;
                 Player.CurSpeed = 0f;

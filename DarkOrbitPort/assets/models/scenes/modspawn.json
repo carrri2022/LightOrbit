@@ -1,0 +1,222 @@
+{
+ "actors": [],
+ "name": "modspawn",
+ "parts": [
+  {
+   "boundsMax": [
+    299.0,
+    128.0,
+    318.0
+   ],
+   "boundsMin": [
+    -299.0,
+    -60.0,
+    -318.0
+   ],
+   "faces": 46,
+   "material": "Catwalk",
+   "mesh": "Default",
+   "obj": "buildings/modspawn_Default_Catwalk",
+   "texture": "Catwalk",
+   "tris": 113
+  },
+  {
+   "boundsMax": [
+    11.0,
+    3.0,
+    11.0
+   ],
+   "boundsMin": [
+    -11.0,
+    -2.0,
+    -11.0
+   ],
+   "faces": 25,
+   "material": "crate",
+   "mesh": "Default",
+   "obj": "buildings/modspawn_Default_crate",
+   "texture": "crate",
+   "tris": 66
+  },
+  {
+   "boundsMax": [
+    9.0,
+    -2.0,
+    9.0
+   ],
+   "boundsMin": [
+    -9.0,
+    -8.0,
+    -9.0
+   ],
+   "faces": 12,
+   "material": "DAM2",
+   "mesh": "Default",
+   "obj": "buildings/modspawn_Default_dam2",
+   "texture": "dam2",
+   "tris": 24
+  },
+  {
+   "boundsMax": [
+    6.297,
+    -8.0,
+    6.297
+   ],
+   "boundsMin": [
+    -6.297,
+    -8.0,
+    -6.297
+   ],
+   "faces": 1,
+   "material": "pad",
+   "mesh": "Default",
+   "obj": "buildings/modspawn_Default_pad",
+   "texture": "pad",
+   "tris": 10
+  },
+  {
+   "boundsMax": [
+    11.0,
+    -2.0,
+    11.0
+   ],
+   "boundsMin": [
+    -11.0,
+    -2.0,
+    -11.0
+   ],
+   "faces": 12,
+   "material": "paintB3",
+   "mesh": "Default",
+   "obj": "buildings/modspawn_Default_paintB3",
+   "texture": "paintB3",
+   "tris": 40
+  },
+  {
+   "boundsMax": [
+    20.0,
+    3.0,
+    20.0
+   ],
+   "boundsMin": [
+    -20.016,
+    -12.0,
+    -20.0
+   ],
+   "faces": 75,
+   "material": "tech_blue",
+   "mesh": "Default",
+   "obj": "buildings/modspawn_Default_tech_blue",
+   "texture": "tech_blue",
+   "tris": 214
+  },
+  {
+   "boundsMax": [
+    20.0,
+    11.5,
+    2.5
+   ],
+   "boundsMin": [
+    -4.0,
+    -12.5,
+    1.5
+   ],
+   "faces": 48,
+   "material": "cyanlight2",
+   "mesh": "gate",
+   "obj": "buildings/modspawn_gate_cyanlight",
+   "texture": "cyanlight",
+   "tris": 150
+  },
+  {
+   "boundsMax": [
+    20.0,
+    11.5,
+    2.5
+   ],
+   "boundsMin": [
+    -4.0,
+    -12.5,
+    1.5
+   ],
+   "faces": 24,
+   "material": "zapper2",
+   "mesh": "gate",
+   "obj": "buildings/modspawn_gate_zapper",
+   "texture": "zapper",
+   "tris": 90
+  },
+  {
+   "boundsMax": [
+    19.0,
+    10.5,
+    2.5
+   ],
+   "boundsMin": [
+    -3.0,
+    -11.5,
+    1.5
+   ],
+   "faces": 46,
+   "material": "cyanlight",
+   "mesh": "gate1",
+   "obj": "buildings/modspawn_gate1_cyanlight",
+   "texture": "cyanlight",
+   "tris": 142
+  },
+  {
+   "boundsMax": [
+    19.0,
+    10.5,
+    2.5
+   ],
+   "boundsMin": [
+    -3.0,
+    -11.5,
+    1.5
+   ],
+   "faces": 24,
+   "material": "zapper2",
+   "mesh": "gate1",
+   "obj": "buildings/modspawn_gate1_zapper",
+   "texture": "zapper",
+   "tris": 92
+  },
+  {
+   "boundsMax": [
+    18.0,
+    9.5,
+    2.5
+   ],
+   "boundsMin": [
+    -2.172,
+    -10.5,
+    1.5
+   ],
+   "faces": 44,
+   "material": "cyanlight2",
+   "mesh": "gate2",
+   "obj": "buildings/modspawn_gate2_cyanlight",
+   "texture": "cyanlight",
+   "tris": 136
+  },
+  {
+   "boundsMax": [
+    18.0,
+    9.5,
+    2.5
+   ],
+   "boundsMin": [
+    -2.172,
+    -10.5,
+    1.5
+   ],
+   "faces": 23,
+   "material": "zapper2",
+   "mesh": "gate2",
+   "obj": "buildings/modspawn_gate2_zapper",
+   "texture": "zapper",
+   "tris": 88
+  }
+ ]
+}

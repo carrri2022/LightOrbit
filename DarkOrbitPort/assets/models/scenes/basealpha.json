@@ -1,0 +1,295 @@
+{
+ "actors": [
+  {
+   "name": "Actor",
+   "position": [
+    29.437,
+    -46.089,
+    21.623
+   ],
+   "wbgo": "radardish.wbgo"
+  },
+  {
+   "name": "Actor3",
+   "position": [
+    27.976,
+    111.146,
+    21.06
+   ],
+   "wbgo": "radardish.wbgo"
+  }
+ ],
+ "name": "basealpha",
+ "parts": [
+  {
+   "boundsMax": [
+    320.0,
+    128.0,
+    192.0
+   ],
+   "boundsMin": [
+    -192.0,
+    -24.0,
+    -288.0
+   ],
+   "faces": 266,
+   "material": "BaseAlpha2",
+   "mesh": "Default",
+   "obj": "buildings/basealpha_Default_Catwalk",
+   "texture": "Catwalk",
+   "tris": 844
+  },
+  {
+   "boundsMax": [
+    92.0,
+    22.0,
+    54.0
+   ],
+   "boundsMin": [
+    -52.0,
+    0.0,
+    -26.0
+   ],
+   "faces": 54,
+   "material": "Stonejade",
+   "mesh": "Default",
+   "obj": "buildings/basealpha_Default_Stonejade",
+   "texture": "Stonejade",
+   "tris": 166
+  },
+  {
+   "boundsMax": [
+    122.0,
+    18.0,
+    60.0
+   ],
+   "boundsMin": [
+    48.0,
+    -24.0,
+    -26.0
+   ],
+   "faces": 133,
+   "material": "WallT",
+   "mesh": "Default",
+   "obj": "buildings/basealpha_Default_WallX",
+   "texture": "WallX",
+   "tris": 343
+  },
+  {
+   "boundsMax": [
+    136.0,
+    27.0,
+    80.0
+   ],
+   "boundsMin": [
+    0.0,
+    -24.0,
+    -42.0
+   ],
+   "faces": 247,
+   "material": "crate",
+   "mesh": "Default",
+   "obj": "buildings/basealpha_Default_crate",
+   "texture": "crate",
+   "tris": 646
+  },
+  {
+   "boundsMax": [
+    132.0,
+    38.0,
+    76.0
+   ],
+   "boundsMin": [
+    -52.0,
+    0.0,
+    -38.0
+   ],
+   "faces": 225,
+   "material": "gdoor",
+   "mesh": "Default",
+   "obj": "buildings/basealpha_Default_gdoor",
+   "texture": "gdoor",
+   "tris": 564
+  },
+  {
+   "boundsMax": [
+    131.0,
+    38.0,
+    -22.0
+   ],
+   "boundsMin": [
+    23.0,
+    32.0,
+    -38.0
+   ],
+   "faces": 6,
+   "material": "pad",
+   "mesh": "Default",
+   "obj": "buildings/basealpha_Default_pad",
+   "texture": "pad",
+   "tris": 60
+  },
+  {
+   "boundsMax": [
+    133.5,
+    27.0,
+    78.0
+   ],
+   "boundsMin": [
+    -9.0,
+    2.0,
+    -14.0
+   ],
+   "faces": 5,
+   "material": "paintW",
+   "mesh": "Default",
+   "obj": "buildings/basealpha_Default_paintW",
+   "texture": "paintW",
+   "tris": 10
+  },
+  {
+   "boundsMax": [
+    -8.0,
+    2.0,
+    -13.0
+   ],
+   "boundsMin": [
+    -9.0,
+    1.0,
+    -14.0
+   ],
+   "faces": 5,
+   "material": "rubber",
+   "mesh": "Default",
+   "obj": "buildings/basealpha_Default_rubber",
+   "texture": "rubber",
+   "tris": 10
+  },
+  {
+   "boundsMax": [
+    112.5,
+    21.0,
+    53.5
+   ],
+   "boundsMin": [
+    -39.0,
+    -8.0,
+    20.5
+   ],
+   "faces": 3,
+   "material": "yellow",
+   "mesh": "Default",
+   "obj": "buildings/basealpha_Default_yellow",
+   "texture": "yellow",
+   "tris": 6
+  },
+  {
+   "boundsMax": [
+    5.0,
+    -9.0,
+    5.0
+   ],
+   "boundsMin": [
+    -5.0,
+    -11.0,
+    -5.0
+   ],
+   "faces": 13,
+   "material": "WallT",
+   "mesh": "plat",
+   "obj": "buildings/basealpha_plat_WallX",
+   "texture": "WallX",
+   "tris": 34
+  },
+  {
+   "boundsMax": [
+    5.0,
+    -9.0,
+    5.0
+   ],
+   "boundsMin": [
+    -5.0,
+    -9.0,
+    -5.0
+   ],
+   "faces": 1,
+   "material": "cyanlight",
+   "mesh": "plat",
+   "obj": "buildings/basealpha_plat_cyanlight",
+   "texture": "cyanlight",
+   "tris": 10
+  },
+  {
+   "boundsMax": [
+    5.0,
+    -5.0,
+    5.0
+   ],
+   "boundsMin": [
+    -5.0,
+    -7.0,
+    -5.0
+   ],
+   "faces": 13,
+   "material": "WallT",
+   "mesh": "plat1",
+   "obj": "buildings/basealpha_plat1_WallX",
+   "texture": "WallX",
+   "tris": 34
+  },
+  {
+   "boundsMax": [
+    5.0,
+    -5.0,
+    5.0
+   ],
+   "boundsMin": [
+    -5.0,
+    -5.0,
+    -5.0
+   ],
+   "faces": 1,
+   "material": "cyanlight",
+   "mesh": "plat1",
+   "obj": "buildings/basealpha_plat1_cyanlight",
+   "texture": "cyanlight",
+   "tris": 10
+  },
+  {
+   "boundsMax": [
+    5.0,
+    -7.0,
+    5.0
+   ],
+   "boundsMin": [
+    -5.0,
+    -9.0,
+    -5.0
+   ],
+   "faces": 13,
+   "material": "WallT",
+   "mesh": "plat2",
+   "obj": "buildings/basealpha_plat2_WallX",
+   "texture": "WallX",
+   "tris": 34
+  },
+  {
+   "boundsMax": [
+    5.0,
+    -7.0,
+    5.0
+   ],
+   "boundsMin": [
+    -5.0,
+    -7.0,
+    -5.0
+   ],
+   "faces": 1,
+   "material": "cyanlight",
+   "mesh": "plat2",
+   "obj": "buildings/basealpha_plat2_cyanlight",
+   "texture": "cyanlight",
+   "tris": 10
+  }
+ ]
+}

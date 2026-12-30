@@ -48,7 +48,14 @@ namespace DarkOrbitPort.Core
             foreach (var ext in new[] { ".png", ".jpg" })
             {
                 string res = "res://assets/textures/" + relNoExt + ext;
-                if (!FileAccess.FileExists(res)) continue;
+                // The original data files use Windows mixed-case names (e.g.
+                // models/steeldoorISR.wjp) while extracted files are lowercase.
+                if (!FileAccess.FileExists(res))
+                {
+                    string lower = relNoExt.ToLowerInvariant() + ext;
+                    res = "res://assets/textures/" + lower;
+                    if (!FileAccess.FileExists(res)) continue;
+                }
                 byte[] bytes = FileAccess.GetFileAsBytes(res);
                 if (bytes == null || bytes.Length == 0) continue;
                 var img = new Image();
@@ -287,6 +294,44 @@ namespace DarkOrbitPort.Core
             if (string.IsNullOrEmpty(modelRelNoExt)) return false;
             string key = StripExt(StripModelPrefix(modelRelNoExt));
             return FileAccess.FileExists("res://assets/models/" + key + ".obj");
+        }
+
+        /// <summary>True when a decoded original .wssc building scene manifest exists.</summary>
+        public static bool HasScene(string sceneName)
+            => !string.IsNullOrEmpty(sceneName) && FileAccess.FileExists("res://assets/models/scenes/" + sceneName + ".json");
+
+        /// <summary>
+        /// Builds a node from a decoded .wssc scene manifest (one textured OBJ per material).
+        /// The scene objects are placed at the map object position / rotation by the caller.
+        /// </summary>
+        public static Node3D ModelScene(string sceneName)
+        {
+            if (string.IsNullOrEmpty(sceneName)) return null;
+            string path = "res://assets/models/scenes/" + sceneName + ".json";
+            if (!FileAccess.FileExists(path)) return null;
+            Variant parsed = Json.ParseString(FileAccess.GetFileAsString(path));
+            if (parsed.VariantType != Variant.Type.Dictionary) return null;
+            var doc = parsed.AsGodotDictionary();
+            if (!doc.ContainsKey("parts")) return null;
+            var parts = doc["parts"].AsGodotArray();
+            var root = new Node3D { Name = "Scene_" + sceneName };
+            foreach (var pv in parts)
+            {
+                if (pv.VariantType != Variant.Type.Dictionary) continue;
+                var part = pv.AsGodotDictionary();
+                string obj = part.ContainsKey("obj") ? part["obj"].AsString() : null;
+                string tex = part.ContainsKey("texture") ? part["texture"].AsString() : null;
+                var mesh = ObjMesh(obj);
+                if (mesh == null) continue;
+                var mi = new MeshInstance3D
+                {
+                    Name = (part.ContainsKey("mesh") ? part["mesh"].AsString() : "part") + "_" + (tex ?? "mat"),
+                    Mesh = mesh,
+                    MaterialOverride = Models.SceneMat(tex),
+                };
+                root.AddChild(mi);
+            }
+            return root;
         }
 
         private static int ParseIdx(string s, int count)

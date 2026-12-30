@@ -1,0 +1,222 @@
+{
+ "actors": [],
+ "name": "moddoorb1",
+ "parts": [
+  {
+   "boundsMax": [
+    272.0,
+    128.0,
+    244.0
+   ],
+   "boundsMin": [
+    -236.0,
+    -60.0,
+    -260.0
+   ],
+   "faces": 52,
+   "material": "Catwalk",
+   "mesh": "Default",
+   "obj": "buildings/moddoorb1_Default_Catwalk",
+   "texture": "Catwalk",
+   "tris": 152
+  },
+  {
+   "boundsMax": [
+    52.0,
+    40.0,
+    -8.0
+   ],
+   "boundsMin": [
+    -52.0,
+    28.0,
+    -28.0
+   ],
+   "faces": 54,
+   "material": "DAM2",
+   "mesh": "Default",
+   "obj": "buildings/moddoorb1_Default_dam2",
+   "texture": "dam2",
+   "tris": 156
+  },
+  {
+   "boundsMax": [
+    44.0,
+    40.0,
+    32.0
+   ],
+   "boundsMin": [
+    -44.0,
+    -21.0,
+    -24.0
+   ],
+   "faces": 41,
+   "material": "gdoor",
+   "mesh": "Default",
+   "obj": "buildings/moddoorb1_Default_gdoor",
+   "texture": "gdoor",
+   "tris": 104
+  },
+  {
+   "boundsMax": [
+    43.0,
+    39.0,
+    -13.0
+   ],
+   "boundsMin": [
+    -43.0,
+    38.0,
+    -23.0
+   ],
+   "faces": 6,
+   "material": "grill_64",
+   "mesh": "Default",
+   "obj": "buildings/moddoorb1_Default_grill_64",
+   "texture": "grill_64",
+   "tris": 12
+  },
+  {
+   "boundsMax": [
+    51.0,
+    34.0,
+    -8.0
+   ],
+   "boundsMin": [
+    -51.0,
+    -2.0,
+    -28.0
+   ],
+   "faces": 53,
+   "material": "light_64",
+   "mesh": "Default",
+   "obj": "buildings/moddoorb1_Default_light_64",
+   "texture": "light_64",
+   "tris": 130
+  },
+  {
+   "boundsMax": [
+    28.0,
+    34.0,
+    -14.0
+   ],
+   "boundsMin": [
+    -28.0,
+    -2.0,
+    -22.0
+   ],
+   "faces": 36,
+   "material": "pad",
+   "mesh": "Default",
+   "obj": "buildings/moddoorb1_Default_pad",
+   "texture": "pad",
+   "tris": 98
+  },
+  {
+   "boundsMax": [
+    52.0,
+    40.0,
+    32.0
+   ],
+   "boundsMin": [
+    -52.0,
+    -22.0,
+    -62.0
+   ],
+   "faces": 107,
+   "material": "panel_128",
+   "mesh": "Default",
+   "obj": "buildings/moddoorb1_Default_panel_128",
+   "texture": "panel_128",
+   "tris": 262
+  },
+  {
+   "boundsMax": [
+    27.0,
+    37.0,
+    -17.0
+   ],
+   "boundsMin": [
+    -27.0,
+    36.0,
+    -19.0
+   ],
+   "faces": 18,
+   "material": "paintY",
+   "mesh": "Default",
+   "obj": "buildings/moddoorb1_Default_yellow",
+   "texture": "yellow",
+   "tris": 36
+  },
+  {
+   "boundsMax": [
+    11.0,
+    3.0,
+    3.0
+   ],
+   "boundsMin": [
+    5.0,
+    -3.0,
+    1.0
+   ],
+   "faces": 4,
+   "material": "blues",
+   "mesh": "switch",
+   "obj": "buildings/moddoorb1_switch_blues",
+   "texture": "blues",
+   "tris": 8
+  },
+  {
+   "boundsMax": [
+    11.0,
+    3.0,
+    3.0
+   ],
+   "boundsMin": [
+    5.0,
+    -3.0,
+    1.0
+   ],
+   "faces": 6,
+   "material": "panel_128",
+   "mesh": "switch",
+   "obj": "buildings/moddoorb1_switch_panel_128",
+   "texture": "panel_128",
+   "tris": 12
+  },
+  {
+   "boundsMax": [
+    11.0,
+    3.0,
+    3.0
+   ],
+   "boundsMin": [
+    5.0,
+    -3.0,
+    1.0
+   ],
+   "faces": 4,
+   "material": "blues",
+   "mesh": "switch2",
+   "obj": "buildings/moddoorb1_switch2_blues",
+   "texture": "blues",
+   "tris": 8
+  },
+  {
+   "boundsMax": [
+    11.0,
+    3.0,
+    3.0
+   ],
+   "boundsMin": [
+    5.0,
+    -3.0,
+    1.0
+   ],
+   "faces": 6,
+   "material": "panel_128",
+   "mesh": "switch2",
+   "obj": "buildings/moddoorb1_switch2_panel_128",
+   "texture": "panel_128",
+   "tris": 12
+  }
+ ]
+}

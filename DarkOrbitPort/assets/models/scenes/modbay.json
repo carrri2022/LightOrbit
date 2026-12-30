@@ -1,0 +1,160 @@
+{
+ "actors": [
+  {
+   "name": "arm",
+   "position": [
+    23.447,
+    -8.0,
+    8.142
+   ],
+   "wbgo": "RepairBayArm.wbgo"
+  },
+  {
+   "name": "arm2",
+   "position": [
+    22.447,
+    -28.092,
+    8.142
+   ],
+   "wbgo": "RepairBayArm.wbgo"
+  },
+  {
+   "name": "arm1",
+   "position": [
+    23.447,
+    12.093,
+    8.142
+   ],
+   "wbgo": "RepairBayArm.wbgo"
+  }
+ ],
+ "name": "modbay",
+ "parts": [
+  {
+   "boundsMax": [
+    256.0,
+    160.0,
+    256.0
+   ],
+   "boundsMin": [
+    -256.0,
+    -129.0,
+    -288.0
+   ],
+   "faces": 68,
+   "material": "Catwalk",
+   "mesh": "Default",
+   "obj": "buildings/modbay_Default_Catwalk",
+   "texture": "Catwalk",
+   "tris": 190
+  },
+  {
+   "boundsMax": [
+    33.0,
+    22.0,
+    24.0
+   ],
+   "boundsMin": [
+    -34.0,
+    -8.0,
+    -34.0
+   ],
+   "faces": 57,
+   "material": "DAM2",
+   "mesh": "Default",
+   "obj": "buildings/modbay_Default_dam2",
+   "texture": "dam2",
+   "tris": 150
+  },
+  {
+   "boundsMax": [
+    30.0,
+    7.0,
+    6.0
+   ],
+   "boundsMin": [
+    -30.0,
+    0.0,
+    -30.0
+   ],
+   "faces": 15,
+   "material": "gdoor",
+   "mesh": "Default",
+   "obj": "buildings/modbay_Default_gdoor",
+   "texture": "gdoor",
+   "tris": 36
+  },
+  {
+   "boundsMax": [
+    15.0,
+    -8.0,
+    15.0
+   ],
+   "boundsMin": [
+    -15.0,
+    -10.0,
+    -15.0
+   ],
+   "faces": 10,
+   "material": "light_64",
+   "mesh": "Default",
+   "obj": "buildings/modbay_Default_light_64",
+   "texture": "light_64",
+   "tris": 20
+  },
+  {
+   "boundsMax": [
+    13.5,
+    -10.0,
+    13.5
+   ],
+   "boundsMin": [
+    -13.5,
+    -10.0,
+    -13.5
+   ],
+   "faces": 1,
+   "material": "pad",
+   "mesh": "Default",
+   "obj": "buildings/modbay_Default_pad",
+   "texture": "pad",
+   "tris": 8
+  },
+  {
+   "boundsMax": [
+    44.0,
+    0.0,
+    44.0
+   ],
+   "boundsMin": [
+    -44.0,
+    -12.0,
+    -44.0
+   ],
+   "faces": 98,
+   "material": "panel_128",
+   "mesh": "Default",
+   "obj": "buildings/modbay_Default_panel_128",
+   "texture": "panel_128",
+   "tris": 288
+  },
+  {
+   "boundsMax": [
+    50.5,
+    1.5,
+    31.5
+   ],
+   "boundsMin": [
+    4.5,
+    -1.5,
+    -14.5
+   ],
+   "faces": 56,
+   "material": "grill_64",
+   "mesh": "Railing",
+   "obj": "buildings/modbay_Railing_grill_64",
+   "texture": "grill_64",
+   "tris": 118
+  }
+ ]
+}

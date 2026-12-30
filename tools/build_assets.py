@@ -32,6 +32,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import wld3  # noqa: E402
 import pwt  # noqa: E402
 import wsgo_mesh  # noqa: E402
+import wssc_scene  # noqa: E402
 import font_medium  # noqa: E402
 import terrain_bake  # noqa: E402
 
@@ -64,6 +65,118 @@ def load_localver(zip_path: str) -> Dict[str, bytes]:
             rel = norm.split(marker, 1)[1]
             files[rel] = zf.read(name)
     return files
+
+
+IMA_INDEX_TABLE = [-1, -1, -1, -1, 2, 4, 6, 8]
+IMA_STEP_TABLE = [
+    7, 8, 9, 10, 11, 12, 13, 14, 16, 17, 19, 21, 23, 25, 28, 31,
+    34, 37, 41, 45, 50, 55, 60, 66, 73, 80, 88, 97, 107, 118, 130, 143,
+    157, 173, 190, 209, 230, 253, 279, 307, 337, 371, 408, 449, 494, 544, 598, 658,
+    724, 796, 876, 963, 1060, 1166, 1282, 1411, 1552, 1707, 1878, 2066, 2272, 2499, 2749, 3024,
+    3327, 3660, 4026, 4428, 4871, 5358, 5894, 6484, 7132, 7845, 8630, 9493, 10442, 11487, 12635, 13899,
+    15289, 16818, 18500, 20350, 22385, 24623, 27086, 29794, 32767,
+]
+
+
+def decode_ima_adpcm_wav(payload: bytes) -> Optional[bytes]:
+    """Decode a mono/stereo Microsoft IMA ADPCM RIFF WAV to 16-bit PCM WAV.
+
+    The original .wwv streams copied into audio/ are raw 4-bit IMA ADPCM
+    (format tag 0x0002) blocks; Godot's AudioStreamWav only plays PCM, so
+    convert at asset build time.
+    """
+    import struct as _struct
+    if payload[:4] != b"RIFF" or payload[8:12] != b"WAVE":
+        return None
+    pos = 12
+    fmt = None
+    data = None
+    while pos + 8 <= len(payload):
+        cid = payload[pos:pos + 4]
+        size = _struct.unpack_from("<I", payload, pos + 4)[0]
+        body = payload[pos + 8:pos + 8 + size]
+        if cid == b"fmt ":
+            fmt = body
+        elif cid == b"data":
+            data = body
+        pos += 8 + size + (size & 1)
+    if fmt is None or data is None or len(fmt) < 16:
+        return None
+    tag, channels, rate, _avg, block_align, bits = _struct.unpack_from("<HHIIHH", fmt, 0)
+    if tag == 1:
+        return payload  # already PCM
+    if tag != 2 or bits != 4 or channels < 1:
+        return None
+    if channels == 1:
+        out = bytearray()
+        hdr = 4
+        for off in range(0, len(data), block_align):
+            block = data[off:off + block_align]
+            if len(block) < hdr:
+                break
+            pred, idx, _res = _struct.unpack_from("<hBB", block, 0)
+            idx = max(0, min(88, idx))
+            samples = [pred]
+            for b in block[hdr:]:
+                for nib in (b & 0x0F, (b >> 4) & 0x0F):
+                    step = IMA_STEP_TABLE[idx]
+                    diff = step >> 3
+                    if nib & 4: diff += step
+                    if nib & 2: diff += step >> 1
+                    if nib & 1: diff += step >> 2
+                    if nib & 8:
+                        pred -= diff
+                    else:
+                        pred += diff
+                    if pred > 32767: pred = 32767
+                    elif pred < -32768: pred = -32768
+                    idx = max(0, min(88, idx + IMA_INDEX_TABLE[nib & 7]))
+                    samples.append(pred)
+            out.extend(_struct.pack("<%dh" % len(samples), *samples))
+        pcm = bytes(out)
+        out_ch = 1
+    else:
+        # IMA ADPCM stereo: each block has one 4-byte header per channel,
+        # followed by 4-byte (low/high nibble) chunks alternating channels.
+        hdr = 4 * channels
+        out = bytearray()
+        for off in range(0, len(data), block_align):
+            block = data[off:off + block_align]
+            if len(block) < hdr:
+                break
+            states = []
+            for c in range(channels):
+                pred, idx, _res = _struct.unpack_from("<hBB", block, c * 4)
+                states.append([pred, max(0, min(88, idx))])
+            chans = [[st[0]] for st in states]
+            pos = hdr
+            while pos + 4 * channels <= len(block):
+                for c in range(channels):
+                    pred, idx = states[c]
+                    for b in block[pos:pos + 4]:
+                        for nib in (b & 0x0F, (b >> 4) & 0x0F):
+                            step = IMA_STEP_TABLE[idx]
+                            diff = step >> 3
+                            if nib & 4: diff += step
+                            if nib & 2: diff += step >> 1
+                            if nib & 1: diff += step >> 2
+                            if nib & 8: pred -= diff
+                            else: pred += diff
+                            if pred > 32767: pred = 32767
+                            elif pred < -32768: pred = -32768
+                            idx = max(0, min(88, idx + IMA_INDEX_TABLE[nib & 7]))
+                            chans[c].append(pred)
+                    states[c] = [pred, idx]
+                    pos += 4
+            nframes = min(len(ch) for ch in chans)
+            for i in range(nframes):
+                for c in range(channels):
+                    out.extend(_struct.pack("<h", chans[c][i]))
+        pcm = bytes(out)
+        out_ch = channels
+    byte_rate = rate * out_ch * 2
+    header = b"RIFF" + _struct.pack("<I", 36 + len(pcm)) + b"WAVEfmt " + _struct.pack("<IHHIIHH", 16, 1, out_ch, rate, byte_rate, out_ch * 2, 16) + b"data" + _struct.pack("<I", len(pcm)) + pcm
+    return header
 
 
 def decode_wld(data: bytes, label: str) -> Tuple[Optional[wld3.Wld3File], List[Tuple[Optional[str], bytes]]]:
@@ -131,11 +244,15 @@ def convert(rel: str, raw: bytes, out_dir: str, stats: Dict[str, int], models_ma
                 save_image_bytes(payload, os.path.join(out_dir, "textures", base), stats)
             elif ext.lower() in (".wwv", ".wswv"):
                 if payload[:4] == b"RIFF":
-                    dst = os.path.join(out_dir, "audio", base + ".wav")
-                    os.makedirs(os.path.dirname(dst), exist_ok=True)
-                    with open(dst, "wb") as fh:
-                        fh.write(payload)
-                    stats["audio"] += 1
+                    decoded = decode_ima_adpcm_wav(payload)
+                    if decoded is not None:
+                        dst = os.path.join(out_dir, "audio", base + ".wav")
+                        os.makedirs(os.path.dirname(dst), exist_ok=True)
+                        with open(dst, "wb") as fh:
+                            fh.write(decoded)
+                        stats["audio"] += 1
+                    else:
+                        stats["skipped"] += 1
             elif ext.lower() == ".wmd":
                 # MIDI music is not supported by Godot's audio streams; skip it.
                 stats["skipped"] += 1
@@ -207,8 +324,8 @@ def convert(rel: str, raw: bytes, out_dir: str, stats: Dict[str, int], models_ma
             stats["dat"] += 1
         return
 
-    # WTStudio .wsgo geometry (VIPM): original enemy/boss meshes and the
-    # repair bay landing pad. Other .wsad/.wssc scenes remain unsupported.
+    # WTStudio .wsgo geometry (VIPM): original enemy/boss meshes, player ships,
+    # engines, shield, repair bay arm and the repair bay landing pad.
     if ext.lower() == ".wsgo":
         lrel = rel.replace("\\", "/").lower()
         base_name = os.path.basename(lrel)
@@ -217,12 +334,23 @@ def convert(rel: str, raw: bytes, out_dir: str, stats: Dict[str, int], models_ma
         boss_names = ("ebosseggsac.wsgo", "ebosshead.wsgo", "ebossleftclaw.wsgo",
                       "ebossleftspawntube.wsgo", "ebossmain.wsgo", "ebossrightclaw.wsgo",
                       "ebossrightspawntube.wsgo")
+        ship_names = ("ship1.wsgo", "ship2.wsgo", "ship3.wsgo", "ship4.wsgo")
+        engine_names = ("engine1.wsgo", "engine2.wsgo", "engine4.wsgo",
+                        "e3ship2.wsgo", "e3ship3.wsgo", "e3ship4.wsgo")
         out_rel = None
         if lrel.startswith("models/enemies/"):
             if base_name in enemy_names or base_name in boss_names:
                 out_rel = os.path.join("models", "enemies", os.path.splitext(base_name)[0] + ".obj")
         elif lrel == "models/resources/landing pad.wsgo":
             out_rel = os.path.join("models", "buildings", "landingpad.obj")
+        elif base_name == "repairbayarm.wsgo" and lrel.startswith("models/"):
+            out_rel = os.path.join("models", "buildings", "repairbayarm.obj")
+        elif lrel.startswith("models/ships/resources/") and base_name in ship_names:
+            out_rel = os.path.join("models", "ships", os.path.splitext(base_name)[0] + ".obj")
+        elif lrel.startswith("models/ships/engines/resources/") and base_name in engine_names:
+            out_rel = os.path.join("models", "ships", os.path.splitext(base_name)[0] + ".obj")
+        elif lrel == "models/ships/shields/resources/shield.wsgo":
+            out_rel = os.path.join("models", "ships", "shield.obj")
         if out_rel:
             wf, members = decode_wld(raw, rel)
             if wf is None or not members:
@@ -253,6 +381,47 @@ def convert(rel: str, raw: bytes, out_dir: str, stats: Dict[str, int], models_ma
             stats["skipped"] += 1
         return
 
+    # WTStudio .wssc building scenes: ModBay (repair bay interior shell),
+    # ModTransporter (teleporter gates) and ModSpawn (spawn rings).
+    if ext.lower() == ".wssc":
+        lrel = rel.replace("\\", "/").lower()
+        scene_map = {
+            "models/buildings/modbay.wssc": ("modbay", (8.0, 0.0, 2.0)),
+            "models/buildings/modtransporter.wssc": ("modtransporter", (8.0, 0.0, 2.0)),
+            "models/buildings/modspawn.wssc": ("modspawn", (8.0, 0.0, 2.0)),
+            "models/buildings/modspawn2.wssc": ("modspawn2", (8.0, 0.0, 2.0)),
+            "models/buildings/moddoor.wssc": ("moddoor", (8.0, 0.0, 2.0)),
+            "models/buildings/moddoor2.wssc": ("moddoor2", (8.0, 0.0, 2.0)),
+            "models/buildings/moddoorb1.wssc": ("moddoorb1", (8.0, 0.0, 2.0)),
+            "models/buildings/moddoorb2.wssc": ("moddoorb2", (8.0, 0.0, 2.0)),
+            "models/buildings/modtower.wssc": ("modtower", (8.0, 0.0, 2.0)),
+            "models/buildings/basealpha.wssc": ("basealpha", (0.0, 0.0, 0.0)),
+            "models/buildings/hub.wssc": ("hub", (0.0, 0.0, 0.0)),
+        }
+        info = scene_map.get(lrel)
+        if not info:
+            stats["skipped"] += 1
+            return
+        scene_name, offset = info
+        wf, members = decode_wld(raw, rel)
+        if wf is None or not members:
+            stats["failed"] += 1
+            return
+        try:
+            scene = wssc_scene.parse_scene_bytes(members[0][1], rel)
+            manifest = wssc_scene.export_scene(scene, os.path.join(out_dir, "models"), scene_name, offset=offset)
+            models_manifest["scenes/" + scene_name] = {
+                "scene": "scenes/%s.json" % scene_name,
+                "source": rel,
+                "parts": len(manifest["parts"]),
+                "faces": sum(p["faces"] for p in manifest["parts"]),
+            }
+            stats["models"] += 1
+        except Exception as exc:  # noqa: BLE001
+            print("  ! WSSC parse error %s: %s" % (rel, exc))
+            stats["failed"] += 1
+        return
+
     # WTStudio sub-mesh containers (.wsbm) carry the original bitmap skins
     # (enemy hulls, player ship hulls, engine and building textures).
     if ext.lower() == ".wsbm":
@@ -274,7 +443,7 @@ def convert(rel: str, raw: bytes, out_dir: str, stats: Dict[str, int], models_ma
                 stats["skipped"] += 1
         return
 
-    # .wsad / .wssc / .wsmo (WTStudio actor/scene/motion files), .cab
+    # .wsad / .wsmo (WTStudio actor/motion files), .cab
     stats["skipped"] += 1
 
 

@@ -231,7 +231,15 @@ namespace DarkOrbitPort.Entities
             {
                 var mat = Models.Mat(skin, Colors.White, 0.5f);
                 mat.CullMode = BaseMaterial3D.CullModeEnum.Disabled;
-                var orig = new MeshInstance3D { Mesh = origMesh, MaterialOverride = mat, Name = origMeshName };
+                // Original WSAD enemy models face -Z in raw model space; rotate 180
+                // degrees around Y so they face +Z like the game heading / forward vector.
+                var orig = new MeshInstance3D
+                {
+                    Mesh = origMesh,
+                    MaterialOverride = mat,
+                    Name = origMeshName,
+                    RotationDegrees = new Vector3(0f, 180f, 0f),
+                };
                 _vis.AddChild(orig);
             }
             else
@@ -335,6 +343,8 @@ namespace DarkOrbitPort.Entities
             _barRoot.Visible = false;
         }
 
+        private bool _activateSoundPlayed;
+
         private float ActivationRange()
         {
             if (Kind == EnemyKind.Turret) return 95f;
@@ -381,7 +391,21 @@ namespace DarkOrbitPort.Entities
 
             if (!Awake)
             {
-                if (playerAlive && dist < ActivationRange()) Awake = true;
+                if (playerAlive && dist < ActivationRange())
+                {
+                    Awake = true;
+                    // Original nmeFighter/nmeBonker/nmeHider play the activate sound
+                    // when they first notice the player (Hider also plays it on rising).
+                    if (Kind != EnemyKind.Hider && Def != null)
+                    {
+                        string activate = Def.Sound("activate");
+                        if (!string.IsNullOrEmpty(activate) && !_activateSoundPlayed)
+                        {
+                            _activateSoundPlayed = true;
+                            gm.PlayAt(activate, Pos, 0.34f, 0.08f);
+                        }
+                    }
+                }
                 else
                 {
                     if (Kind == EnemyKind.Hider && _st != St.Hidden)

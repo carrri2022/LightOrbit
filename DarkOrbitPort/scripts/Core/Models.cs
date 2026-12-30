@@ -35,6 +35,48 @@ namespace DarkOrbitPort.Core
         public static StandardMaterial3D Flat(Color c, bool unshaded = true, bool transparent = false)
             => Mat(null, c, 1f, unshaded, transparent);
 
+        /// <summary>Material for a decoded .wssc building scene texture (models/&lt;tex&gt;).</summary>
+        public static StandardMaterial3D SceneMat(string texName)
+        {
+            string low = (texName ?? "").ToLowerInvariant();
+            Texture2D tex = string.IsNullOrEmpty(texName) ? null : Assets.Texture("models/" + texName);
+            if (low == "light_64" || low == "lightb_64" || low == "lightg_64" || low == "lightr_64")
+            {
+                var m = Mat(tex, Colors.White, 0.3f, true, true, true, false, false, new Color(1f, 0.95f, 0.82f));
+                m.BlendMode = BaseMaterial3D.BlendModeEnum.Add;
+                return m;
+            }
+            if (low == "cyanlight")
+            {
+                var m = Mat(tex, Colors.White, 0.3f, true, true, true, false, false, new Color(0.25f, 0.85f, 1f));
+                m.BlendMode = BaseMaterial3D.BlendModeEnum.Add;
+                return m;
+            }
+            if (low == "zapper")
+            {
+                var m = Mat(tex, Colors.White, 0.3f, true, true, true, false, false, new Color(1f, 0.85f, 0.65f));
+                m.BlendMode = BaseMaterial3D.BlendModeEnum.Add;
+                return m;
+            }
+            if (low == "paintr1")
+                return Mat(tex, new Color(1f, 0.32f, 0.26f), 0.6f, false, false, true);
+            // The original station scenes use dark blue ambient lighting; these
+            // tints match the reference bay image (dark blue #141b27 floor tiles).
+            Color tint = low switch
+            {
+                "panel_128" => new Color(0.22f, 0.28f, 0.42f),
+                "catwalk" => new Color(0.22f, 0.28f, 0.42f),
+                "dam2" => new Color(0.38f, 0.4f, 0.46f),
+                "gdoor" => new Color(0.48f, 0.5f, 0.5f),
+                "tech_blue" => new Color(0.55f, 0.62f, 0.72f),
+                "pad" => new Color(0.45f, 0.5f, 0.6f),
+                _ => new Color(0.5f, 0.55f, 0.68f),
+            };
+            var mat = Mat(tex, tint, 0.78f, false, false, true);
+            mat.Metallic = 0.12f;
+            return mat;
+        }
+
         public static MeshInstance3D Part(Node3D parent, Mesh mesh, Vector3 pos, Material mat, Vector3? rotDeg = null, Vector3? scale = null)
         {
             var mi = new MeshInstance3D { Mesh = mesh, MaterialOverride = mat, Position = pos };
@@ -105,112 +147,56 @@ namespace DarkOrbitPort.Core
                 _ => new Color(0.95f, 0.8f, 0.25f),
             };
             var root = new Node3D { Name = "Hull" };
-            var mBody = Mat(skin, new Color(0.85f, 0.9f, 0.95f));
-            var mDark = Mat(skin, new Color(0.28f, 0.3f, 0.36f));
-            var mAccent = Flat(accent, false);
-            var mMetal = Flat(new Color(0.5f, 0.55f, 0.62f), false);
-
-            string hullObj = hullId switch
+            string hullModel = hullId switch { 602 => "ships/ship2", 603 => "ships/ship3", 604 => "ships/ship4", _ => "ships/ship1" };
+            string engineModel = hullId switch { 602 => "ships/engine2", 603 => "ships/e3ship3", 604 => "ships/engine4", _ => "ships/engine1" };
+            string engineTex = hullId switch { 602 => "models/e2finaltexture", 603 => "models/e3finaltexture", 604 => "models/e4finaltexture", _ => "models/e1finaltexture" };
+            float rear = hullId switch { 602 => -3.6f, 603 => -2.4f, 604 => -3.5f, _ => -2.35f };
+            // Original .wsad ships (ship1-4.wsgo) use the original shipped skins and
+            // original engine meshes (engine1/engine2/e3ship3/engine4). Raw models face
+            // -Z in the original actor space, so the pivot rotates them to +Z here.
+            var pivot = new Node3D { Name = "RawPivot", RotationDegrees = new Vector3(0f, 180f, 0f) };
+            root.AddChild(pivot);
+            var hullMesh = Assets.ObjMesh(hullModel);
+            var hullMat = Mat(skin, Colors.White, 0.5f, false, false, true);
+            hullMat.Metallic = 0.25f;
+            hullMat.Roughness = 0.45f;
+            if (hullMesh != null)
             {
-                602 => "pickupitems/ship2pickup",
-                603 => "pickupitems/ship3pickup",
-                604 => "pickupitems/ship4pickup",
-                _ => null,
-            };
-            ArrayMesh hullMesh = hullObj != null ? Assets.ObjMesh(hullObj) : null;
-            if (hullMesh != null && Assets.TryMeshBounds(hullObj, out var bmin, out var bmax))
-            {
-                Vector3 size = bmax - bmin;
-                Vector3 center = (bmin + bmax) * 0.5f;
-                float scale, length;
-                Vector3 rotDeg;
-                if (hullId == 602)
-                {
-                    // ship2pickup is authored upright (long axis Y): lay it flat, nose +Y -> +Z.
-                    scale = 7.4f / Mathf.Max(0.001f, size.Y);
-                    length = 7.4f;
-                    rotDeg = new Vector3(90f, 0f, 0f);
-                }
-                else if (hullId == 603)
-                {
-                    scale = 0.74f;
-                    length = size.Z * scale;
-                    rotDeg = new Vector3(0f, 180f, 0f);
-                }
-                else
-                {
-                    scale = 0.6f;
-                    length = size.Z * scale;
-                    rotDeg = new Vector3(0f, 180f, 0f);
-                }
-                Vector3 rc = hullId == 602 ? new Vector3(center.X, -center.Z, center.Y) : new Vector3(-center.X, center.Y, -center.Z);
-                var mat = Mat(skin, new Color(0.92f, 0.95f, 1f), 0.6f);
-                mat.Metallic = 0.2f;
-                var mi = new MeshInstance3D { Mesh = hullMesh, MaterialOverride = mat, Name = "HullMesh" };
-                mi.RotationDegrees = rotDeg;
-                mi.Position = -rc;
-                var pivot = new Node3D { Name = "HullPivot", Scale = new Vector3(scale, scale, scale) };
-                pivot.AddChild(mi);
-                root.AddChild(pivot);
-                float rear = -length * 0.48f;
-                Vector3 glowSize = hullId == 604 ? new Vector3(1.5f, 0.42f, 0.5f) : hullId == 603 ? new Vector3(0.9f, 0.35f, 0.45f) : new Vector3(0.75f, 0.35f, 0.5f);
-                engineGlow = Ellipsoid(root, glowSize, new Vector3(0f, 0.05f, rear - 0.25f), Flat(accent));
+                pivot.AddChild(new MeshInstance3D { Mesh = hullMesh, MaterialOverride = hullMat, Name = "HullMesh" });
             }
             else
             {
-                switch (hullId)
-                {
-                    case 602:
-                        Box(root, new Vector3(2.0f, 0.7f, 5.4f), new Vector3(0, 0, 0.1f), mBody);
-                        Box(root, new Vector3(6.4f, 0.18f, 1.9f), new Vector3(0, -0.05f, -0.7f), mBody);
-                        Box(root, new Vector3(1.2f, 0.5f, 2.2f), new Vector3(0, 0.35f, 1.0f), mAccent);
-                        Box(root, new Vector3(0.35f, 0.35f, 3.6f), new Vector3(-2.2f, 0, 1.2f), mDark);
-                        Box(root, new Vector3(0.35f, 0.35f, 3.6f), new Vector3(2.2f, 0, 1.2f), mDark);
-                        engineGlow = Ellipsoid(root, new Vector3(0.75f, 0.35f, 0.5f), new Vector3(0, 0.1f, -3.75f), Flat(new Color(1f, 0.65f, 0.2f)));
-                        break;
-                    case 603:
-                        Ellipsoid(root, new Vector3(1.0f, 0.55f, 3.9f), Vector3.Zero, mBody);
-                        Box(root, new Vector3(5.0f, 0.14f, 1.3f), new Vector3(0, 0.05f, -1.3f), mBody);
-                        Sphere(root, 0.5f, new Vector3(0, 0.42f, 0.6f), mAccent);
-                        engineGlow = Ellipsoid(root, new Vector3(0.55f, 0.3f, 0.5f), new Vector3(0, 0, -4.05f), Flat(new Color(0.4f, 0.85f, 1f)));
-                        break;
-                    case 604:
-                        Box(root, new Vector3(2.9f, 0.95f, 6.2f), new Vector3(0, 0, 0), mBody);
-                        Box(root, new Vector3(7.2f, 0.22f, 2.3f), new Vector3(0, -0.1f, -1.0f), mBody);
-                        Box(root, new Vector3(1.6f, 0.7f, 2.4f), new Vector3(0, 0.55f, 1.3f), mAccent);
-                        engineGlow = Ellipsoid(root, new Vector3(1.5f, 0.42f, 0.5f), new Vector3(0, 0.05f, -4.3f), Flat(new Color(1f, 0.45f, 0.85f)));
-                        break;
-                    default: // 601 MC Skimmer: round saucer hull with ring wing and side pods, like HUD ship_1
-                        Cyl(root, 2.3f, 2.6f, 0.55f, Vector3.Zero, mBody);
-                        Cyl(root, 1.5f, 1.7f, 0.4f, new Vector3(0f, 0.3f, 0f), mBody);
-                        Ellipsoid(root, new Vector3(0.85f, 0.45f, 1.15f), new Vector3(0f, 0.52f, 0.45f), mAccent);
-                        for (int i = 0; i < 16; i++)
-                        {
-                            float a = i * Mathf.Pi * 2f / 16f;
-                            Vector3 p = new Vector3(Mathf.Cos(a) * 3.05f, 0f, Mathf.Sin(a) * 3.05f);
-                            Box(root, new Vector3(1.3f, 0.3f, 0.42f), p, mDark, new Vector3(0f, -Mathf.RadToDeg(a) - 90f, 0f));
-                        }
-                        for (int i = 0; i < 4; i++)
-                        {
-                            float a = i * Mathf.Pi / 2f + Mathf.Pi / 4f;
-                            Vector3 p = new Vector3(Mathf.Cos(a) * 1.95f, 0f, Mathf.Sin(a) * 1.95f);
-                            Box(root, new Vector3(1.5f, 0.16f, 0.34f), p, mDark, new Vector3(0f, -Mathf.RadToDeg(a), 0f));
-                        }
-                        for (int side = -1; side <= 1; side += 2)
-                        {
-                            Box(root, new Vector3(0.36f, 0.36f, 2.5f), new Vector3(side * 1.55f, 0.12f, -1.35f), mBody, new Vector3(0f, side * 8f, 0f));
-                            Ellipsoid(root, new Vector3(0.42f, 0.34f, 1.35f), new Vector3(side * 2.75f, 0.05f, -0.55f), mAccent);
-                            Cyl(root, 0.3f, 0.36f, 1.2f, new Vector3(side * 0.95f, 0.05f, -2.3f), mMetal, new Vector3(90f, 0f, 0f));
-                        }
-                        engineGlow = Ellipsoid(root, new Vector3(1.05f, 0.32f, 0.5f), new Vector3(0f, 0.05f, -2.95f), Flat(new Color(1f, 0.7f, 0.25f)));
-                        break;
-                }
+                var mBody = Mat(skin, new Color(0.85f, 0.9f, 0.95f));
+                Box(root, hullId == 602 ? new Vector3(2.0f, 0.7f, 5.4f) : new Vector3(2.4f, 0.7f, 4.2f), Vector3.Zero, mBody);
             }
-            // Original shield.wsad skin (models/shield.jpg) on the energy bubble. The pulse
-            // colour is updated in PlayerController.UpdateVisuals.
+            var engMesh = Assets.ObjMesh(engineModel);
+            if (engMesh != null)
+            {
+                var em = Mat(Assets.Texture(engineTex), Colors.White, 0.45f, false, false, true);
+                em.Metallic = 0.2f;
+                pivot.AddChild(new MeshInstance3D { Mesh = engMesh, MaterialOverride = em, Name = "EngineMesh" });
+            }
+            engineGlow = Ellipsoid(root, new Vector3(0.9f, 0.3f, 0.45f), new Vector3(0f, 0.05f, rear - 0.15f), Flat(accent));
+            // Original shield.wsgo mesh with the original shield skin on the energy bubble.
             var bubbleMat = Mat(Assets.Texture("models/shield"), new Color(0.62f, 0.8f, 1f, 0.34f), 0.1f, true, true, true);
-            shieldBubble = Sphere(root, 4.4f, Vector3.Zero, bubbleMat);
-            shieldBubble.Name = "ShieldBubble";
+            var shieldMesh = Assets.ObjMesh("ships/shield");
+            if (shieldMesh != null)
+            {
+                // Raw shield.wsgo has radius ~0.85; scale it to the old 4.4-unit bubble radius.
+                shieldBubble = new MeshInstance3D
+                {
+                    Mesh = shieldMesh,
+                    MaterialOverride = bubbleMat,
+                    Name = "ShieldBubble",
+                    Scale = new Vector3(5.2f, 5.2f, 5.2f),
+                };
+                root.AddChild(shieldBubble);
+            }
+            else
+            {
+                shieldBubble = Sphere(root, 4.4f, Vector3.Zero, bubbleMat);
+                shieldBubble.Name = "ShieldBubble";
+            }
             shieldBubble.Visible = false;
             return root;
         }

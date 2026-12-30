@@ -233,12 +233,20 @@ Notes on formats:
 - `.wsgo` files use the WildTangent VIPM geometry format. The decoder reads
   the bone/material header, byte-planar 16-bit quantized positions/normals/UVs
   and triangle list. Enemies (`EFighter`, `EHider`, `EBonker`, `ETurret`), the
-  IceBug boss parts (`EBossMain`, `EBossHead`, claws, tubes, egg sac) and the
-  Repair Bay landing pad (`models/resources/landing pad.wsgo`) are converted to
-  OBJ and rendered with their original skins. Projectiles, the player hull 601,
-  the hub station and the remaining `.wssc` scene buildings still use
-  procedural meshes with the original textures because `.wssc` scene/BSP data
-  is not decoded.
+  IceBug boss parts (`EBossMain`, `EBossHead`, claws, tubes, egg sac), the
+  player ships (`ship1-4`), engines (`engine1/2/4`, `e3ship2/3/4`), shield,
+  Repair Bay arm and landing pad (`models/resources/landing pad.wsgo`) are
+  converted to OBJ and rendered with their original skins.
+- `.wssc` Studio building scenes are decoded by `tools/wssc_scene.py` (VFHH
+  directory, `ResIndex` material table, `taMg` texture scales, `ifeg` texture
+  transforms, `AVEG` vertices and BSP face lists). `ModBay` (repair bay shell),
+  `ModTransporter` (gates), `ModSpawn`/`ModSpawn2` (spawn rooms and rings),
+  `ModDoor*`, `ModTower`, `BaseAlpha` and the hub station `Hub.wssc` are
+  exported as one OBJ per texture with a JSON manifest and placed at their
+  exact map position and rotation.
+- Sound effects in `.wwv` are Microsoft IMA ADPCM (format tag 2); the asset
+  builder decodes every block to 16-bit PCM WAV (all 101 original sound files
+  plus 5 rendered music tracks).
 - Static `.wt` models are rendered directly at true scale from the map data:
   spires, steel doors, fake walls, power buttons and icons, pickups (keys,
   canisters, power cells, ship/engine blueprints, the abandoned processor wreck,
@@ -336,24 +344,22 @@ Notes on formats:
 - **No visual review of the UI was possible in the build environment** (no GPU
   or display). All drawing code executes cleanly in the headless smoke test, but
   layout and look should be checked on a real machine.
-- Enemy, boss and Repair Bay landing-pad meshes are the decoded original
-  `.wsgo` geometry. `.wssc` scene/BSP data (the `ModTransporter*.wssc`
-  teleporter buildings, `ModTower`, `ModSpawn`, the hub station and the `ModBay`
-  interior) is still not decoded, so teleporter gates are a textured
-  construction using the original `ModTransporter` material set (`pad`,
-  `gdoor`, `panel_128`, `paintB3`, `tech_blue`, `shield`, `Catwalk`, `light_64`)
-  and the gate positions/rotations from the maps. Player hulls 602-604 use the
-  original ship pickup `.wt` meshes; hull 601 and projectiles are procedural.
+- Enemy, boss, player ship (hulls 601-604 with original engine and shield
+  meshes), Repair Bay shell/landing pad and teleporter/spawn/doors/tower/base
+  meshes are the decoded original `.wsgo`/`.wssc` geometry with original skins.
+  Projectiles and some effects still use procedural meshes with original
+  textures. The boss level `Tunnel.wssc`, `Tunnel2.wssc` and `Loose.wssc`
+  corridor scenes are not exported yet.
 - Static props, spires, doors, fake walls, power buttons, icons and pickups are
   drawn from the original `.wt` meshes at their map position, rotation and
   true scale (no collision on decor props).
 - The hub map hides every terrain patch in the original data, so it is shown
-  as a flat station floor; the original hub is a `.wssc` scene.
+  as a flat station floor with the decoded `Hub.wssc` station scene placed at
+  its map object position.
 - Triggers, switches, camera triggers, moving platforms and `ISleeper` props are
   gameplay/decorative objects without a rendered model. Local action 12 gate
   triggers run the warp effect and teleport to the linked action 13 marker;
-  the teleporter gate visuals use the original map positions but approximate
-  the undecoded `.wssc` geometry.
+  the gate visuals are the decoded original `ModTransporter.wssc` scene.
 - Level gating is relaxed: every end-level teleport can be used at any time so
   the whole campaign is always traversable. Unlock triggers still need their
   original flags when the script defines them.
@@ -367,12 +373,12 @@ Notes on formats:
   are still custom-drawn layouts with the original textures, labels and sounds.
 - The Repair Bay equips items by selecting an owned item and clicking a slot on
   the ship diagram (the original drags it there); the Reclaim button is shown
-  but selling is not implemented. The bay panel art is the original sheet, but
-  the bay building uses the original `landing pad.wsgo` model with the original
-  floor texture; the undecoded `ModBay.wssc` interior scene is not rendered in
-  world view.
-  Enemy and boss meshes are the original decoded `.wsgo` meshes; projectile and
-  remaining `.wssc` building models are still procedural (see above).
+  but selling is not implemented.   The bay panel art is the original sheet; the world
+  view around the landing pad uses the decoded `ModBay.wssc` shell
+  (panel_128, dam2, gdoor, pad, light_64, Catwalk, Railing) at its map
+  position and rotation.
+  Enemy and boss meshes are the original decoded `.wsgo` meshes; projectile
+  models are still procedural with original textures (see above).
 
 ---
 

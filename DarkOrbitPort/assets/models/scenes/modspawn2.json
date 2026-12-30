@@ -1,0 +1,114 @@
+{
+ "actors": [],
+ "name": "modspawn2",
+ "parts": [
+  {
+   "boundsMax": [
+    236.0,
+    128.0,
+    244.0
+   ],
+   "boundsMin": [
+    -236.0,
+    -60.0,
+    -260.0
+   ],
+   "faces": 74,
+   "material": "Catwalk",
+   "mesh": "Default",
+   "obj": "buildings/modspawn2_Default_Catwalk",
+   "texture": "Catwalk",
+   "tris": 194
+  },
+  {
+   "boundsMax": [
+    11.0,
+    3.219,
+    11.0
+   ],
+   "boundsMin": [
+    -11.0,
+    -2.0,
+    -46.0
+   ],
+   "faces": 50,
+   "material": "crate",
+   "mesh": "Default",
+   "obj": "buildings/modspawn2_Default_crate",
+   "texture": "crate",
+   "tris": 133
+  },
+  {
+   "boundsMax": [
+    9.0,
+    -2.0,
+    9.0
+   ],
+   "boundsMin": [
+    -9.0,
+    -8.0,
+    -44.0
+   ],
+   "faces": 24,
+   "material": "DAM2",
+   "mesh": "Default",
+   "obj": "buildings/modspawn2_Default_dam2",
+   "texture": "dam2",
+   "tris": 49
+  },
+  {
+   "boundsMax": [
+    6.297,
+    -8.0,
+    6.297
+   ],
+   "boundsMin": [
+    -6.297,
+    -8.0,
+    -41.297
+   ],
+   "faces": 2,
+   "material": "pad",
+   "mesh": "Default",
+   "obj": "buildings/modspawn2_Default_pad",
+   "texture": "pad",
+   "tris": 20
+  },
+  {
+   "boundsMax": [
+    11.0,
+    -2.0,
+    11.0
+   ],
+   "boundsMin": [
+    -11.0,
+    -2.0,
+    -46.0
+   ],
+   "faces": 25,
+   "material": "paintB1",
+   "mesh": "Default",
+   "obj": "buildings/modspawn2_Default_paintB1",
+   "texture": "paintB1",
+   "tris": 82
+  },
+  {
+   "boundsMax": [
+    20.234,
+    3.219,
+    20.0
+   ],
+   "boundsMin": [
+    -20.016,
+    -12.0,
+    -55.0
+   ],
+   "faces": 155,
+   "material": "tech_blue",
+   "mesh": "Default",
+   "obj": "buildings/modspawn2_Default_tech_blue",
+   "texture": "tech_blue",
+   "tris": 407
+  }
+ ]
+}

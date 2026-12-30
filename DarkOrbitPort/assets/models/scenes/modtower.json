@@ -1,0 +1,132 @@
+{
+ "actors": [],
+ "name": "modtower",
+ "parts": [
+  {
+   "boundsMax": [
+    272.0,
+    128.0,
+    239.0
+   ],
+   "boundsMin": [
+    -236.0,
+    -41.0,
+    -265.0
+   ],
+   "faces": 74,
+   "material": "Catwalk",
+   "mesh": "Default",
+   "obj": "buildings/modtower_Default_Catwalk",
+   "texture": "Catwalk",
+   "tris": 212
+  },
+  {
+   "boundsMax": [
+    69.0,
+    2.0,
+    36.0
+   ],
+   "boundsMin": [
+    -36.0,
+    -14.0,
+    -36.0
+   ],
+   "faces": 21,
+   "material": "crate",
+   "mesh": "Default",
+   "obj": "buildings/modtower_Default_crate",
+   "texture": "crate",
+   "tris": 44
+  },
+  {
+   "boundsMax": [
+    26.828,
+    51.0,
+    26.828
+   ],
+   "boundsMin": [
+    -26.828,
+    -21.0,
+    -26.828
+   ],
+   "faces": 57,
+   "material": "DAM2",
+   "mesh": "Default",
+   "obj": "buildings/modtower_Default_dam2",
+   "texture": "dam2",
+   "tris": 128
+  },
+  {
+   "boundsMax": [
+    78.0,
+    0.0,
+    15.0
+   ],
+   "boundsMin": [
+    54.0,
+    0.0,
+    -15.0
+   ],
+   "faces": 9,
+   "material": "diamonds",
+   "mesh": "Default",
+   "obj": "buildings/modtower_Default_diamonds",
+   "texture": "diamonds",
+   "tris": 28
+  },
+  {
+   "boundsMax": [
+    69.0,
+    51.0,
+    2.0
+   ],
+   "boundsMin": [
+    -12.0,
+    -2.0,
+    -16.0
+   ],
+   "faces": 8,
+   "material": "gdoor",
+   "mesh": "Default",
+   "obj": "buildings/modtower_Default_gdoor",
+   "texture": "gdoor",
+   "tris": 18
+  },
+  {
+   "boundsMax": [
+    69.0,
+    2.0,
+    2.0
+   ],
+   "boundsMin": [
+    42.0,
+    2.0,
+    -2.0
+   ],
+   "faces": 1,
+   "material": "light_64",
+   "mesh": "Default",
+   "obj": "buildings/modtower_Default_light_64",
+   "texture": "light_64",
+   "tris": 2
+  },
+  {
+   "boundsMax": [
+    85.0,
+    0.0,
+    56.0
+   ],
+   "boundsMin": [
+    -66.0,
+    -22.0,
+    -56.0
+   ],
+   "faces": 134,
+   "material": "panel_128",
+   "mesh": "Default",
+   "obj": "buildings/modtower_Default_panel_128",
+   "texture": "panel_128",
+   "tris": 366
+  }
+ ]
+}
