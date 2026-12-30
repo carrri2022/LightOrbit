@@ -323,15 +323,21 @@ namespace DarkOrbitPort.Core
                 var part = pv.AsGodotDictionary();
                 string obj = part.ContainsKey("obj") ? part["obj"].AsString() : null;
                 string tex = part.ContainsKey("texture") ? part["texture"].AsString() : null;
+                string material = part.ContainsKey("material") ? part["material"].AsString() : "";
+                // BaseAlpha's BaseAlpha2/Catwalk sub-mesh is the giant outer hangar
+                // enclosure.  Omit it so the open-top cutaway station (floors, WallT
+                // walls, crates, gdoor, yellow pits and cyan platforms) stays visible
+                // at all times without painting a huge wall across the canyon.
+                if (sceneName.Equals("basealpha", StringComparison.OrdinalIgnoreCase) &&
+                    material.Equals("BaseAlpha2", StringComparison.OrdinalIgnoreCase))
+                    continue;
                 // ModBay and ModTransporter keep their structural Catwalk shells
                 // (roof/canopy, arches, back walls) always visible.  Gate/tower/spawn
-                // and BaseAlpha interior shells stay hidden outside, so the giant
-                // Awakenings canyon boundary never paints across open terrain; the
-                // BaseAlpha hangar shell is shown when docked or inside its bounds.
+                // interior shells stay hidden outside so they do not paint across
+                // open terrain.
                 bool gatedRoomScene = sceneName.StartsWith("moddoor", StringComparison.OrdinalIgnoreCase) ||
                     sceneName.Equals("modtower", StringComparison.OrdinalIgnoreCase) ||
                     sceneName.Equals("hub", StringComparison.OrdinalIgnoreCase) ||
-                    sceneName.Equals("basealpha", StringComparison.OrdinalIgnoreCase) ||
                     sceneName.StartsWith("modspawn", StringComparison.OrdinalIgnoreCase);
                 bool hugeCatwalk = gatedRoomScene && string.Equals(tex, "Catwalk", StringComparison.OrdinalIgnoreCase) &&
                     PartFootprintHuge(part);

@@ -705,7 +705,6 @@ namespace DarkOrbitPort.Core
             {
                 // Overlapping gate footprints exist on ice; show only the room of the
                 // nearest eligible gate/tower so two giant rooms never render together.
-                // BaseAlpha's shell shows only while the ship is inside its hangar bounds.
                 float best = float.MaxValue;
                 var ppos = new Vector3(Player.Pos.X, Player.Pos.Y, Player.Pos.Z);
                 foreach (var cr in _catwalkRooms)
@@ -713,15 +712,13 @@ namespace DarkOrbitPort.Core
                     if (cr.Host == null || !GodotObject.IsInstanceValid(cr.Host)) continue;
                     string d = (cr.Desc ?? "").ToLowerInvariant();
                     bool gateLike = d.StartsWith("moddoor") || d.StartsWith("modtower");
-                    bool baseLike = d.StartsWith("basealpha");
-                    if (!gateLike && !baseLike) continue;
+                    if (!gateLike) continue;
                     Vector3 lp = cr.Host.ToLocal(ppos);
                     bool inside = lp.X >= cr.Min.X - 15f && lp.X <= cr.Max.X + 15f &&
                                   lp.Z >= cr.Min.Z - 15f && lp.Z <= cr.Max.Z + 15f;
                     Vector3 hp = cr.Host.GlobalPosition;
                     float dist = new Vector2(Player.Pos.X - hp.X, Player.Pos.Z - hp.Z).Length();
-                    bool show = gateLike ? (inside || dist < 70f) : inside;
-                    if (show && dist < best) { best = dist; gateRoom = cr.Room; }
+                    if ((inside || dist < 70f) && dist < best) { best = dist; gateRoom = cr.Room; }
                 }
             }
             foreach (var cr in _catwalkRooms)
@@ -1103,6 +1100,14 @@ namespace DarkOrbitPort.Core
                         };
                         bayNode.AddChild(sideLamp);
                     }
+                    // Warm pool over the ModBay landing pad so the octagonal pad,
+                    // the three arms and the Railing/grill_64 read as one assembly.
+                    bayNode.AddChild(new OmniLight3D
+                    {
+                        Name = "BayPadPool", Position = new Vector3(0f, 9f, 0f),
+                        LightColor = new Color(1f, 0.84f, 0.62f), LightEnergy = 2.4f,
+                        OmniRange = 38f, OmniAttenuation = 1.15f, ShadowEnabled = false,
+                    });
                     // Original RepairBayArm actors stored in the ModBay.wssc manifest
                     // (authored 4x3 transforms: three arms around the bay at y=6.142).
                     var armMesh = Assets.ObjMesh("buildings/repairbayarm");
@@ -1232,6 +1237,26 @@ namespace DarkOrbitPort.Core
                                 LightEnergy = wl.energy,
                                 OmniRange = wl.range,
                                 OmniAttenuation = 1.1f,
+                                ShadowEnabled = false,
+                            });
+                        }
+                        // Subtle warm light pools over the yellow reactor grates.
+                        var reactorLights = new (Vector3 pos, float energy, float range)[]
+                        {
+                            (new Vector3(-26f, -2f, 40f), 2.1f, 48f),
+                            (new Vector3(106f, 1f, 37f), 1.9f, 44f),
+                        };
+                        int ri = 0;
+                        foreach (var rl in reactorLights)
+                        {
+                            bnode.AddChild(new OmniLight3D
+                            {
+                                Name = "BaseAlphaReactorLight" + (ri++),
+                                Position = rl.pos,
+                                LightColor = new Color(1f, 0.60f, 0.24f),
+                                LightEnergy = rl.energy,
+                                OmniRange = rl.range,
+                                OmniAttenuation = 1.15f,
                                 ShadowEnabled = false,
                             });
                         }
@@ -2138,28 +2163,33 @@ namespace DarkOrbitPort.Core
                 return;
             }
 
-            // glowing coloured sprite: prefer the original merged shot texture, else soft glowing spheres
+            // Glowing additive shot streak: unshaded, alpha-additive, double-sided,
+            // with crossed quads stretched along the projectile's local +Z velocity
+            // (root is rotated to p.Dir each frame) so the original round glow texture
+            // reads as a sharp laser streak without a white oval border.
             float size = Mathf.Max(1.6f, p.Radius * 3.2f);
             if (shot != null)
             {
-                var mat = Models.Mat(shot, new Color(col.R, col.G, col.B, 1f), 1f, true, true, true, true, true);
+                float qw = Mathf.Max(0.55f, size * 0.42f);
+                float ql = Mathf.Max(2.2f, size * 2.4f);
+                var mat = Models.Mat(shot, new Color(col.R, col.G, col.B, 0.92f), 1f, true, true, true, false, false);
                 mat.BlendMode = BaseMaterial3D.BlendModeEnum.Add;
-                mat.EmissionEnabled = true;
-                mat.Emission = col;
-                mat.EmissionEnergyMultiplier = 2.4f;
-                var quad = Models.Part(root, new QuadMesh { Size = new Vector2(1f, 1f) }, Vector3.Zero, mat, null, new Vector3(size * 1.5f, size * 1.5f, 1f));
-                quad.Name = "Shot";
+                mat.CullMode = BaseMaterial3D.CullModeEnum.Disabled;
+                var quadH = Models.Part(root, new QuadMesh { Size = new Vector2(qw, ql) }, Vector3.Zero, mat, new Vector3(90f, 0f, 0f));
+                quadH.Name = "Shot";
+                var quadV = Models.Part(root, new QuadMesh { Size = new Vector2(ql, qw) }, Vector3.Zero, mat, new Vector3(0f, 90f, 0f));
+                quadV.Name = "ShotVertical";
             }
             var coreMat = Models.Flat(new Color(Mathf.Min(1f, col.R * 0.6f + 0.4f), Mathf.Min(1f, col.G * 0.6f + 0.4f), Mathf.Min(1f, col.B * 0.6f + 0.4f)), true, true);
             coreMat.BlendMode = BaseMaterial3D.BlendModeEnum.Add;
             var core = Models.Sphere(root, 0.5f, Vector3.Zero, coreMat);
-            core.Scale = new Vector3(p.Radius * 1.35f, p.Radius * 0.95f, p.Radius * 2.5f);
+            core.Scale = new Vector3(p.Radius * 1.15f, p.Radius * 0.85f, p.Radius * 2.8f);
             core.Name = "Core";
-            var haloMat = Models.Mat(null, new Color(col.R, col.G, col.B, 0.34f), 1f, true, true, false, false, false);
+            var haloMat = Models.Mat(null, new Color(col.R, col.G, col.B, 0.24f), 1f, true, true, false, false, false);
             haloMat.ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded;
             haloMat.BlendMode = BaseMaterial3D.BlendModeEnum.Add;
             var halo = Models.Sphere(root, 0.5f, Vector3.Zero, haloMat);
-            halo.Scale = new Vector3(p.Radius * 2.7f, p.Radius * 1.5f, p.Radius * 3.5f);
+            halo.Scale = new Vector3(p.Radius * 1.6f, p.Radius * 1.0f, p.Radius * 4.2f);
             halo.Name = "Halo";
         }
 

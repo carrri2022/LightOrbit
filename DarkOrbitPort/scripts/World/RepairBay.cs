@@ -40,7 +40,39 @@ namespace DarkOrbitPort.World
             Node.Position = Pos;
             Node.RotationDegrees = src.Rotation;
 
-            var floorMat = Models.Mat(Assets.Texture("models/RepairbayFloor"), new Color(0.95f, 0.97f, 1f), 0.55f);
+            var floorMat = Models.Mat(Assets.Texture("models/RepairbayFloor"), new Color(1f, 0.99f, 0.95f), 0.42f);
+            floorMat.EmissionEnabled = true;
+            floorMat.Emission = new Color(0.10f, 0.09f, 0.07f);
+            floorMat.EmissionEnergyMultiplier = 0.8f;
+
+            // When a ModBay shell object is near this repair bay (boss, maze, ravines),
+            // snap the octagonal landing pad flush on the ModBay.wssc pad plane
+            // (local y=-10 at the scene origin) and centre it under the three arms.
+            Vector3 padLocal = Vector3.Zero;
+            Vector3 padRotDeg = Vector3.Zero;
+            if (gm.Map != null)
+            {
+                MapObject bestMb = null;
+                float bestD = 34f;
+                void ConsiderMb(MapObject mo)
+                {
+                    if (mo == null || mo.Desc != "ModBay") return;
+                    float dx = mo.Position.X - Pos.X, dz = mo.Position.Z - Pos.Z;
+                    float d = Mathf.Sqrt(dx * dx + dz * dz);
+                    if (d < bestD) { bestD = d; bestMb = mo; }
+                }
+                foreach (var mo in gm.Map.GlobalObjects) ConsiderMb(mo);
+                foreach (var mo in gm.Map.Objects) ConsiderMb(mo);
+                if (bestMb != null)
+                {
+                    // Landing pad top surface is y=1.06879 in the decoded wsgo mesh.
+                    Vector3 padPlane = new Vector3(bestMb.Position.X, bestMb.Position.Y - 10f, bestMb.Position.Z);
+                    Vector3 target = new Vector3(padPlane.X, padPlane.Y - 1.06879f, padPlane.Z);
+                    padLocal = Node.ToLocal(target);
+                    padRotDeg = new Vector3(0f, bestMb.Rotation.Y - Src.Rotation.Y, 0f);
+                }
+            }
+
             // Original map Repair Bay object model: models/landing pad.wsad -> landing pad.wsgo
             // (decoded VIPM octagonal pad, 40 units across, with the original RepairbayFloor texture).
             var padMesh = Assets.ObjMesh("buildings/landingpad");
@@ -52,25 +84,26 @@ namespace DarkOrbitPort.World
                     Name = "LandingPad",
                     Mesh = padMesh,
                     MaterialOverride = floorMat,
-                    Position = Vector3.Zero,
+                    Position = padLocal,
+                    RotationDegrees = padRotDeg,
                     CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
                 };
                 Node.AddChild(pad);
             }
             else
             {
-                var pad = Models.Cyl(Node, 18f, 19f, 0.7f, new Vector3(0f, 0.6f, 0f), floorMat);
+                var pad = Models.Cyl(Node, 18f, 19f, 0.7f, padLocal, floorMat, padRotDeg);
                 pad.Name = "Pad";
             }
-            // Soft local bay light so the pad and the ship are readable in the dark interior.
+            // Warm overhead bay light so the pad, arms and railing read crisply.
             var bayLight = new OmniLight3D
             {
                 Name = "BayLight",
-                Position = new Vector3(0f, 14f, 0f),
-                LightColor = new Color(0.78f, 0.86f, 1f),
-                LightEnergy = 1.1f,
-                OmniRange = 58f,
-                OmniAttenuation = 1.2f,
+                Position = new Vector3(0f, 20f, 0f),
+                LightColor = new Color(1f, 0.84f, 0.62f),
+                LightEnergy = 3.0f,
+                OmniRange = 66f,
+                OmniAttenuation = 1.0f,
                 ShadowEnabled = false,
             };
             Node.AddChild(bayLight);

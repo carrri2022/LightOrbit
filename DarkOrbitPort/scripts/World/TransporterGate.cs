@@ -66,9 +66,21 @@ namespace DarkOrbitPort.World
                 Name = "TransporterGlow",
                 Position = new Vector3(0f, 4f, 0f),
                 LightColor = new Color(0.25f, 0.62f, 1f),
-                LightEnergy = 1.8f,
-                OmniRange = 42f,
+                LightEnergy = 2.0f,
+                OmniRange = 46f,
                 OmniAttenuation = 1.1f,
+                ShadowEnabled = false,
+            });
+            // Soft neutral work light over the metallic housing so the beveled
+            // Catwalk/DAM2/paintB3/pad rings stay readable around the blue portal.
+            AddChild(new OmniLight3D
+            {
+                Name = "TransporterHousingLight",
+                Position = new Vector3(0f, 12f, 0f),
+                LightColor = new Color(0.82f, 0.89f, 1f),
+                LightEnergy = 2.4f,
+                OmniRange = 70f,
+                OmniAttenuation = 0.95f,
                 ShadowEnabled = false,
             });
         }

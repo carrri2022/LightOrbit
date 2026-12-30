@@ -51,28 +51,28 @@ namespace DarkOrbitPort.Core
                 // Glowing teal energy doorway panels on BaseAlpha.
                 var m = Mat(tex, Colors.White, 0.4f, true, true, true, false, false, new Color(0.10f, 1f, 0.86f));
                 m.BlendMode = BaseMaterial3D.BlendModeEnum.Add;
+                m.EmissionTexture = tex;
+                m.Emission = Colors.White;
+                m.EmissionEnergyMultiplier = 1.5f;
                 return m;
             }
             if (low == "yellow")
             {
-                // Bright glowing yellow/orange reactor floor grates.
-                var m = Mat(tex, new Color(1f, 0.86f, 0.62f), 0.95f, false, false, true);
-                m.Metallic = 0.2f;
-                m.Roughness = 0.5f;
+                // Unshaded reactor floor grates: show the original yellow/orange
+                // albedo texture directly with a 1.5x self-textured emission glow.
+                var m = Mat(tex, new Color(1f, 0.94f, 0.78f), 0.5f, true, false, true);
                 m.EmissionEnabled = true;
-                m.Emission = new Color(1f, 0.50f, 0.12f);
-                m.EmissionEnergyMultiplier = 2.4f;
+                m.Emission = Colors.White;
+                m.EmissionTexture = tex;
+                m.EmissionEnergyMultiplier = 1.5f;
                 return m;
             }
             if (low == "tech_blue")
             {
-                // Blue glowing energy rings of the ModTransporter chamber.
-                var m = Mat(tex, new Color(0.52f, 0.78f, 1f), 0.85f, false, false, true);
-                m.Metallic = 0.45f;
-                m.Roughness = 0.35f;
-                m.EmissionEnabled = true;
-                m.Emission = new Color(0.12f, 0.46f, 1f);
-                m.EmissionEnergyMultiplier = 1.35f;
+                // Translucent additive blue energy ring of the ModTransporter chamber.
+                var m = Mat(tex, new Color(0.52f, 0.80f, 1f, 0.86f), 0.4f, true, true, true);
+                m.Transparency = BaseMaterial3D.TransparencyEnum.Alpha;
+                m.BlendMode = BaseMaterial3D.BlendModeEnum.Add;
                 return m;
             }
             if (low == "paintb3")
