@@ -55,6 +55,10 @@ namespace DarkOrbitPort.Core
         public readonly List<RepairBayPad> Bays = new List<RepairBayPad>();
         private readonly List<(Node3D Room, Node3D Host, string Desc, Vector3 Min, Vector3 Max)> _catwalkRooms =
             new List<(Node3D, Node3D, string, Vector3, Vector3)>();
+        private readonly List<(Node3D Node, Transform3D Base)> _repairArms =
+            new List<(Node3D, Transform3D)>();
+        private readonly List<MapObject> _transporters = new List<MapObject>();
+        private float _repairArmTime;
         public readonly List<TriggerZone> Triggers = new List<TriggerZone>();
 
         // progression
@@ -362,7 +366,18 @@ namespace DarkOrbitPort.Core
                     {
                         LoadLevel(lvl);
                         State = GameState.Playing;
-                        GD.Print($"[Smoke] level {lvl} '{Level.Name}' map={Level.MapName} enemies={Enemies.Count} pickups={Pickups.Count} resources={Resources.Count} triggers={Triggers.Count} bays={Bays.Count} boss={(Boss != null ? "yes" : "no")}");
+                        GD.Print($"[Smoke] level {lvl} '{Level.Name}' map={Level.MapName} enemies={Enemies.Count} pickups={Pickups.Count} resources={Resources.Count} triggers={Triggers.Count} bays={Bays.Count} boss={(Boss != null ? "yes" : "no")} fog={Level.FogStart:0}-{Level.FogEnd:0} arms={_repairArms.Count}");
+                        if (lvl == 5)
+                        {
+                            foreach (var t in Triggers)
+                            {
+                                if (t.Action != 13 || !(t.Name ?? "").Contains("TRreturn")) continue;
+                                var g = NearestTransporter(t.Pos.X, t.Pos.Z, TransporterGate.PadZoneRadius, out float gd);
+                                float arriveY = TransporterFlightYAt(t.Pos.X, t.Pos.Z);
+                                float rimY = g != null ? TransporterGate.TopWorldY(g) : 0f;
+                                GD.Print($"[Smoke] boss action13 arrival: trigger={t.Name} gate={g?.Desc} dist={gd:0.0} arriveY={arriveY:0.00} rim={rimY:0.00} above4={(arriveY >= rimY + 4f)}");
+                            }
+                        }
                         var ex = new List<string>();
                         foreach (var t in Triggers)
                         {
@@ -645,8 +660,16 @@ namespace DarkOrbitPort.Core
             else
             {
                 Player.UpdatePlayer(this, dt);
-                if (!Player.IsDead && Map.PlayHeight > 0f) Player.Pos = new Vector3(Player.Pos.X, Map.PlayHeight, Player.Pos.Z);
+                if (!Player.IsDead)
+                {
+                    // Glide the ship's flight altitude onto/off the raised energy
+                    // ring of a ModTransporter pad (never sink into the bowl).
+                    float wantY = TransporterFlightYAt(Player.Pos.X, Player.Pos.Z);
+                    float glideY = Mathf.MoveToward(Player.Pos.Y, wantY, 26f * dt);
+                    Player.Pos = new Vector3(Player.Pos.X, glideY, Player.Pos.Z);
+                }
             }
+            UpdateRepairArms(dt);
 
             for (int i = 0; i < Enemies.Count; i++) Enemies[i].UpdateEnemy(this, dt);
             if (Boss != null && Boss.Visible) Boss.UpdateBoss(this, dt);
@@ -985,6 +1008,7 @@ namespace DarkOrbitPort.Core
             _dockingBay = null;
             Bays.Clear();
             _catwalkRooms.Clear();
+            _transporters.Clear();
             _worldColliderTris.Clear();
             Triggers.Clear();
             GateCount = 0;
@@ -1000,6 +1024,7 @@ namespace DarkOrbitPort.Core
                 FxRoot.RemoveChild(n);
                 n.QueueFree();
             }
+            _repairArms.Clear();
             if (Player != null) Player.Velocity = Vector3.Zero;
         }
 
@@ -1007,29 +1032,31 @@ namespace DarkOrbitPort.Core
         {
             if (WorldEnv?.Environment == null || Map == null) return;
             var env = WorldEnv.Environment;
-            // Original game.java: only levels with Fog entries enable depth fog and set the
-            // background to the fog colour; every other level has a black background, no fog.
+            // Original game.java / orbit.cfg: FogSD=90, FogED=150, black colour for
+            // Awakenings (the commented orbit.cfg template values).  Boss keeps its
+            // explicit orbit.cfg fog (start 110, end 200, RGB 90,90,230).  The black
+            // distance fog hides far canyon ridges and un-aggroed enemies beyond the
+            // ship's sensor/headlight pool while the background stays black.
             bool fog = Level.HasFog;
             env.BackgroundColor = fog ? Level.FogColor : Colors.Black;
-            env.FogEnabled = fog;
-            if (fog)
-            {
-                env.FogMode = Godot.Environment.FogModeEnum.Depth;
-                env.FogLightColor = Level.FogColor;
-                env.FogDepthBegin = Level.FogStart;
-                env.FogDepthEnd = Level.FogEnd;
-                env.FogDensity = 1f;
-                env.FogLightEnergy = 1f;
-            }
+            env.FogEnabled = true;
+            env.FogMode = Godot.Environment.FogModeEnum.Depth;
+            env.FogLightColor = fog ? Level.FogColor : Colors.Black;
+            env.FogDepthBegin = fog ? Level.FogStart : 90f;
+            env.FogDepthEnd = fog ? Level.FogEnd : 150f;
+            env.FogDensity = 1f;
+            env.FogLightEnergy = 1f;
+            env.FogSunScatter = 0f;
             // Original 2001 mood: low cold sky ambient and a dim directional key so deep
             // craters, canyons and shadows stay dark.  Local ship lights, weapon effects and
             // station bay lamps reveal nearby terrain and structures.
+            bool bossFog = LevelIndex == 5;
             env.AmbientLightColor = new Color(0.38f, 0.46f, 0.68f);
-            env.AmbientLightEnergy = fog ? 0.20f : 0.11f;
+            env.AmbientLightEnergy = bossFog ? 0.20f : 0.11f;
             if (KeyLight != null)
             {
                 KeyLight.LightColor = new Color(0.8f, 0.86f, 1f);
-                KeyLight.LightEnergy = fog ? 0.20f : 0.12f;
+                KeyLight.LightEnergy = bossFog ? 0.20f : 0.12f;
                 KeyLight.RotationDegrees = new Vector3(-52f, 38f, 0f);
             }
         }
@@ -1125,6 +1152,7 @@ namespace DarkOrbitPort.Core
                                 Transform = new Transform3D(actor.Basis, actor.Position),
                             };
                             bayNode.AddChild(arm);
+                            _repairArms.Add((arm, arm.Transform));
                             ai++;
                         }
                     }
@@ -1166,11 +1194,10 @@ namespace DarkOrbitPort.Core
             }
             if (desc.StartsWith("ModTransporter", StringComparison.Ordinal))
             {
-                // Original teleporter building scene at its exact map position.  The
-                // clearance check uses only the pad disc (radius 8), so the pad sits
-                // cleanly above local terrain without lifting the gate off the ground.
-                float gateY = Map.StructureY(o, 8f, -8f, 0.5f);
+                // Original teleporter building scene at its exact TMAPOBJECT position.
+                float gateY = TransporterGate.PlacedY(o);
                 WorldRoot.AddChild(new TransporterGate(this, o, gateY));
+                _transporters.Add(o);
                 GateCount++;
                 return;
             }
@@ -1483,14 +1510,63 @@ namespace DarkOrbitPort.Core
             return false;
         }
 
+        /// <summary>Finds the nearest ModTransporter gate within maxDist (XZ).</summary>
+        private MapObject NearestTransporter(float x, float z, float maxDist, out float dist)
+        {
+            MapObject best = null;
+            float bestD = maxDist;
+            for (int i = 0; i < _transporters.Count; i++)
+            {
+                var o = _transporters[i];
+                float dx = x - o.Position.X, dz = z - o.Position.Z;
+                float d = Mathf.Sqrt(dx * dx + dz * dz);
+                if (d <= bestD) { bestD = d; best = o; }
+            }
+            dist = best != null ? bestD : float.MaxValue;
+            return best;
+        }
+
+        /// <summary>Flight altitude at (x,z): above the ModTransporter energy ring rim
+        /// plus hover clearance on a pad, otherwise the map's play height.</summary>
+        public float TransporterFlightYAt(float x, float z)
+        {
+            var gate = NearestTransporter(x, z, TransporterGate.PadZoneRadius, out _);
+            if (gate != null) return TransporterGate.HoverY(gate);
+            return Map != null ? Map.PlayHeight : 0f;
+        }
+
+        public bool InTransporterClearZone(Vector3 p, float margin = 0f)
+        {
+            return NearestTransporter(p.X, p.Z, TransporterGate.PadZoneRadius + margin, out _) != null;
+        }
+
+        /// <summary>Gentle idle sweep of the three original RepairBayArm actors.</summary>
+        private void UpdateRepairArms(float dt)
+        {
+            if (_repairArms.Count == 0) return;
+            _repairArmTime += dt;
+            for (int i = 0; i < _repairArms.Count; i++)
+            {
+                var (node, baseXf) = _repairArms[i];
+                if (node == null || !GodotObject.IsInstanceValid(node)) continue;
+                float yaw = Mathf.DegToRad(Mathf.Sin(_repairArmTime * 1.15f + i * 2.094f) * 7f);
+                float lift = Mathf.Sin(_repairArmTime * 0.85f + i * 1.3f) * 0.35f;
+                var q = new Quaternion(Vector3.Up, yaw) * baseXf.Basis.GetRotationQuaternion();
+                node.Transform = new Transform3D(new Basis(q), baseXf.Origin + new Vector3(0f, lift, 0f));
+            }
+        }
+
         /// <summary>Pushes a sphere out of all building clip meshes, sub-stepping along the path. Returns the corrected position.</summary>
         public Vector3 ResolveBuildingCollision(Vector3 from, Vector3 to, float radius, out bool hit)
         {
             hit = false;
             Vector3 p = to;
             if (_worldColliderTris.Count == 0) return p;
-            // The landing pad interior is open; surrounding walls and buildings still block.
-            if (InBayClearZone(from) || InBayClearZone(to)) return p;
+            // The landing pad interior and transporter pad discs are open; surrounding
+            // walls and buildings still block.  Clear zones keep the ship gliding over
+            // and off a transporter rim from any approach angle.
+            if (InBayClearZone(from) || InBayClearZone(to) ||
+                InTransporterClearZone(from) || InTransporterClearZone(to)) return p;
             Vector3 delta = to - from;
             int steps = Mathf.Clamp(Mathf.CeilToInt(delta.Length() / 2.5f), 1, 12);
             p = from;
@@ -1645,7 +1721,11 @@ namespace DarkOrbitPort.Core
         {
             if (State == GameState.Warp || State == GameState.Transition) return;
             _warpLocal = true;
-            _warpLocalDest = new Vector3(dest.X, Map.PlayHeight, dest.Z);
+            // Action 12 -> action 13 arrival floats above the ModTransporter top
+            // rim (rim + hover clearance) when the target lies on a transporter
+            // pad, never sunk below the stone outer ring at raw terrain/play height.
+            float destY = TransporterFlightYAt(dest.X, dest.Z);
+            _warpLocalDest = new Vector3(dest.X, destY, dest.Z);
             _warpTimer = 0f;
             WarpFade = 0f;
             State = GameState.Warp;
@@ -1801,11 +1881,29 @@ namespace DarkOrbitPort.Core
             var probeBay = Assets.ModelScene("modbay");
             var probeGate = Assets.ModelScene("modtransporter");
             var probeSpawn = Assets.ModelScene("modspawn");
+            var probeBase = Assets.ModelScene("basealpha");
             bool scenesOk = probeBay != null && probeBay.GetChildCount() >= 5 &&
                 probeGate != null && probeGate.GetChildCount() >= 5 &&
-                probeSpawn != null && probeSpawn.GetChildCount() >= 8;
-            probeBay?.Free(); probeGate?.Free(); probeSpawn?.Free();
+                probeSpawn != null && probeSpawn.GetChildCount() >= 8 &&
+                probeBase != null && probeBase.GetChildCount() >= 12;
+            GD.Print($"[Smoke] architecture parts: basealpha={probeBase?.GetChildCount() ?? 0} modbay={probeBay?.GetChildCount() ?? 0} modtransporter={probeGate?.GetChildCount() ?? 0} arms={_repairArms.Count} fog={Level.FogStart:0}-{Level.FogEnd:0}/{Level.FogColor} topSpeed={Player.TopSpeed:0} topStrafe={Player.TopStrafe:0}");
+            probeBay?.Free(); probeGate?.Free(); probeSpawn?.Free(); probeBase?.Free();
             if (!scenesOk) GD.PrintErr("[Smoke] decoded scene parts missing");
+            {
+                MapObject gateProbe = null;
+                void FindGate(MapObject o)
+                {
+                    if (o != null && (o.Desc ?? "").StartsWith("ModTransporter", StringComparison.Ordinal) && gateProbe == null) gateProbe = o;
+                }
+                foreach (var o in Map.GlobalObjects) FindGate(o);
+                foreach (var o in Map.Objects) FindGate(o);
+                if (gateProbe != null)
+                {
+                    float topY = TransporterGate.TopWorldY(gateProbe);
+                    float hoverY = TransporterGate.HoverY(gateProbe);
+                    GD.Print($"[Smoke] transporter altitude: gate={gateProbe.Desc} y={gateProbe.Position.Y:0.0} rim={topY:0.00} hover={hoverY:0.00} clearance={hoverY - topY:0.00} flightAtGate={TransporterFlightYAt(gateProbe.Position.X, gateProbe.Position.Z):0.00}");
+                }
+            }
             bool colliderOk = ColliderCount > 0;
             bool baySafeOk = true;
             if (Bays.Count > 0)
@@ -2186,10 +2284,10 @@ namespace DarkOrbitPort.Core
                     var q = Models.Part(root, new QuadMesh { Size = new Vector2(size, size) }, Vector3.Zero, m);
                     q.Name = name;
                 }
-                PulseQuad("PulseGlow", 1.9f, new Color(0.10f, 0.48f, 1.0f, 0.85f));
-                PulseQuad("PulseBody", 1.5f, new Color(0.28f, 0.82f, 1.0f, 0.98f));
-                PulseQuad("PulseCore", 0.78f, new Color(0.86f, 0.98f, 1.0f, 1.0f));
-                PulseQuad("PulseHot", 0.34f, new Color(1.0f, 1.0f, 1.0f, 1.0f));
+                PulseQuad("PulseGlow", 1.78f, new Color(0.12f, 0.52f, 1.0f, 0.82f));
+                PulseQuad("PulseBody", 1.5f, new Color(0.35f, 0.85f, 1.0f, 0.98f));
+                PulseQuad("PulseCore", 0.74f, new Color(0.86f, 0.98f, 1.0f, 1.0f));
+                PulseQuad("PulseHot", 0.32f, new Color(1.0f, 1.0f, 1.0f, 1.0f));
                 return;
             }
 
@@ -2965,6 +3063,7 @@ namespace DarkOrbitPort.Core
             TimePlayed += dt;
             BayNoticeTimer -= dt;
             if (BayNoticeTimer <= 0f) BayNotice = "";
+            UpdateRepairArms(dt);
             Player.UpdateVisuals(this, 0f);
             BayUi.UpdateBay(dt);
             UpdateCatwalkVisibility();

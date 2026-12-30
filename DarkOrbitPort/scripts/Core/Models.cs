@@ -102,6 +102,7 @@ namespace DarkOrbitPort.Core
                 "catwalk" => new Color(0.40f, 0.60f, 0.47f),
                 "wallx" => new Color(0.38f, 0.58f, 0.45f),
                 "stonejade" => new Color(0.42f, 0.66f, 0.50f),
+                "paintw" => new Color(0.76f, 0.80f, 0.72f),
                 "crate" => new Color(0.66f, 0.74f, 0.68f),
                 "gdoor" => new Color(0.72f, 0.80f, 0.76f),
                 "panel_128" => new Color(0.55f, 0.62f, 0.78f),

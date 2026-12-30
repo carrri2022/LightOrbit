@@ -70,8 +70,11 @@ namespace DarkOrbitPort.World
                     // Same local footprint check as the bay shell so the pad sits
                     // flush on the ModBay.wssc pad plane (local y=-10).
                     float mbY = gm.Map.StructureY(bestMb, MapData.BayFootprintRadius, -12f, 1f);
+                    // (The ModBay shell is placed with the same StructureY call in GameManager.)
                     // Landing pad top surface is y=1.06879 in the decoded wsgo mesh.
-                    Vector3 padPlane = new Vector3(bestMb.Position.X, mbY - 10f, bestMb.Position.Z);
+                    // Sit it 0.04 above the ModBay pad plane to prevent z-fighting
+                    // while keeping the RepairbayFloor landing pad cleanly visible.
+                    Vector3 padPlane = new Vector3(bestMb.Position.X, mbY - 10f + 0.04f, bestMb.Position.Z);
                     Vector3 target = new Vector3(padPlane.X, padPlane.Y - 1.06879f, padPlane.Z);
                     padLocal = Node.ToLocal(target);
                     padRotDeg = new Vector3(0f, bestMb.Rotation.Y - Src.Rotation.Y, 0f);

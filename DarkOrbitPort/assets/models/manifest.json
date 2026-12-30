@@ -1157,7 +1157,7 @@
   "source": "models/buildings/Loose.wssc"
  },
  "scenes/modbay": {
-  "faces": 242,
+  "faces": 305,
   "parts": 7,
   "scene": "scenes/modbay.json",
   "source": "models/buildings/ModBay.wssc"

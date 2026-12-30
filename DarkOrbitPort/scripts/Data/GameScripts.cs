@@ -123,7 +123,18 @@ namespace DarkOrbitPort.Data
                         lv.HasFog = true;
                         lv.FogStart = levels.Num(k + "FogSD", 100f);
                         lv.FogEnd = levels.Num(k + "FogED", 200f);
-                        lv.FogColor = new Color(levels.Num(k + "FogR", 128f) / 255f, levels.Num(k + "FogG", 128f) / 255f, levels.Num(k + "FogB", 128f) / 255f);
+                        lv.FogColor = new Color(levels.Num(k + "FogR", 0f) / 255f, levels.Num(k + "FogG", 0f) / 255f, levels.Num(k + "FogB", 0f) / 255f);
+                    }
+                    else
+                    {
+                        // Original 2001 Awakenings atmosphere: orbit.cfg carries the
+                        // dormant black distance-fog template (#1FogSD=90, #1FogED=150,
+                        // black).  Distant ridges and un-aggroed enemies fade into
+                        // darkness just outside the ship's sensor/headlight pool.
+                        lv.HasFog = true;
+                        lv.FogStart = 90f;
+                        lv.FogEnd = 150f;
+                        lv.FogColor = Colors.Black;
                     }
                     gs.Levels.Add(lv);
                 }

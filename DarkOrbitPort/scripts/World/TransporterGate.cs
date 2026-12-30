@@ -12,6 +12,21 @@ namespace DarkOrbitPort.World
     /// </summary>
     public sealed partial class TransporterGate : Node3D
     {
+        // Top lip of the transporter ring: tech_blue housing top is local y=3.0
+        // and the glowing energy ring sits at local y=3.4.  The ship hovers
+        // HoverClearance above that top rim (slightly more than its 4.2 radius)
+        // so it never drops into the recessed pad bowl or touches the rim collider.
+        public const float RimLocalY = 3.4f;
+        public const float HoverClearance = 4.8f;
+        public const float PadZoneRadius = 22f;
+
+        /// <summary>Exact TMAPOBJECT Y placement (raw map Y; no heuristic lift).</summary>
+        public static float PlacedY(MapObject o) => o.Position.Y;
+
+        public static float TopWorldY(MapObject o) => PlacedY(o) + RimLocalY;
+
+        public static float HoverY(MapObject o) => TopWorldY(o) + HoverClearance;
+
         public TransporterGate(GameManager gm, MapObject o, float elevatedY)
         {
             Name = "TransporterGate_" + (o.Desc ?? "ModTransporter");

@@ -80,7 +80,19 @@ namespace DarkOrbitPort.Entities
         private readonly MeshInstance3D[] _mounts = new MeshInstance3D[4];
         private readonly Node3D[] _mountRoots = new Node3D[4];
 
-        public float ThrottlePct => MaxVel > 0f ? Mathf.Clamp(CurSpeed / MaxVel, 0f, 1f) : 0f;
+        // 2001 traversal scale.  items.dat / player.java values stay exact
+        // (Engine 1: maxVel=30, minVel=-20, accel=30, strafeVel=20, turnVel=250)
+        // for the HUD and per-tick maths, while cruise reaches the original
+        // afterburner-class 60 units/s and strafe tops at 50 units/s so ice.wdat
+        // cross-time matches the 2001 original.  Acceleration uses 3x the
+        // 30 Hz tick impulse (90 u/s^2) for the same time-to-cruise.
+        public const float CruiseScale = 2f;
+        public const float StrafeScale = 2.5f;
+        public const float ThrustScale = 3f;
+        public const float ReverseScale = 2f;
+        public float TopSpeed => MaxVel * CruiseScale;
+        public float TopStrafe => StrafeVel * StrafeScale;
+        public float ThrottlePct => TopSpeed > 0f ? Mathf.Clamp(CurSpeed / TopSpeed, 0f, 1f) : 0f;
         public float ShieldDelayLeft => _shieldDelay;
         public Vector3 Forward
         {
@@ -374,17 +386,20 @@ namespace DarkOrbitPort.Entities
                     if (MathF.Abs(kbMove) < 0.01f && MathF.Abs(jy) > 0.01f) moveIn = jy;
                 }
             }
-            if (moveIn > 0f) CurSpeed += Accel * MassAdj * 2f * moveIn * dt;
-            else if (moveIn < 0f) CurSpeed += Accel * MassAdj * 2f * moveIn * dt;
+            // player.java accelerate(): setVel += accel * massAdj * tick * input.
+            // One dt multiply only (no double delta); ReverseScale keeps the
+            // original minVel ratio and ThrustScale reaches TopSpeed at 90 u/s^2.
+            if (moveIn > 0f) CurSpeed += Accel * MassAdj * ThrustScale * moveIn * dt;
+            else if (moveIn < 0f) CurSpeed += Accel * MassAdj * ThrustScale * moveIn * dt;
             else CurSpeed = Mathf.MoveToward(CurSpeed, 0f, 0.5f * Accel * dt);
             // Flight stick base throttle slider: cruise toward the selected throttle speed.
             if (flight && MathF.Abs(kbMove) < 0.01f)
             {
                 float th = c.FlightThrottle();
                 if (th >= 0f)
-                    CurSpeed = Mathf.MoveToward(CurSpeed, MaxVel * th, Accel * MassAdj * 2f * dt);
+                    CurSpeed = Mathf.MoveToward(CurSpeed, TopSpeed * th, Accel * MassAdj * ThrustScale * dt);
             }
-            CurSpeed = Mathf.Clamp(CurSpeed, -MinVel, MaxVel);
+            CurSpeed = Mathf.Clamp(CurSpeed, -MinVel * ReverseScale, TopSpeed);
 
             // Keyboard strafe (±1.0 raw) plus analog gamepad stick / flight twist rudder.
             // Keyboard strafe stays at 100% player.java impulse and is never scaled by
@@ -411,7 +426,8 @@ namespace DarkOrbitPort.Entities
                 Vector3 right = new Vector3(-Mathf.Cos(r), 0f, Mathf.Sin(r));
                 // player.java strafe(): velVector += strafeVec * e_strafeVel * massAdjust * tick
                 // (keyboard strafe is not scaled by any controller sensitivity/curve).
-                Velocity += right * strafeIn * StrafeVel * MassAdj * dt;
+                // ThrustScale makes the sideways impulse match the forward glide.
+                Velocity += right * strafeIn * StrafeVel * MassAdj * ThrustScale * dt;
                 if (Mana > 0f) Mana = Mathf.Max(0f, Mana - dt * ManaRecharge * 0.3f * MathF.Abs(strafeIn));
             }
             else
@@ -420,7 +436,7 @@ namespace DarkOrbitPort.Entities
                 if (dv > 0.001f)
                     Velocity = Velocity.MoveToward(Vector3.Zero, (dv * 3.2f * MassAdj + StrafeVel * 0.3f) * dt);
             }
-            float maxStrafe = Mathf.Max(45f, MaxVel * 1.5f);
+            float maxStrafe = Mathf.Max(45f, TopStrafe);
             float vlen = Velocity.Length();
             if (vlen > maxStrafe) Velocity = Velocity * (maxStrafe / vlen);
 
@@ -1001,7 +1017,7 @@ namespace DarkOrbitPort.Entities
         public void UpdateVisuals(GameManager gm, float dt)
         {
             // Original /Sounds/Player/engine loop: volume = 70/127 * |speed / max speed|.
-            gm.Audio.SetEngine(IsDead ? 0f : Mathf.Clamp(Mathf.Abs(CurSpeed) / Mathf.Max(1f, MaxVel), 0f, 1f));
+            gm.Audio.SetEngine(IsDead ? 0f : Mathf.Clamp(Mathf.Abs(CurSpeed) / Mathf.Max(1f, TopSpeed), 0f, 1f));
             if (_shipLight != null) _shipLight.Visible = !IsDead;
             if (_shipPointLight != null) _shipPointLight.Visible = !IsDead;
             Position = Pos;
@@ -1019,7 +1035,7 @@ namespace DarkOrbitPort.Entities
             }
             if (_contrailL != null && _contrailR != null)
             {
-                float thr = Mathf.Max(ThrottlePct, Mathf.Clamp(Velocity.Length() / Mathf.Max(1f, MaxVel), 0f, 1f));
+                float thr = Mathf.Max(ThrottlePct, Mathf.Clamp(Velocity.Length() / Mathf.Max(1f, TopSpeed), 0f, 1f));
                 bool show = !IsDead && thr > 0.04f;
                 _contrailL.Visible = show;
                 _contrailR.Visible = show;

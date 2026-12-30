@@ -324,22 +324,19 @@ namespace DarkOrbitPort.Core
                 string obj = part.ContainsKey("obj") ? part["obj"].AsString() : null;
                 string tex = part.ContainsKey("texture") ? part["texture"].AsString() : null;
                 string material = part.ContainsKey("material") ? part["material"].AsString() : "";
-                // Giant outer enclosure shells paint huge flat wall planes across the
-                // snow canyon while the open-top interior already carries the floor,
-                // walls, crates, doors, particles and platforms.  BaseAlpha uses the
-                // BaseAlpha2/Catwalk shell; ModBay and ModTransporter* use their huge
-                // Default/Catwalk room shell.  Omit those outer shells only.
+                // Keep the BaseAlpha architecture (WallT, Stonejade, paintW, gdoor,
+                // yellow reactor grates, cyanlight doorway fields) and the complete
+                // ModBay shell (walls, catwalk decks, roof, railing, pad).  Only the
+                // BaseAlpha2 outer skybox box stays hidden; ModTransporter keeps its
+                // authored housing without the huge Default/Catwalk room shell.
                 bool outerShellPart =
                     (sceneName.Equals("basealpha", StringComparison.OrdinalIgnoreCase) &&
                      material.Equals("BaseAlpha2", StringComparison.OrdinalIgnoreCase)) ||
-                    (material.Equals("Catwalk", StringComparison.OrdinalIgnoreCase) &&
-                     (sceneName.Equals("modbay", StringComparison.OrdinalIgnoreCase) ||
-                      sceneName.StartsWith("modtransporter", StringComparison.OrdinalIgnoreCase)));
+                    (sceneName.StartsWith("modtransporter", StringComparison.OrdinalIgnoreCase) &&
+                     material.Equals("Catwalk", StringComparison.OrdinalIgnoreCase));
                 if (outerShellPart) continue;
-                // ModBay and ModTransporter keep their structural Catwalk shells
-                // (roof/canopy, arches, back walls) always visible.  Gate/tower/spawn
-                // interior shells stay hidden outside so they do not paint across
-                // open terrain.
+                // Gate/tower/spawn interior shells stay hidden outside so they do
+                // not paint across open terrain.
                 bool gatedRoomScene = sceneName.StartsWith("moddoor", StringComparison.OrdinalIgnoreCase) ||
                     sceneName.Equals("modtower", StringComparison.OrdinalIgnoreCase) ||
                     sceneName.Equals("hub", StringComparison.OrdinalIgnoreCase) ||
@@ -495,10 +492,12 @@ namespace DarkOrbitPort.Core
                         LoadObj(obj);
                     }
                 }
-                // Several building scenes (BaseAlpha, the ModDoor gates) carry almost no
-                // authored clip mesh.  Use their solid visible parts as collision too so the
-                // ship cannot fly through walls, platforms or closed gate doors.
-                bool sparse = sceneName == "basealpha" || sceneName.StartsWith("moddoor", StringComparison.OrdinalIgnoreCase);
+                // ModDoor gates carry almost no authored clip mesh.  Use their solid
+                // visible parts as collision too so closed gate doors block the ship.
+                // BaseAlpha walls and gdoor thresholds stay passable/aligned so the
+                // ship can fly into the corridors and past the Repair Bay (the
+                // authored clipbarrel crates remain solid).
+                bool sparse = sceneName.StartsWith("moddoor", StringComparison.OrdinalIgnoreCase);
                 if (sparse && doc.ContainsKey("parts"))
                 {
                     foreach (var pv in doc["parts"].AsGodotArray())
