@@ -40,10 +40,10 @@ namespace DarkOrbitPort.World
             Node.Position = Pos;
             Node.RotationDegrees = src.Rotation;
 
-            var floorMat = Models.Mat(Assets.Texture("models/RepairbayFloor"), new Color(0.5f, 0.52f, 0.58f), 0.6f);
+            var floorMat = Models.Mat(Assets.Texture("models/RepairbayFloor"), new Color(0.95f, 0.97f, 1f), 0.55f);
             // Original map Repair Bay object model: models/landing pad.wsad -> landing pad.wsgo
-            // (decoded VIPM octagonal pad with the original RepairbayFloor texture).
-            var padMesh = Assets.ObjMesh("models/buildings/landingpad");
+            // (decoded VIPM octagonal pad, 40 units across, with the original RepairbayFloor texture).
+            var padMesh = Assets.ObjMesh("buildings/landingpad");
             if (padMesh != null)
             {
                 floorMat.CullMode = BaseMaterial3D.CullModeEnum.Disabled;
@@ -53,14 +53,27 @@ namespace DarkOrbitPort.World
                     Mesh = padMesh,
                     MaterialOverride = floorMat,
                     Position = Vector3.Zero,
+                    CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
                 };
                 Node.AddChild(pad);
             }
             else
             {
-                var pad = Models.Cyl(Node, 13f, 14f, 0.7f, new Vector3(0f, 0.6f, 0f), floorMat);
+                var pad = Models.Cyl(Node, 18f, 19f, 0.7f, new Vector3(0f, 0.6f, 0f), floorMat);
                 pad.Name = "Pad";
             }
+            // Soft local bay light so the pad and the ship are readable in the dark interior.
+            var bayLight = new OmniLight3D
+            {
+                Name = "BayLight",
+                Position = new Vector3(0f, 14f, 0f),
+                LightColor = new Color(0.78f, 0.86f, 1f),
+                LightEnergy = 1.1f,
+                OmniRange = 58f,
+                OmniAttenuation = 1.2f,
+                ShadowEnabled = false,
+            };
+            Node.AddChild(bayLight);
         }
     }
 }

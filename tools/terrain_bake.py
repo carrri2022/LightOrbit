@@ -126,8 +126,43 @@ def bake_map(dat_path: str, assets_dir: str, preview_dir: str | None = None):
     brushes = {b["id"]: b for b in m["brushes"]}
     tiles = {bid: load_tile(b["name"]) for bid, b in brushes.items()}
     alphas = {bid: (load_alpha(b["alpha"]) if b["blend"] else None) for bid, b in brushes.items()}
-    tile_ids = m["tiles"]
+    tile_ids = list(m["tiles"])
     blend_flag = {bid: bool(b["blend"]) for bid, b in brushes.items()}
+
+    # The original editor marks cells under buildings as hidden (0xFFFF) and has
+    # invisible "hidden.wpg" brushes.  Skipping them left black holes wherever a
+    # building or Catwalk room did not cover the terrain.  Fill every hidden cell
+    # with the brush of its nearest visible neighbour so the ground is continuous.
+    hidden_brush = {bid for bid, b in brushes.items() if "hidden" in (b.get("name") or "").lower()}
+
+    def known(fx, fz):
+        if fx < 0 or fz < 0 or fx >= tw or fz >= th:
+            return False
+        t = tile_ids[fx + fz * tw]
+        return t != 0xFFFF and t in brushes and t not in hidden_brush
+
+    from collections import deque
+    filled = [None] * (tw * th)
+    q = deque()
+    for fz in range(th):
+        for fx in range(tw):
+            if known(fx, fz):
+                t = tile_ids[fx + fz * tw]
+                filled[fx + fz * tw] = t
+                q.append((fx, fz))
+    while q:
+        fx, fz = q.popleft()
+        src = filled[fx + fz * tw]
+        for nx, nz in ((fx - 1, fz), (fx + 1, fz), (fx, fz - 1), (fx, fz + 1)):
+            if nx < 0 or nz < 0 or nx >= tw or nz >= th:
+                continue
+            idx = nx + nz * tw
+            if filled[idx] is None:
+                filled[idx] = src
+                q.append((nx, nz))
+    for i, t in enumerate(filled):
+        if t is not None:
+            tile_ids[i] = t
 
     def tid_at(fx, fz):
         if fx < 0 or fz < 0 or fx >= tw or fz >= th:
@@ -197,7 +232,18 @@ def bake_map(dat_path: str, assets_dir: str, preview_dir: str | None = None):
         scale = 8
         img = Image.new("RGB", (tw * scale, th * scale), (0, 0, 0))
         vw = m["vertsWide"]
-        cols = m["vertexColors"]
+        vh = m["vertsHigh"]
+        cols = list(m["vertexColors"])
+        # Fill black vertex colours (stored under hidden building cells) from neighbours.
+        cq = deque(i for i in range(vw * vh) if (cols[i] & 0xFFFFFF) != 0)
+        while cq:
+            idx = cq.popleft()
+            cx, cz = idx % vw, idx // vw
+            for ni in ((idx - 1) if cx > 0 else -1, (idx + 1) if cx + 1 < vw else -1,
+                       (idx - vw) if cz > 0 else -1, (idx + vw) if cz + 1 < vh else -1):
+                if ni >= 0 and (cols[ni] & 0xFFFFFF) == 0:
+                    cols[ni] = cols[idx]
+                    cq.append(ni)
         for fz in range(th):
             for fx in range(tw):
                 code = cells[fx + fz * tw]

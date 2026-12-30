@@ -316,17 +316,15 @@ namespace DarkOrbitPort.Core
             if (!doc.ContainsKey("parts")) return null;
             var parts = doc["parts"].AsGodotArray();
             var root = new Node3D { Name = "Scene_" + sceneName };
+            Node3D catwalkRoom = null;
             foreach (var pv in parts)
             {
                 if (pv.VariantType != Variant.Type.Dictionary) continue;
                 var part = pv.AsGodotDictionary();
                 string obj = part.ContainsKey("obj") ? part["obj"].AsString() : null;
                 string tex = part.ContainsKey("texture") ? part["texture"].AsString() : null;
-                // The huge 500-unit Catwalk room shell in each building scene is an
-                // interior backdrop; drawn on the open terrain it makes giant navy
-                // walls that cut through the hills.  Keep the actual building parts.
-                if (string.Equals(tex, "Catwalk", StringComparison.OrdinalIgnoreCase) &&
-                    PartFootprintHuge(part)) continue;
+                bool hugeCatwalk = string.Equals(tex, "Catwalk", StringComparison.OrdinalIgnoreCase) &&
+                    PartFootprintHuge(part);
                 var mesh = ObjMesh(obj);
                 if (mesh == null) continue;
                 var mi = new MeshInstance3D
@@ -335,7 +333,27 @@ namespace DarkOrbitPort.Core
                     Mesh = mesh,
                     MaterialOverride = Models.SceneMat(tex),
                 };
-                root.AddChild(mi);
+                if (hugeCatwalk)
+                {
+                    // Huge Catwalk room shell.  It is shown only when the player is
+                    // docked at that building's repair bay or close to a gate, so it
+                    // supplies the room interior without becoming giant navy walls
+                    // on the open terrain.  Hidden by default.
+                    if (catwalkRoom == null)
+                    {
+                        catwalkRoom = new Node3D { Name = "CatwalkRoom", Visible = false };
+                        var mn = part["boundsMin"].AsGodotArray();
+                        var mx = part["boundsMax"].AsGodotArray();
+                        catwalkRoom.SetMeta("boundsMin", new Vector3(mn[0].AsSingle(), mn[1].AsSingle(), mn[2].AsSingle()));
+                        catwalkRoom.SetMeta("boundsMax", new Vector3(mx[0].AsSingle(), mx[1].AsSingle(), mx[2].AsSingle()));
+                        root.AddChild(catwalkRoom);
+                    }
+                    catwalkRoom.AddChild(mi);
+                }
+                else
+                {
+                    root.AddChild(mi);
+                }
             }
             return root;
         }

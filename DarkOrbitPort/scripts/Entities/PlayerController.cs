@@ -27,6 +27,7 @@ namespace DarkOrbitPort.Entities
         public float ShieldRecharge;
         public float ManaRecharge = 15f;
         public float MaxVel = 30f;
+        public float MinVel = 20f;
         public float TurnVel = 250f;
         public float Accel = 30f;
         public float StrafeVel = 20f;
@@ -65,6 +66,10 @@ namespace DarkOrbitPort.Entities
         private float _beamSoundCd;
         private float _thrustSoundCd;
         private float _ammoWarnCd;
+        private float _desiredHeading;
+        private Vector2 _lastMousePos;
+        private SpotLight3D _shipLight;
+        private OmniLight3D _shipPointLight;
         private Node3D _visual;
         private MeshInstance3D _engineGlow;
         private Vector3 _glowBase = Vector3.One;
@@ -115,6 +120,7 @@ namespace DarkOrbitPort.Entities
             MaxMana = eng != null && eng.Res > 0f ? eng.Res : 400f;
             ManaRecharge = eng != null && eng.Recharge > 0f ? eng.Recharge : 12f;
             MaxVel = eng != null && eng.MaxVel > 0f ? eng.MaxVel : 20f;
+            MinVel = eng != null && MathF.Abs(eng.MinVel) > 0.1f ? MathF.Abs(eng.MinVel) : 20f;
             TurnVel = eng != null && eng.TurnVel > 0f ? eng.TurnVel : 120f;
             Accel = eng != null && eng.Accel > 0f ? eng.Accel : 20f;
             StrafeVel = eng != null && eng.StrafeVel > 0f ? eng.StrafeVel : 8f;
@@ -138,8 +144,47 @@ namespace DarkOrbitPort.Entities
             }
         }
 
+        private void EnsureShipLights()
+        {
+            if (_shipLight != null) return;
+            // Original player.java shipLight: spot light at (0,5,5), umbra 50, penumbra 110,
+            // range 100, pointing forward; reveal the dark terrain around the ship.
+            _shipLight = new SpotLight3D
+            {
+                Name = "ShipLight",
+                Position = new Vector3(0f, 5f, 5f),
+                RotationDegrees = new Vector3(-35f, 180f, 0f),
+                LightColor = new Color(0.86f, 0.93f, 1f),
+                LightEnergy = 2.6f,
+                SpotRange = 120f,
+                SpotAngle = 55f,
+                SpotAngleAttenuation = 1.0f,
+                SpotAttenuation = 0.85f,
+                ShadowEnabled = false,
+            };
+            AddChild(_shipLight);
+            // Original shipPointLight: short-range omni at (0,4,0) so the hull is lit.
+            _shipPointLight = new OmniLight3D
+            {
+                Name = "ShipPointLight",
+                Position = new Vector3(0f, 4f, 0f),
+                LightColor = new Color(0.85f, 0.92f, 1f),
+                LightEnergy = 1.25f,
+                OmniRange = 18f,
+                OmniAttenuation = 1.1f,
+                ShadowEnabled = false,
+            };
+            AddChild(_shipPointLight);
+        }
+
+        public void SyncDesiredHeading()
+        {
+            _desiredHeading = Heading;
+        }
+
         public void RebuildVisuals(GameManager gm)
         {
+            EnsureShipLights();
             if (_visual != null)
             {
                 _visual.QueueFree();
@@ -201,8 +246,11 @@ namespace DarkOrbitPort.Entities
 
         public void ResetForLevel(GameManager gm)
         {
+            EnsureShipLights();
             Pos = new Vector3(RespawnPoint.X, gm.Map.PlayHeight, RespawnPoint.Z);
             Heading = RespawnHeading;
+            _desiredHeading = Heading;
+            _lastMousePos = gm.GetViewport().GetMousePosition();
             Bank = 0f;
             CurSpeed = 0f;
             Velocity = Vector3.Zero;
@@ -272,50 +320,58 @@ namespace DarkOrbitPort.Entities
             var c = gm.Controls;
             float manaCostScale = 0.6f;
 
-            // throttle
+            // Original player.java accelerate(2) / accelerate(-2): strong forward and
+            // reverse thrust, with automatic deceleration at 0.5 * acceleration.
             float moveIn = (c.IsDown(Controls.Forward) ? 1f : 0f) - (c.IsDown(Controls.Backward) ? 1f : 0f);
             if (moveIn > 0f)
             {
-                if (Mana > 0f)
-                {
-                    CurSpeed += Accel * MassAdj * dt;
-                    Mana = Mathf.Max(0f, Mana - dt * ManaRecharge * 0.35f);
-                }
+                CurSpeed += Accel * MassAdj * 2f * dt;
             }
             else if (moveIn < 0f)
             {
-                CurSpeed = Mathf.Max(0f, CurSpeed - (Accel * MassAdj * 1.4f + CurSpeed * 1.2f) * dt);
+                CurSpeed -= Accel * MassAdj * 2f * dt;
             }
             else
             {
                 CurSpeed = Mathf.MoveToward(CurSpeed, 0f, 0.5f * Accel * dt);
             }
-            CurSpeed = Mathf.Clamp(CurSpeed, 0f, MaxVel);
+            CurSpeed = Mathf.Clamp(CurSpeed, -MinVel, MaxVel);
 
-            // strafing adds sideways momentum
+            // Original player.strafe: adds sideways velocity directly.  Use enough
+            // thrust and little drag that left/right arrows move the ship clearly
+            // sideways (terminal speed about 2 * StrafeVel, close to forward speed).
             float strafeIn = (c.IsDown(Controls.StrafeRight) ? 1f : 0f) - (c.IsDown(Controls.StrafeLeft) ? 1f : 0f);
             if (strafeIn != 0f)
             {
                 float r = Mathf.DegToRad(Heading);
                 Vector3 right = new Vector3(Mathf.Cos(r), 0f, -Mathf.Sin(r));
-                Velocity += right * strafeIn * StrafeVel * MassAdj * 1.8f * dt;
+                Velocity += right * strafeIn * StrafeVel * MassAdj * 3.0f * dt;
                 if (Mana > 0f) Mana = Mathf.Max(0f, Mana - dt * ManaRecharge * 0.3f);
             }
             float vlen = Velocity.Length();
             if (vlen > 0.001f)
             {
-                Velocity = Velocity.MoveToward(Vector3.Zero, (StrafeVel * MassAdj * 1.2f + vlen * 1.9f) * dt);
+                float drag = strafeIn != 0f ? 1.5f : 3.2f;
+                Velocity = Velocity.MoveToward(Vector3.Zero, (vlen * drag * MassAdj + StrafeVel * 0.3f) * dt);
             }
-            if (vlen > 60f) Velocity = Velocity * (60f / vlen);
+            float maxStrafe = Mathf.Max(45f, MaxVel * 1.5f);
+            vlen = Velocity.Length();
+            if (vlen > maxStrafe) Velocity = Velocity * (maxStrafe / vlen);
 
-            // heading follows the mouse cursor on the flight plane
-            float desired = EnemyAI.HeadingTo(Pos, gm.MouseWorld);
-            float delta = EnemyAI.DeltaAngle(Heading, desired);
+            // Original TWTIO: desiredHeading changes only when the mouse actually moves.
+            // Holding an arrow key must not curve the ship towards a stale cursor point.
+            Vector2 mp = gm.GetViewport().GetMousePosition();
+            if ((mp - _lastMousePos).LengthSquared() > 0.25f)
+            {
+                _lastMousePos = mp;
+                _desiredHeading = EnemyAI.HeadingTo(Pos, gm.MouseWorld);
+            }
+            float delta = EnemyAI.DeltaAngle(Heading, _desiredHeading);
             float tFloat = MassAdj * TurnVel * dt;
             float applied = Mathf.Clamp(delta, -tFloat, tFloat);
             Heading = EnemyAI.Wrap360(Heading + applied);
             float turnRatio = tFloat > 0.0001f ? applied / tFloat : 0f;
-            Bank = Mathf.MoveToward(Bank, -45f * turnRatio * MassAdj, 260f * dt);
+            Bank = Mathf.MoveToward(Bank, -45f * turnRatio * MassAdj - 18f * strafeIn, 260f * dt);
 
             // move on the flight plane
             Vector3 next = Pos + Forward * CurSpeed * dt + Velocity * dt;
@@ -798,6 +854,8 @@ namespace DarkOrbitPort.Entities
         {
             Pos = new Vector3(RespawnPoint.X, gm.Map.PlayHeight, RespawnPoint.Z);
             Heading = RespawnHeading;
+            _desiredHeading = Heading;
+            _lastMousePos = gm.GetViewport().GetMousePosition();
             Bank = 0f;
             CurSpeed = 0f;
             Velocity = Vector3.Zero;
@@ -814,7 +872,9 @@ namespace DarkOrbitPort.Entities
         public void UpdateVisuals(GameManager gm, float dt)
         {
             // Original /Sounds/Player/engine loop: volume = 70/127 * |speed / max speed|.
-            gm.Audio.SetEngine(IsDead ? 0f : Mathf.Clamp(CurSpeed / Mathf.Max(1f, MaxVel), 0f, 1f));
+            gm.Audio.SetEngine(IsDead ? 0f : Mathf.Clamp(Mathf.Abs(CurSpeed) / Mathf.Max(1f, MaxVel), 0f, 1f));
+            if (_shipLight != null) _shipLight.Visible = !IsDead;
+            if (_shipPointLight != null) _shipPointLight.Visible = !IsDead;
             Position = Pos;
             Rotation = new Vector3(0f, Mathf.DegToRad(Heading), 0f);
             if (_visual != null)
@@ -911,6 +971,8 @@ namespace DarkOrbitPort.Entities
             Mana = Mathf.Clamp(d.Mana > 0f ? d.Mana : MaxMana, 0f, MaxMana);
             Pos = new Vector3(d.PosX, gm.Map.PlayHeight, d.PosZ);
             Heading = d.Heading;
+            _desiredHeading = Heading;
+            _lastMousePos = gm.GetViewport().GetMousePosition();
             Bank = 0f;
             CurSpeed = 0f;
             Velocity = Vector3.Zero;

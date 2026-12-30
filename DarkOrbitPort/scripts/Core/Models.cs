@@ -64,13 +64,13 @@ namespace DarkOrbitPort.Core
             // tints match the reference bay image (dark blue #141b27 floor tiles).
             Color tint = low switch
             {
-                "panel_128" => new Color(0.22f, 0.28f, 0.42f),
-                "catwalk" => new Color(0.22f, 0.28f, 0.42f),
-                "dam2" => new Color(0.38f, 0.4f, 0.46f),
-                "gdoor" => new Color(0.48f, 0.5f, 0.5f),
-                "tech_blue" => new Color(0.55f, 0.62f, 0.72f),
-                "pad" => new Color(0.45f, 0.5f, 0.6f),
-                _ => new Color(0.5f, 0.55f, 0.68f),
+                "panel_128" => new Color(0.38f, 0.45f, 0.6f),
+                "catwalk" => new Color(0.34f, 0.42f, 0.58f),
+                "dam2" => new Color(0.55f, 0.58f, 0.64f),
+                "gdoor" => new Color(0.82f, 0.82f, 0.78f),
+                "tech_blue" => new Color(0.75f, 0.8f, 0.9f),
+                "pad" => new Color(0.65f, 0.7f, 0.82f),
+                _ => new Color(0.66f, 0.7f, 0.82f),
             };
             var mat = Mat(tex, tint, 0.78f, false, false, true);
             mat.Metallic = 0.12f;

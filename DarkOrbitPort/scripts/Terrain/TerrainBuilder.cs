@@ -90,9 +90,27 @@ namespace DarkOrbitPort.Terrain
                 return new Vector3(-dx, 1f, -dz).Normalized();
             }
 
+            // Under buildings the original editor stored black vertex colours (the terrain
+            // was hidden there).  Fill those vertices from the nearest coloured neighbour so
+            // the newly exposed ground is not black.
+            int[] colorGrid = new int[vw * vh];
+            Array.Copy(map.VertexColors, colorGrid, Math.Min(colorGrid.Length, map.VertexColors.Length));
+            var cq = new Queue<int>();
+            for (int i = 0; i < colorGrid.Length; i++)
+                if ((colorGrid[i] & 0xFFFFFF) != 0) cq.Enqueue(i);
+            while (cq.Count > 0)
+            {
+                int idx = cq.Dequeue();
+                int cx = idx % vw, cz = idx / vw;
+                if (cx > 0 && (colorGrid[idx - 1] & 0xFFFFFF) == 0) { colorGrid[idx - 1] = colorGrid[idx]; cq.Enqueue(idx - 1); }
+                if (cx + 1 < vw && (colorGrid[idx + 1] & 0xFFFFFF) == 0) { colorGrid[idx + 1] = colorGrid[idx]; cq.Enqueue(idx + 1); }
+                if (cz > 0 && (colorGrid[idx - vw] & 0xFFFFFF) == 0) { colorGrid[idx - vw] = colorGrid[idx]; cq.Enqueue(idx - vw); }
+                if (cz + 1 < vh && (colorGrid[idx + vw] & 0xFFFFFF) == 0) { colorGrid[idx + vw] = colorGrid[idx]; cq.Enqueue(idx + vw); }
+            }
+
             Color C(int gx, int gz)
             {
-                int c = map.VertexColors[gx + gz * vw];
+                int c = colorGrid[gx + gz * vw];
                 return new Color(((c >> 0) & 0xFF) / 255f, ((c >> 8) & 0xFF) / 255f, ((c >> 16) & 0xFF) / 255f, 1f);
             }
 
@@ -143,7 +161,10 @@ namespace DarkOrbitPort.Terrain
                 var mesh = new ArrayMesh();
                 mesh.AddSurfaceFromArrays(Godot.Mesh.PrimitiveType.Triangles, arrays);
 
-                var mat = Models.Mat(tex, Colors.White, 1f, unshaded: true);
+                // Lit terrain: the original ice world is dark away from the ship's
+                // headlight, so distant enemies stay hidden in the darkness.  The
+                // baked tile texture and map vertex colours are the albedo.
+                var mat = Models.Mat(tex, Colors.White, 0.95f, unshaded: false);
                 mat.VertexColorUseAsAlbedo = true;
                 mat.CullMode = BaseMaterial3D.CullModeEnum.Disabled;
                 mat.TextureFilter = BaseMaterial3D.TextureFilterEnum.LinearWithMipmapsAnisotropic;

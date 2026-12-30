@@ -82,16 +82,19 @@ namespace DarkOrbitPort.Core
             _music.Stream = null;
         }
 
-        /// <summary>Pooled playback attenuated by distance from the listener (original 3D playSound).</summary>
-        public void PlayAt(string rel, Vector3 pos, Vector3 listener, float volume = 1f, float pitchJitter = 0f, float maxDist = 95f)
+        /// <summary>
+        /// Pooled playback attenuated by distance from the listener, using the original
+        /// cSoundManager.soundNode.update curve:
+        /// tVol = Clamp(150 - (squaredXZDistance / 10000) * 127, 10, 127) / 127.
+        /// There is no cutoff: distant enemies stay faintly audible (floor 10/127),
+        /// so approaching enemy chatter and activate calls can be heard before they are seen.
+        /// </summary>
+        public void PlayAt(string rel, Vector3 pos, Vector3 listener, float volume = 1f, float pitchJitter = 0f, float maxDist = 0f)
         {
             float dx = pos.X - listener.X, dz = pos.Z - listener.Z;
-            float d = MathF.Sqrt(dx * dx + dz * dz);
-            if (d >= maxDist) return;
-            float att = 1f - d / maxDist;
-            att *= att;
-            if (att < 0.02f) return;
-            Play(rel, volume * (0.15f + 0.85f * att), pitchJitter);
+            float sq = dx * dx + dz * dz;
+            float att = Mathf.Clamp(150f - (sq / 10000f) * 127f, 10f, 127f) / 127f;
+            Play(rel, volume * att, pitchJitter);
         }
 
         public void StartFxLoop(string rel, float volume = 0.5f)

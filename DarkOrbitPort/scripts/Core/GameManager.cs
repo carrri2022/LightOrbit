@@ -48,6 +48,8 @@ namespace DarkOrbitPort.Core
         public readonly List<DroppedPickup> DroppedPickups = new List<DroppedPickup>();
         public readonly List<GroundResourceNode> Resources = new List<GroundResourceNode>();
         public readonly List<RepairBayPad> Bays = new List<RepairBayPad>();
+        private readonly List<(Node3D Room, Node3D Host, string Desc, Vector3 Min, Vector3 Max)> _catwalkRooms =
+            new List<(Node3D, Node3D, string, Vector3, Vector3)>();
         public readonly List<TriggerZone> Triggers = new List<TriggerZone>();
 
         // progression
@@ -162,9 +164,9 @@ namespace DarkOrbitPort.Core
                 BackgroundMode = Godot.Environment.BGMode.Color,
                 BackgroundColor = Colors.Black,
                 AmbientLightSource = Godot.Environment.AmbientSource.Color,
-                AmbientLightColor = new Color(0.72f, 0.78f, 0.95f),
-                AmbientLightEnergy = 0.7f,
-                // Linear keeps the raw original texture and vertex colours of the unshaded terrain.
+                AmbientLightColor = new Color(0.36f, 0.44f, 0.66f),
+                AmbientLightEnergy = 0.34f,
+                // Linear keeps the raw original texture and vertex colours of the terrain albedo.
                 TonemapMode = Godot.Environment.ToneMapper.Linear,
             };
             WorldEnv = new WorldEnvironment { Name = "WorldEnv", Environment = env };
@@ -175,8 +177,8 @@ namespace DarkOrbitPort.Core
             KeyLight = new DirectionalLight3D
             {
                 Name = "KeyLight",
-                LightColor = new Color(1f, 0.97f, 0.92f),
-                LightEnergy = 0.42f,
+                LightColor = new Color(0.8f, 0.86f, 1f),
+                LightEnergy = 0.12f,
                 RotationDegrees = new Vector3(-52f, 38f, 0f),
                 ShadowEnabled = true,
                 DirectionalShadowMaxDistance = 220f,
@@ -535,6 +537,73 @@ namespace DarkOrbitPort.Core
             UpdateBays(dt);
             UpdateMessages(dt);
             UpdateDelayedFx(dt);
+            UpdateCatwalkVisibility();
+        }
+
+        private void RegisterCatwalkRooms(Node3D sceneRoot, Node3D host, string desc)
+        {
+            if (sceneRoot == null) return;
+            foreach (var child in sceneRoot.GetChildren())
+            {
+                if (child is not Node3D room || room.Name != "CatwalkRoom") continue;
+                Vector3 mn = room.HasMeta("boundsMin") ? (Vector3)room.GetMeta("boundsMin") : new Vector3(-200f, -50f, -200f);
+                Vector3 mx = room.HasMeta("boundsMax") ? (Vector3)room.GetMeta("boundsMax") : new Vector3(200f, 150f, 200f);
+                _catwalkRooms.Add((room, host, desc ?? "", mn, mx));
+            }
+        }
+
+        /// <summary>
+        /// Shows the huge interior Catwalk room only where it is needed: while docked
+        /// at a repair bay inside that building, or when the player reaches a locked
+        /// gate/tower (ModDoor*/ModTower).  Everywhere else the room stays hidden so
+        /// the terrain and building facade are visible without giant navy walls.
+        /// </summary>
+        private void UpdateCatwalkVisibility()
+        {
+            if (Player == null) return;
+            Node3D dockedRoom = null;
+            if (State == GameState.RepairBay && _currentBay != null && _catwalkRooms.Count > 0)
+            {
+                float best = float.MaxValue;
+                var bayPos = new Vector3(_currentBay.Pos.X, _currentBay.Pos.Y, _currentBay.Pos.Z);
+                foreach (var cr in _catwalkRooms)
+                {
+                    if (cr.Host == null || !GodotObject.IsInstanceValid(cr.Host)) continue;
+                    Vector3 lp = cr.Host.ToLocal(bayPos);
+                    if (lp.X < cr.Min.X - 12f || lp.X > cr.Max.X + 12f || lp.Z < cr.Min.Z - 12f || lp.Z > cr.Max.Z + 12f)
+                        continue;
+                    Vector3 hp = cr.Host.GlobalPosition;
+                    float d = new Vector2(hp.X - _currentBay.Pos.X, hp.Z - _currentBay.Pos.Z).Length();
+                    if (d < best) { best = d; dockedRoom = cr.Room; }
+                }
+            }
+            Node3D gateRoom = null;
+            if (State == GameState.Playing && !Player.IsDead && _catwalkRooms.Count > 0)
+            {
+                // Overlapping gate footprints exist on ice; show only the room of the
+                // nearest eligible gate/tower so two giant rooms never render together.
+                float best = float.MaxValue;
+                var ppos = new Vector3(Player.Pos.X, Player.Pos.Y, Player.Pos.Z);
+                foreach (var cr in _catwalkRooms)
+                {
+                    if (cr.Host == null || !GodotObject.IsInstanceValid(cr.Host)) continue;
+                    string d = (cr.Desc ?? "").ToLowerInvariant();
+                    if (!d.StartsWith("moddoor") && !d.StartsWith("modtower")) continue;
+                    Vector3 lp = cr.Host.ToLocal(ppos);
+                    bool inside = lp.X >= cr.Min.X - 15f && lp.X <= cr.Max.X + 15f &&
+                                  lp.Z >= cr.Min.Z - 15f && lp.Z <= cr.Max.Z + 15f;
+                    Vector3 hp = cr.Host.GlobalPosition;
+                    float dist = new Vector2(Player.Pos.X - hp.X, Player.Pos.Z - hp.Z).Length();
+                    if ((inside || dist < 70f) && dist < best) { best = dist; gateRoom = cr.Room; }
+                }
+            }
+            foreach (var cr in _catwalkRooms)
+            {
+                if (cr.Room == null || !GodotObject.IsInstanceValid(cr.Room) || cr.Host == null || !GodotObject.IsInstanceValid(cr.Host)) continue;
+                bool show = State == GameState.RepairBay ? cr.Room == dockedRoom
+                    : (State == GameState.Playing && !Player.IsDead && cr.Room == gateRoom);
+                if (cr.Room.Visible != show) cr.Room.Visible = show;
+            }
         }
 
         private void UpdateCamera(float dt)
@@ -762,6 +831,7 @@ namespace DarkOrbitPort.Core
             Resources.Clear();
             _dockingBay = null;
             Bays.Clear();
+            _catwalkRooms.Clear();
             _worldColliderTris.Clear();
             Triggers.Clear();
             GateCount = 0;
@@ -798,8 +868,16 @@ namespace DarkOrbitPort.Core
                 env.FogDensity = 1f;
                 env.FogLightEnergy = 1f;
             }
-            env.AmbientLightColor = new Color(0.72f, 0.78f, 0.95f);
-            env.AmbientLightEnergy = fog ? 0.62f : 0.7f;
+            // The original ice world is dark away from the player's ship lights: keep
+            // ambient very low and let the ship headlight and bay lights reveal the
+            // ground and nearby objects.  Distant enemies stay hidden in the dark.
+            env.AmbientLightColor = new Color(0.36f, 0.44f, 0.66f);
+            env.AmbientLightEnergy = fog ? 0.42f : 0.34f;
+            if (KeyLight != null)
+            {
+                KeyLight.LightColor = new Color(0.8f, 0.86f, 1f);
+                KeyLight.LightEnergy = fog ? 0.2f : 0.12f;
+            }
         }
 
         public static bool IsEnemyDesc(string desc, out EnemyKind kind, out int tier)
@@ -841,6 +919,7 @@ namespace DarkOrbitPort.Core
                     WorldRoot.AddChild(room);
                     room.Position = o.Position;
                     room.RotationDegrees = o.Rotation;
+                    RegisterCatwalkRooms(room, room, desc);
                     AddSceneColliders("modbay", o.Position, o.Rotation);
                 }
                 return;
@@ -890,7 +969,11 @@ namespace DarkOrbitPort.Core
                 var spawnScene = Assets.ModelScene(desc == "ModSpawn" ? "modspawn" : "modspawn2");
                 var spawnNode = new Node3D { Name = "ModSpawn_" + desc, Position = o.Position, RotationDegrees = o.Rotation };
                 WorldRoot.AddChild(spawnNode);
-                if (spawnScene != null) spawnNode.AddChild(spawnScene);
+                if (spawnScene != null)
+                {
+                    spawnNode.AddChild(spawnScene);
+                    RegisterCatwalkRooms(spawnScene, spawnNode, desc);
+                }
                 AddSceneColliders(desc == "ModSpawn" ? "modspawn" : "modspawn2", o.Position, o.Rotation);
                 return;
             }
@@ -903,6 +986,7 @@ namespace DarkOrbitPort.Core
                     var bnode = new Node3D { Name = desc, Position = o.Position, RotationDegrees = o.Rotation };
                     bnode.AddChild(bscene);
                     WorldRoot.AddChild(bnode);
+                    RegisterCatwalkRooms(bscene, bnode, desc);
                     AddSceneColliders(desc.ToLowerInvariant(), o.Position, o.Rotation);
                     return;
                 }
@@ -2349,8 +2433,15 @@ namespace DarkOrbitPort.Core
             float missingShield = Mathf.Max(0f, Player.MaxShield - Player.Shield);
             LastRepairCost = 0f; // repairs are free at the bay, like the original station dock
             Player.RecomputeStats(this, true);
-            Player.Pos = bay.Pos + bay.ShipPosOffset + new Vector3(0f, 0f, 0.01f);
+            // Original repairBay: XZ pulled to the bay object + shipBayPosOffset, final
+            // parked height snapped to the map play height (25 on ice).
+            Player.Pos = new Vector3(
+                bay.Pos.X + bay.ShipPosOffset.X,
+                Map.PlayHeight,
+                bay.Pos.Z + bay.ShipPosOffset.Z + 0.01f);
             Player.Heading = bay.BayRotation;
+            Player.SyncDesiredHeading();
+            UpdateCatwalkVisibility();
             _camSnap = true;
             BayNotice = "";
             BayNoticeTimer = 0f;
@@ -2368,6 +2459,7 @@ namespace DarkOrbitPort.Core
             if (BayNoticeTimer <= 0f) BayNotice = "";
             Player.UpdateVisuals(this, 0f);
             BayUi.UpdateBay(dt);
+            UpdateCatwalkVisibility();
         }
 
         public void BaySay(string text, float seconds = 3f)
@@ -2392,6 +2484,7 @@ namespace DarkOrbitPort.Core
                 float oz = Mathf.Clamp(bay.Pos.Z + bay.LeaveOffsetXZ.Y, 8f, Map.WorldHeight - 8f);
                 Player.Pos = new Vector3(ox, Map.PlayHeight, oz);
                 Player.Heading = bay.BayRotation;
+                Player.SyncDesiredHeading();
                 Player.CurSpeed = 0f;
                 Player.Velocity = Vector3.Zero;
             }
