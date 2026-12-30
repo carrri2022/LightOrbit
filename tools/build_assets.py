@@ -78,6 +78,101 @@ IMA_STEP_TABLE = [
 ]
 
 
+MS_ADPCM_COEFS = [
+    (256, 0), (512, -256), (0, 0), (192, 64),
+    (240, 0), (460, -208), (392, -232),
+]
+MS_ADPCM_ADAPT = [230, 230, 230, 230, 307, 409, 512, 614, 768, 614, 512, 409, 307, 230, 230, 230]
+
+
+def decode_ms_adpcm_wav(payload: bytes) -> Optional[bytes]:
+    """Decode a Microsoft ADPCM (fmt tag 2) RIFF WAV to 16-bit PCM WAV.
+
+    The original .wwv streams use WAVE_FORMAT_ADPCM with the standard 7
+    predictor coefficient pairs (not IMA ADPCM).  Blocks carry a 7-byte
+    header per channel: predictor index, signed delta, sample1, sample2;
+    nibbles are high-first in 4-byte channel chunks for stereo.
+    """
+    import struct as _struct
+    if payload[:4] != b"RIFF" or payload[8:12] != b"WAVE":
+        return None
+    pos = 12
+    fmt = None
+    data = None
+    while pos + 8 <= len(payload):
+        cid = payload[pos:pos + 4]
+        size = _struct.unpack_from("<I", payload, pos + 4)[0]
+        body = payload[pos + 8:pos + 8 + size]
+        if cid == b"fmt ":
+            fmt = body
+        elif cid == b"data":
+            data = body
+        pos += 8 + size + (size & 1)
+    if fmt is None or data is None or len(fmt) < 16:
+        return None
+    tag, channels, rate, _avg, block_align, bits = _struct.unpack_from("<HHIIHH", fmt, 0)
+    if tag == 1:
+        return payload
+    if tag != 2 or bits != 4 or channels < 1:
+        return None
+    header = 7 * channels
+    out = bytearray()
+
+    def decode_nibble(state, nib):
+        pred, delta, s1, s2 = state
+        c1, c2 = MS_ADPCM_COEFS[pred]
+        signed = nib if nib < 8 else nib - 16
+        val = ((s1 * c1 + s2 * c2) >> 8) + signed * delta
+        val = max(-32768, min(32767, val))
+        delta = max(16, (MS_ADPCM_ADAPT[nib] * delta) >> 8)
+        return [pred, delta, val, s1], val
+
+    for off in range(0, len(data), block_align):
+        block = data[off:off + block_align]
+        if len(block) < header:
+            break
+        states = []
+        for c in range(channels):
+            pred = block[c * 7] & 0x7F
+            if pred >= len(MS_ADPCM_COEFS):
+                pred = 0
+            delta = _struct.unpack_from("<h", block, c * 7 + 1)[0]
+            if delta < 16:
+                delta = 16
+            s1 = _struct.unpack_from("<h", block, c * 7 + 3)[0]
+            s2 = _struct.unpack_from("<h", block, c * 7 + 5)[0]
+            states.append([pred, delta, s1, s2])
+        chans = [[st[3], st[2]] for st in states]
+        if channels == 1:
+            st = states[0]
+            for b in block[header:]:
+                for nib in ((b >> 4) & 0x0F, b & 0x0F):
+                    st, val = decode_nibble(st, nib)
+                    chans[0].append(val)
+            out.extend(_struct.pack("<%dh" % len(chans[0]), *chans[0]))
+        else:
+            p = header
+            while p + 4 * channels <= len(block):
+                for c in range(channels):
+                    chunk = block[p:p + 4]
+                    p += 4
+                    st = states[c]
+                    for b in chunk:
+                        for nib in ((b >> 4) & 0x0F, b & 0x0F):
+                            st, val = decode_nibble(st, nib)
+                            chans[c].append(val)
+                    states[c] = st
+            nframes = min(len(ch) for ch in chans)
+            for i in range(nframes):
+                for c in range(channels):
+                    out.extend(_struct.pack("<h", chans[c][i]))
+    pcm = bytes(out)
+    out_ch = channels
+    byte_rate = rate * out_ch * 2
+    header_bytes = b"RIFF" + _struct.pack("<I", 36 + len(pcm)) + b"WAVEfmt " + _struct.pack("<IHHIIHH", 16, 1, out_ch, rate, byte_rate, out_ch * 2, 16) + b"data" + _struct.pack("<I", len(pcm)) + pcm
+    return header_bytes
+
+
 def decode_ima_adpcm_wav(payload: bytes) -> Optional[bytes]:
     """Decode a mono/stereo Microsoft IMA ADPCM RIFF WAV to 16-bit PCM WAV.
 
@@ -244,7 +339,7 @@ def convert(rel: str, raw: bytes, out_dir: str, stats: Dict[str, int], models_ma
                 save_image_bytes(payload, os.path.join(out_dir, "textures", base), stats)
             elif ext.lower() in (".wwv", ".wswv"):
                 if payload[:4] == b"RIFF":
-                    decoded = decode_ima_adpcm_wav(payload)
+                    decoded = decode_ms_adpcm_wav(payload) or decode_ima_adpcm_wav(payload)
                     if decoded is not None:
                         dst = os.path.join(out_dir, "audio", base + ".wav")
                         os.makedirs(os.path.dirname(dst), exist_ok=True)
@@ -396,7 +491,9 @@ def convert(rel: str, raw: bytes, out_dir: str, stats: Dict[str, int], models_ma
             "models/buildings/moddoorb2.wssc": ("moddoorb2", (8.0, 0.0, 2.0)),
             "models/buildings/modtower.wssc": ("modtower", (8.0, 0.0, 2.0)),
             "models/buildings/basealpha.wssc": ("basealpha", (0.0, 0.0, 0.0)),
-            "models/buildings/hub.wssc": ("hub", (0.0, 0.0, 0.0)),
+            # Hub.wssc is authored with its repair-bay doorway at world z=-353;
+            # the hub map places the RepairBay at z=163.5, so recentre z by +515.
+            "models/buildings/hub.wssc": ("hub", (0.0, 0.0, 515.0)),
         }
         info = scene_map.get(lrel)
         if not info:

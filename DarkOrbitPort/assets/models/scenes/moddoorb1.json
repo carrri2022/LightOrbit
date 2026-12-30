@@ -1,5 +1,25 @@
 {
  "actors": [],
+ "colliders": [
+  {
+   "boundsMax": [
+    36.0,
+    18.0,
+    4.0
+   ],
+   "boundsMin": [
+    -20.0,
+    -18.0,
+    0.0
+   ],
+   "faces": 6,
+   "material": "Stonejade",
+   "mesh": "clip",
+   "obj": "buildings/moddoorb1_clip_Stonejade",
+   "texture": "Stonejade",
+   "tris": 12
+  }
+ ],
  "name": "moddoorb1",
  "parts": [
   {

@@ -5,7 +5,7 @@
    "position": [
     17.447,
     525.883,
-    -5.858
+    509.142
    ],
    "wbgo": "RepairBayArm.wbgo"
   },
@@ -14,9 +14,551 @@
    "position": [
     17.447,
     498.039,
-    -5.858
+    509.142
    ],
    "wbgo": "RepairBayArm.wbgo"
+  }
+ ],
+ "colliders": [
+  {
+   "boundsMax": [
+    0.0,
+    34.0,
+    548.0
+   ],
+   "boundsMin": [
+    -4.0,
+    -2.0,
+    484.0
+   ],
+   "faces": 25,
+   "material": "diamonds",
+   "mesh": "clip1",
+   "obj": "buildings/hub_clip1_diamonds",
+   "texture": "diamonds",
+   "tris": 50
+  },
+  {
+   "boundsMax": [
+    0.0,
+    34.0,
+    548.0
+   ],
+   "boundsMin": [
+    -4.0,
+    2.0,
+    484.0
+   ],
+   "faces": 5,
+   "material": "metal2",
+   "mesh": "clip1",
+   "obj": "buildings/hub_clip1_metal2",
+   "texture": "metal2",
+   "tris": 10
+  },
+  {
+   "boundsMax": [
+    4.0,
+    10.0,
+    548.0
+   ],
+   "boundsMin": [
+    0.0,
+    -26.0,
+    484.0
+   ],
+   "faces": 16,
+   "material": "diamonds",
+   "mesh": "clip2",
+   "obj": "buildings/hub_clip2_diamonds",
+   "texture": "diamonds",
+   "tris": 32
+  },
+  {
+   "boundsMax": [
+    4.0,
+    10.0,
+    548.0
+   ],
+   "boundsMin": [
+    0.0,
+    -26.0,
+    484.0
+   ],
+   "faces": 14,
+   "material": "metal2",
+   "mesh": "clip2",
+   "obj": "buildings/hub_clip2_metal2",
+   "texture": "metal2",
+   "tris": 28
+  },
+  {
+   "boundsMax": [
+    20.0,
+    2.0,
+    535.0
+   ],
+   "boundsMin": [
+    -20.0,
+    -2.0,
+    495.0
+   ],
+   "faces": 12,
+   "material": "bluegrill",
+   "mesh": "clip3",
+   "obj": "buildings/hub_clip3_bluegrill",
+   "texture": "bluegrill",
+   "tris": 35
+  },
+  {
+   "boundsMax": [
+    20.0,
+    2.0,
+    535.0
+   ],
+   "boundsMin": [
+    -20.0,
+    2.0,
+    495.0
+   ],
+   "faces": 1,
+   "material": "controls2",
+   "mesh": "clip3",
+   "obj": "buildings/hub_clip3_controls2",
+   "texture": "controls2",
+   "tris": 10
+  },
+  {
+   "boundsMax": [
+    20.0,
+    -2.0,
+    535.0
+   ],
+   "boundsMin": [
+    -20.0,
+    -14.0,
+    495.0
+   ],
+   "faces": 25,
+   "material": "diamonds",
+   "mesh": "clip3",
+   "obj": "buildings/hub_clip3_diamonds",
+   "texture": "diamonds",
+   "tris": 71
+  },
+  {
+   "boundsMax": [
+    520.0,
+    15.0,
+    171.0
+   ],
+   "boundsMin": [
+    504.0,
+    12.0,
+    155.0
+   ],
+   "faces": 9,
+   "material": "pad",
+   "mesh": "clip4",
+   "obj": "buildings/hub_clip4_pad",
+   "texture": "pad",
+   "tris": 22
+  },
+  {
+   "boundsMax": [
+    520.0,
+    12.0,
+    171.0
+   ],
+   "boundsMin": [
+    504.0,
+    -24.0,
+    155.0
+   ],
+   "faces": 9,
+   "material": "rubber",
+   "mesh": "clip4",
+   "obj": "buildings/hub_clip4_rubber",
+   "texture": "rubber",
+   "tris": 22
+  },
+  {
+   "boundsMax": [
+    520.0,
+    5.5,
+    171.0
+   ],
+   "boundsMin": [
+    504.0,
+    2.5,
+    155.0
+   ],
+   "faces": 9,
+   "material": "pad",
+   "mesh": "clip5",
+   "obj": "buildings/hub_clip5_pad",
+   "texture": "pad",
+   "tris": 22
+  },
+  {
+   "boundsMax": [
+    520.0,
+    2.5,
+    171.0
+   ],
+   "boundsMin": [
+    504.0,
+    -33.5,
+    155.0
+   ],
+   "faces": 9,
+   "material": "rubber",
+   "mesh": "clip5",
+   "obj": "buildings/hub_clip5_rubber",
+   "texture": "rubber",
+   "tris": 22
+  },
+  {
+   "boundsMax": [
+    516.0,
+    38.0,
+    194.016
+   ],
+   "boundsMin": [
+    508.0,
+    -2.0,
+    130.031
+   ],
+   "faces": 34,
+   "material": "diamonds",
+   "mesh": "clip99",
+   "obj": "buildings/hub_clip99_diamonds",
+   "texture": "diamonds",
+   "tris": 80
+  },
+  {
+   "boundsMax": [
+    516.0,
+    38.0,
+    194.016
+   ],
+   "boundsMin": [
+    508.0,
+    -2.0,
+    130.031
+   ],
+   "faces": 102,
+   "material": "metal2",
+   "mesh": "clip99",
+   "obj": "buildings/hub_clip99_metal2",
+   "texture": "metal2",
+   "tris": 245
+  },
+  {
+   "boundsMax": [
+    516.0,
+    36.578,
+    188.0
+   ],
+   "boundsMin": [
+    508.0,
+    0.188,
+    133.031
+   ],
+   "faces": 42,
+   "material": "rubber",
+   "mesh": "clip99",
+   "obj": "buildings/hub_clip99_rubber",
+   "texture": "rubber",
+   "tris": 85
+  },
+  {
+   "boundsMax": [
+    24.0,
+    2.0,
+    584.0
+   ],
+   "boundsMin": [
+    0.828,
+    -2.0,
+    410.0
+   ],
+   "faces": 14,
+   "material": "circuitry",
+   "mesh": "clipelectro",
+   "obj": "buildings/hub_clipelectro_circuitry",
+   "texture": "circuitry",
+   "tris": 49
+  },
+  {
+   "boundsMax": [
+    24.0,
+    -1.0,
+    584.0
+   ],
+   "boundsMin": [
+    20.0,
+    -2.0,
+    410.0
+   ],
+   "faces": 14,
+   "material": "fadeout",
+   "mesh": "clipelectro",
+   "obj": "buildings/hub_clipelectro_fadeout",
+   "texture": "fadeout",
+   "tris": 42
+  },
+  {
+   "boundsMax": [
+    24.0,
+    2.828,
+    614.0
+   ],
+   "boundsMin": [
+    -2.828,
+    -2.828,
+    390.0
+   ],
+   "faces": 114,
+   "material": "panel_128",
+   "mesh": "clipelectro",
+   "obj": "buildings/hub_clipelectro_panel_128",
+   "texture": "panel_128",
+   "tris": 281
+  },
+  {
+   "boundsMax": [
+    -0.828,
+    2.0,
+    577.0
+   ],
+   "boundsMin": [
+    -24.0,
+    -2.0,
+    391.0
+   ],
+   "faces": 14,
+   "material": "circuitry",
+   "mesh": "clipelectro2",
+   "obj": "buildings/hub_clipelectro2_circuitry",
+   "texture": "circuitry",
+   "tris": 64
+  },
+  {
+   "boundsMax": [
+    -20.0,
+    -1.0,
+    577.0
+   ],
+   "boundsMin": [
+    -24.0,
+    -2.0,
+    391.0
+   ],
+   "faces": 14,
+   "material": "fadeout",
+   "mesh": "clipelectro2",
+   "obj": "buildings/hub_clipelectro2_fadeout",
+   "texture": "fadeout",
+   "tris": 43
+  },
+  {
+   "boundsMax": [
+    2.828,
+    2.828,
+    615.0
+   ],
+   "boundsMin": [
+    -24.0,
+    -2.828,
+    391.0
+   ],
+   "faces": 114,
+   "material": "panel_128",
+   "mesh": "clipelectro2",
+   "obj": "buildings/hub_clipelectro2_panel_128",
+   "texture": "panel_128",
+   "tris": 265
+  },
+  {
+   "boundsMax": [
+    36.0,
+    39.0,
+    511.0
+   ],
+   "boundsMin": [
+    -36.0,
+    1.0,
+    511.0
+   ],
+   "faces": 5,
+   "material": "diamonds",
+   "mesh": "cliptubedoor",
+   "obj": "buildings/hub_cliptubedoor_diamonds",
+   "texture": "diamonds",
+   "tris": 14
+  },
+  {
+   "boundsMax": [
+    36.0,
+    39.0,
+    519.0
+   ],
+   "boundsMin": [
+    -36.0,
+    1.0,
+    519.0
+   ],
+   "faces": 5,
+   "material": "gdoor",
+   "mesh": "cliptubedoor",
+   "obj": "buildings/hub_cliptubedoor_gdoor",
+   "texture": "gdoor",
+   "tris": 14
+  },
+  {
+   "boundsMax": [
+    36.0,
+    39.0,
+    519.0
+   ],
+   "boundsMin": [
+    -36.0,
+    1.0,
+    511.0
+   ],
+   "faces": 6,
+   "material": "grillbars128",
+   "mesh": "cliptubedoor",
+   "obj": "buildings/hub_cliptubedoor_grillbars128",
+   "texture": "grillbars128",
+   "tris": 12
+  },
+  {
+   "boundsMax": [
+    36.0,
+    39.0,
+    519.0
+   ],
+   "boundsMin": [
+    -36.0,
+    39.0,
+    511.0
+   ],
+   "faces": 4,
+   "material": "tarnish2",
+   "mesh": "cliptubedoor",
+   "obj": "buildings/hub_cliptubedoor_tarnish1",
+   "texture": "tarnish1",
+   "tris": 8
+  },
+  {
+   "boundsMax": [
+    26.0,
+    5.0,
+    519.0
+   ],
+   "boundsMin": [
+    -26.0,
+    1.0,
+    511.0
+   ],
+   "faces": 6,
+   "material": "yellow",
+   "mesh": "cliptubedoor",
+   "obj": "buildings/hub_cliptubedoor_yellow",
+   "texture": "yellow",
+   "tris": 12
+  },
+  {
+   "boundsMax": [
+    36.0,
+    1.0,
+    511.0
+   ],
+   "boundsMin": [
+    -36.0,
+    -33.0,
+    511.0
+   ],
+   "faces": 4,
+   "material": "diamonds",
+   "mesh": "cliptubedoor2",
+   "obj": "buildings/hub_cliptubedoor2_diamonds",
+   "texture": "diamonds",
+   "tris": 13
+  },
+  {
+   "boundsMax": [
+    36.0,
+    1.0,
+    519.0
+   ],
+   "boundsMin": [
+    -36.0,
+    -33.0,
+    519.0
+   ],
+   "faces": 4,
+   "material": "gdoor",
+   "mesh": "cliptubedoor2",
+   "obj": "buildings/hub_cliptubedoor2_gdoor",
+   "texture": "gdoor",
+   "tris": 13
+  },
+  {
+   "boundsMax": [
+    36.0,
+    1.0,
+    519.0
+   ],
+   "boundsMin": [
+    -36.0,
+    -33.0,
+    511.0
+   ],
+   "faces": 4,
+   "material": "grillbars128",
+   "mesh": "cliptubedoor2",
+   "obj": "buildings/hub_cliptubedoor2_grillbars128",
+   "texture": "grillbars128",
+   "tris": 8
+  },
+  {
+   "boundsMax": [
+    36.0,
+    1.0,
+    519.0
+   ],
+   "boundsMin": [
+    -36.0,
+    -33.0,
+    511.0
+   ],
+   "faces": 5,
+   "material": "tarnish2",
+   "mesh": "cliptubedoor2",
+   "obj": "buildings/hub_cliptubedoor2_tarnish1",
+   "texture": "tarnish1",
+   "tris": 10
+  },
+  {
+   "boundsMax": [
+    26.0,
+    1.0,
+    519.0
+   ],
+   "boundsMin": [
+    -26.0,
+    -3.0,
+    511.0
+   ],
+   "faces": 6,
+   "material": "yellow",
+   "mesh": "cliptubedoor2",
+   "obj": "buildings/hub_cliptubedoor2_yellow",
+   "texture": "yellow",
+   "tris": 12
   }
  ],
  "name": "hub",
@@ -25,12 +567,12 @@
    "boundsMax": [
     940.0,
     40.0,
-    -626.0
+    -111.0
    ],
    "boundsMin": [
     68.0,
     0.0,
-    -738.0
+    -223.0
    ],
    "faces": 57,
    "material": "Catwalk",
@@ -43,12 +585,12 @@
    "boundsMax": [
     563.719,
     4.0,
-    -146.0
+    369.0
    ],
    "boundsMin": [
     488.0,
     -31.172,
-    -730.0
+    -215.0
    ],
    "faces": 42,
    "material": "Ribbon",
@@ -61,12 +603,12 @@
    "boundsMax": [
     940.0,
     4.0,
-    -610.0
+    -95.0
    ],
    "boundsMin": [
     52.0,
     -56.0,
-    -746.0
+    -231.0
    ],
    "faces": 61,
    "material": "bluegrill",
@@ -79,12 +621,12 @@
    "boundsMax": [
     746.0,
     22.0,
-    -458.0
+    57.0
    ],
    "boundsMin": [
     262.0,
     14.0,
-    -646.0
+    -131.0
    ],
    "faces": 12,
    "material": "blues",
@@ -97,12 +639,12 @@
    "boundsMax": [
     1016.0,
     46.0,
-    62.0
+    577.0
    ],
    "boundsMin": [
     -8.0,
     12.0,
-    -770.0
+    -255.0
    ],
    "faces": 516,
    "material": "brownoval",
@@ -115,12 +657,12 @@
    "boundsMax": [
     976.0,
     76.0,
-    22.0
+    537.0
    ],
    "boundsMin": [
     32.0,
     -52.016,
-    -762.0
+    -247.0
    ],
    "faces": 720,
    "material": "concrete",
@@ -133,12 +675,12 @@
    "boundsMax": [
     627.391,
     42.0,
-    -174.0
+    341.0
    ],
    "boundsMin": [
     332.0,
     -4.0,
-    -670.0
+    -155.0
    ],
    "faces": 15,
    "material": "controls1",
@@ -151,12 +693,12 @@
    "boundsMax": [
     912.0,
     28.0,
-    -410.0
+    105.0
    ],
    "boundsMin": [
     112.0,
     2.0,
-    -730.0
+    -215.0
    ],
    "faces": 23,
    "material": "controls2",
@@ -169,12 +711,12 @@
    "boundsMax": [
     628.0,
     6.0,
-    -194.0
+    321.0
    ],
    "boundsMin": [
     380.0,
     -2.0,
-    -710.0
+    -195.0
    ],
    "faces": 30,
    "material": "cyanlight",
@@ -187,12 +729,12 @@
    "boundsMax": [
     1070.0,
     128.0,
-    70.0
+    585.0
    ],
    "boundsMin": [
     -60.0,
     -56.0,
-    -802.0
+    -287.0
    ],
    "faces": 2977,
    "material": "diamonds",
@@ -205,12 +747,12 @@
    "boundsMax": [
     588.0,
     0.0,
-    -602.0
+    -87.0
    ],
    "boundsMin": [
     500.0,
     -40.0,
-    -614.0
+    -99.0
    ],
    "faces": 12,
    "material": "gdoor",
@@ -223,12 +765,12 @@
    "boundsMax": [
     638.812,
     4.0,
-    -346.0
+    169.0
    ],
    "boundsMin": [
     369.188,
     -2.0,
-    -598.0
+    -83.0
    ],
    "faces": 44,
    "material": "greengrill",
@@ -241,12 +783,12 @@
    "boundsMax": [
     1008.0,
     32.0,
-    62.0
+    577.0
    ],
    "boundsMin": [
     0.0,
     -40.0,
-    -762.0
+    -247.0
    ],
    "faces": 392,
    "material": "grillbars128",
@@ -259,12 +801,12 @@
    "boundsMax": [
     484.0,
     24.0,
-    -574.0
+    -59.0
    ],
    "boundsMin": [
     444.0,
     -12.0,
-    -574.0
+    -59.0
    ],
    "faces": 13,
    "material": "lightB_64",
@@ -277,12 +819,12 @@
    "boundsMax": [
     912.0,
     40.0,
-    -346.0
+    169.0
    ],
    "boundsMin": [
     436.0,
     16.0,
-    -726.672
+    -211.672
    ],
    "faces": 7,
    "material": "lightG_64",
@@ -295,12 +837,12 @@
    "boundsMax": [
     772.0,
     40.0,
-    -310.0
+    205.0
    ],
    "boundsMin": [
     236.0,
     0.0,
-    -538.0
+    -23.0
    ],
    "faces": 9,
    "material": "light_64",
@@ -313,12 +855,12 @@
    "boundsMax": [
     1070.0,
     128.0,
-    62.0
+    577.0
    ],
    "boundsMin": [
     -60.0,
     -56.0,
-    -802.0
+    -287.0
    ],
    "faces": 701,
    "material": "metal2",
@@ -331,12 +873,12 @@
    "boundsMax": [
     552.0,
     8.0,
-    -490.0
+    25.0
    ],
    "boundsMin": [
     520.0,
     8.0,
-    -522.0
+    -7.0
    ],
    "faces": 2,
    "material": "pad",
@@ -349,12 +891,12 @@
    "boundsMax": [
     916.0,
     40.0,
-    -21.0
+    494.0
    ],
    "boundsMin": [
     500.0,
     -24.0,
-    -746.0
+    -231.0
    ],
    "faces": 115,
    "material": "panel_128",
@@ -367,12 +909,12 @@
    "boundsMax": [
     860.0,
     46.0,
-    -34.0
+    481.0
    ],
    "boundsMin": [
     148.0,
     42.0,
-    -494.0
+    21.0
    ],
    "faces": 46,
    "material": "panelgear",
@@ -385,12 +927,12 @@
    "boundsMax": [
     768.0,
     24.0,
-    -146.0
+    369.0
    ],
    "boundsMin": [
     240.0,
     -24.0,
-    -634.0
+    -119.0
    ],
    "faces": 89,
    "material": "plateA",
@@ -403,12 +945,12 @@
    "boundsMax": [
     724.0,
     -4.0,
-    -318.0
+    197.0
    ],
    "boundsMin": [
     280.0,
     -8.0,
-    -570.0
+    -55.0
    ],
    "faces": 4,
    "material": "plateB",
@@ -421,12 +963,12 @@
    "boundsMax": [
     1008.0,
     22.0,
-    62.0
+    577.0
    ],
    "boundsMin": [
     0.0,
     0.0,
-    -634.0
+    -119.0
    ],
    "faces": 187,
    "material": "purplelightgrill_64",
@@ -439,12 +981,12 @@
    "boundsMax": [
     852.0,
     -24.0,
-    -314.0
+    201.0
    ],
    "boundsMin": [
     772.0,
     -24.0,
-    -394.0
+    121.0
    ],
    "faces": 4,
    "material": "solar1",
@@ -457,12 +999,12 @@
    "boundsMax": [
     240.0,
     -24.0,
-    -314.0
+    201.0
    ],
    "boundsMin": [
     156.0,
     -24.0,
-    -394.0
+    121.0
    ],
    "faces": 5,
    "material": "startech1",
@@ -475,12 +1017,12 @@
    "boundsMax": [
     764.0,
     40.0,
-    -468.0
+    47.0
    ],
    "boundsMin": [
     244.0,
     -24.0,
-    -718.0
+    -203.0
    ],
    "faces": 65,
    "material": "tarnish2",
@@ -493,12 +1035,12 @@
    "boundsMax": [
     598.0,
     24.0,
-    -410.0
+    105.0
    ],
    "boundsMin": [
     346.0,
     -5.0,
-    -670.0
+    -155.0
    ],
    "faces": 97,
    "material": "tech_blue",
@@ -511,12 +1053,12 @@
    "boundsMax": [
     525.5,
     22.0,
-    -182.0
+    333.0
    ],
    "boundsMin": [
     436.0,
     -16.0,
-    -582.0
+    -67.0
    ],
    "faces": 31,
    "material": "yellow",
@@ -529,12 +1071,12 @@
    "boundsMax": [
     1070.0,
     128.0,
-    70.0
+    585.0
    ],
    "boundsMin": [
     -60.0,
     -56.0,
-    -802.0
+    -287.0
    ],
    "faces": 903,
    "material": "zapper",
@@ -547,12 +1089,12 @@
    "boundsMax": [
     6.0,
     -10.0,
-    6.0
+    521.0
    ],
    "boundsMin": [
     -6.0,
     -44.0,
-    -6.0
+    509.0
    ],
    "faces": 10,
    "material": "paintB1",
@@ -565,12 +1107,12 @@
    "boundsMax": [
     6.0,
     -10.0,
-    6.0
+    521.0
    ],
    "boundsMin": [
     -6.0,
     -44.0,
-    -6.0
+    509.0
    ],
    "faces": 10,
    "material": "paintB1",
@@ -583,12 +1125,12 @@
    "boundsMax": [
     524.0,
     7.672,
-    -340.0
+    175.0
    ],
    "boundsMin": [
     500.0,
     3.0,
-    -364.0
+    151.0
    ],
    "faces": 24,
    "material": "lightB_64",
@@ -601,12 +1143,12 @@
    "boundsMax": [
     524.0,
     3.0,
-    -340.0
+    175.0
    ],
    "boundsMin": [
     500.0,
     -3.0,
-    -364.0
+    151.0
    ],
    "faces": 24,
    "material": "panel_128",
@@ -619,12 +1161,12 @@
    "boundsMax": [
     516.0,
     -3.0,
-    -348.0
+    167.0
    ],
    "boundsMin": [
     508.0,
     -7.0,
-    -356.0
+    159.0
    ],
    "faces": 12,
    "material": "rubber",
@@ -637,12 +1179,12 @@
    "boundsMax": [
     532.0,
     7.672,
-    -332.0
+    183.0
    ],
    "boundsMin": [
     491.609,
     -7.0,
-    -372.0
+    143.0
    ],
    "faces": 95,
    "material": "tech_blue",
@@ -655,12 +1197,12 @@
    "boundsMax": [
     528.391,
     1.0,
-    -335.609
+    179.391
    ],
    "boundsMin": [
     495.609,
     -1.0,
-    -368.391
+    146.609
    ],
    "faces": 5,
    "material": "diamonds",
@@ -673,12 +1215,12 @@
    "boundsMax": [
     528.391,
     1.0,
-    -335.609
+    179.391
    ],
    "boundsMin": [
     495.609,
     1.0,
-    -368.391
+    146.609
    ],
    "faces": 1,
    "material": "plateA",
@@ -691,12 +1233,12 @@
    "boundsMax": [
     518.297,
     -11.0,
-    -345.703
+    169.297
    ],
    "boundsMin": [
     505.703,
     -11.0,
-    -358.297
+    156.703
    ],
    "faces": 1,
    "material": "cyanlight",
@@ -709,12 +1251,12 @@
    "boundsMax": [
     528.0,
     13.0,
-    -343.0
+    172.0
    ],
    "boundsMin": [
     503.0,
     -11.0,
-    -361.0
+    154.0
    ],
    "faces": 35,
    "material": "diamonds",
@@ -727,12 +1269,12 @@
    "boundsMax": [
     523.0,
     0.0,
-    -341.0
+    174.0
    ],
    "boundsMin": [
     455.0,
     -23.0,
-    -363.0
+    152.0
    ],
    "faces": 48,
    "material": "lightR_64",
@@ -745,12 +1287,12 @@
    "boundsMax": [
     523.0,
     -5.0,
-    -341.0
+    174.0
    ],
    "boundsMin": [
     455.0,
     -29.0,
-    -363.0
+    152.0
    ],
    "faces": 37,
    "material": "panel_128",
@@ -763,12 +1305,12 @@
    "boundsMax": [
     526.0,
     11.0,
-    -348.266
+    166.734
    ],
    "boundsMin": [
     525.0,
     5.0,
-    -355.734
+    159.266
    ],
    "faces": 2,
    "material": "purplelightgrill_64",
@@ -781,12 +1323,12 @@
    "boundsMax": [
     532.0,
     0.0,
-    -332.0
+    183.0
    ],
    "boundsMin": [
     446.0,
     -33.0,
-    -372.0
+    143.0
    ],
    "faces": 151,
    "material": "tech_blue",
@@ -799,12 +1341,12 @@
    "boundsMax": [
     518.297,
     -11.0,
-    -345.703
+    169.297
    ],
    "boundsMin": [
     505.703,
     -11.0,
-    -358.297
+    156.703
    ],
    "faces": 2,
    "material": "cyanlight",
@@ -817,12 +1359,12 @@
    "boundsMax": [
     538.0,
     13.0,
-    -328.0
+    187.0
    ],
    "boundsMin": [
     496.0,
     -15.0,
-    -376.0
+    139.0
    ],
    "faces": 34,
    "material": "diamonds",
@@ -835,12 +1377,12 @@
    "boundsMax": [
     569.0,
     0.0,
-    -341.0
+    174.0
    ],
    "boundsMin": [
     501.0,
     -23.0,
-    -363.0
+    152.0
    ],
    "faces": 48,
    "material": "lightR_64",
@@ -853,12 +1395,12 @@
    "boundsMax": [
     538.0,
     -3.0,
-    -328.0
+    187.0
    ],
    "boundsMin": [
     512.0,
     -15.0,
-    -370.0
+    145.0
    ],
    "faces": 6,
    "material": "metal2",
@@ -871,12 +1413,12 @@
    "boundsMax": [
     569.0,
     -5.0,
-    -341.0
+    174.0
    ],
    "boundsMin": [
     501.0,
     -29.0,
-    -363.0
+    152.0
    ],
    "faces": 47,
    "material": "panel_128",
@@ -889,12 +1431,12 @@
    "boundsMax": [
     499.0,
     11.0,
-    -348.266
+    166.734
    ],
    "boundsMin": [
     498.0,
     5.0,
-    -355.734
+    159.266
    ],
    "faces": 2,
    "material": "purplelightgrill_64",
@@ -907,12 +1449,12 @@
    "boundsMax": [
     578.0,
     0.0,
-    -332.0
+    183.0
    ],
    "boundsMin": [
     492.0,
     -33.0,
-    -372.0
+    143.0
    ],
    "faces": 140,
    "material": "tech_blue",
@@ -925,12 +1467,12 @@
    "boundsMax": [
     4.0,
     5.0,
-    4.0
+    519.0
    ],
    "boundsMin": [
     -4.0,
     5.0,
-    -4.0
+    511.0
    ],
    "faces": 1,
    "material": "cyanlight",
@@ -943,12 +1485,12 @@
    "boundsMax": [
     4.0,
     5.0,
-    4.0
+    519.0
    ],
    "boundsMin": [
     -4.0,
     3.0,
-    -4.0
+    511.0
    ],
    "faces": 13,
    "material": "plateA",
@@ -961,12 +1503,12 @@
    "boundsMax": [
     4.0,
     5.0,
-    4.0
+    519.0
    ],
    "boundsMin": [
     -4.0,
     5.0,
-    -4.0
+    511.0
    ],
    "faces": 1,
    "material": "cyanlight",
@@ -979,12 +1521,12 @@
    "boundsMax": [
     4.0,
     5.0,
-    4.0
+    519.0
    ],
    "boundsMin": [
     -4.0,
     3.0,
-    -4.0
+    511.0
    ],
    "faces": 13,
    "material": "plateA",

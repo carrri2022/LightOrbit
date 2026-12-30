@@ -415,6 +415,7 @@ namespace DarkOrbitPort.Entities
                         _hideTimer = 1f + GD.Randf();
                         Pos.Y = gm.Map.Ground(Pos.X, Pos.Z) - 6f;
                     }
+                    Pos = gm.KeepEnemiesOutOfBays(Pos);
                     ApplyTransform();
                     UpdateBar();
                     return;
@@ -428,6 +429,7 @@ namespace DarkOrbitPort.Entities
                 case EnemyKind.Hider: UpdateHider(gm, dt, dist, playerAlive); break;
                 case EnemyKind.Turret: UpdateTurret(gm, dt, dist, playerAlive); break;
             }
+            Pos = gm.KeepEnemiesOutOfBays(Pos);
             ApplyTransform();
             UpdateBar();
         }

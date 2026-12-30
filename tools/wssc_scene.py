@@ -365,25 +365,28 @@ def export_scene(scene: dict, out_dir: str, name: str,
         return (v[0] + ox, v[1] + oy, v[2] + oz)
     meshes = scene["meshes"]
     if include_meshes is None:
-        include_meshes = [mn for mn in meshes if not mn.lower().startswith("clip")]
+        include_meshes = list(meshes.keys())
     groups: Dict[Tuple[str, str], dict] = {}
     for mn in include_meshes:
         m = meshes.get(mn)
         if not m:
             continue
+        is_clip = mn.lower().startswith("clip")
         for face in m["faces"]:
             mat = face.get("material") or ""
             tex = face.get("texture") or ""
             low = (tex + "|" + mat).lower()
-            if any(sk in low for sk in skip_materials):
-                continue
-            if material_filter is not None and not material_filter(mn, mat, tex):
-                continue
+            if not is_clip:
+                if any(sk in low for sk in skip_materials):
+                    continue
+                if material_filter is not None and not material_filter(mn, mat, tex):
+                    continue
             key = (mn, tex or mat)
-            g = groups.setdefault(key, {"mesh": mn, "texture": tex, "material": mat, "faces": []})
+            g = groups.setdefault(key, {"mesh": mn, "texture": tex, "material": mat, "faces": [], "clip": is_clip})
             g["faces"].append(face)
 
     parts = []
+    colliders = []
     os.makedirs(out_dir, exist_ok=True)
     scene_dir = os.path.join(out_dir, "scenes")
     os.makedirs(scene_dir, exist_ok=True)
@@ -434,7 +437,8 @@ def export_scene(scene: dict, out_dir: str, name: str,
         with open(obj_path, "w", encoding="utf-8") as fh:
             fh.write("\n".join(lines) + "\n")
         rel = os.path.join("buildings", fname).replace("\\", "/")[:-4]
-        parts.append({
+        target = colliders if g.get("clip") else parts
+        target.append({
             "obj": rel,
             "mesh": mn,
             "material": g["material"],
@@ -448,6 +452,7 @@ def export_scene(scene: dict, out_dir: str, name: str,
     manifest = {
         "name": name,
         "parts": parts,
+        "colliders": colliders,
         "actors": [],
     }
     # actor placements (e.g. RepairBayArm) stored in the scene as position + yaw

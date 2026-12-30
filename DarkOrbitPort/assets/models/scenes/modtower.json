@@ -1,5 +1,223 @@
 {
  "actors": [],
+ "colliders": [
+  {
+   "boundsMax": [
+    50.0,
+    36.0,
+    46.0
+   ],
+   "boundsMin": [
+    -39.0,
+    1.0,
+    -42.0
+   ],
+   "faces": 29,
+   "material": "crate",
+   "mesh": "clip",
+   "obj": "buildings/modtower_clip_crate",
+   "texture": "crate",
+   "tris": 50
+  },
+  {
+   "boundsMax": [
+    25.0,
+    55.0,
+    19.0
+   ],
+   "boundsMin": [
+    -9.0,
+    -18.0,
+    -15.0
+   ],
+   "faces": 154,
+   "material": "DAM2",
+   "mesh": "clip",
+   "obj": "buildings/modtower_clip_dam2",
+   "texture": "dam2",
+   "tris": 400
+  },
+  {
+   "boundsMax": [
+    50.0,
+    54.0,
+    46.0
+   ],
+   "boundsMin": [
+    -39.0,
+    0.0,
+    -42.0
+   ],
+   "faces": 32,
+   "material": "gdoor",
+   "mesh": "clip",
+   "obj": "buildings/modtower_clip_gdoor",
+   "texture": "gdoor",
+   "tris": 79
+  },
+  {
+   "boundsMax": [
+    50.0,
+    58.0,
+    46.0
+   ],
+   "boundsMin": [
+    -39.0,
+    1.0,
+    -42.0
+   ],
+   "faces": 15,
+   "material": "light_64",
+   "mesh": "clip",
+   "obj": "buildings/modtower_clip_light_64",
+   "texture": "light_64",
+   "tris": 32
+  },
+  {
+   "boundsMax": [
+    16.344,
+    45.0,
+    10.344
+   ],
+   "boundsMin": [
+    -0.344,
+    45.0,
+    -6.344
+   ],
+   "faces": 11,
+   "material": "panel_128",
+   "mesh": "clip",
+   "obj": "buildings/modtower_clip_panel_128",
+   "texture": "panel_128",
+   "tris": 31
+  },
+  {
+   "boundsMax": [
+    11.359,
+    12.5,
+    4.0
+   ],
+   "boundsMin": [
+    4.641,
+    10.5,
+    0.0
+   ],
+   "faces": 2,
+   "material": "blues",
+   "mesh": "clipbeacon",
+   "obj": "buildings/modtower_clipbeacon_blues",
+   "texture": "blues",
+   "tris": 6
+  },
+  {
+   "boundsMax": [
+    13.0,
+    12.5,
+    7.0
+   ],
+   "boundsMin": [
+    3.0,
+    1.5,
+    -3.0
+   ],
+   "faces": 14,
+   "material": "DAM2",
+   "mesh": "clipbeacon",
+   "obj": "buildings/modtower_clipbeacon_dam2",
+   "texture": "dam2",
+   "tris": 44
+  },
+  {
+   "boundsMax": [
+    11.359,
+    10.5,
+    6.188
+   ],
+   "boundsMin": [
+    4.641,
+    10.5,
+    -2.188
+   ],
+   "faces": 2,
+   "material": "diamonds",
+   "mesh": "clipbeacon",
+   "obj": "buildings/modtower_clipbeacon_diamonds",
+   "texture": "diamonds",
+   "tris": 6
+  },
+  {
+   "boundsMax": [
+    11.359,
+    1.5,
+    7.5
+   ],
+   "boundsMin": [
+    4.641,
+    -0.5,
+    3.5
+   ],
+   "faces": 2,
+   "material": "blues",
+   "mesh": "clipbeacon2",
+   "obj": "buildings/modtower_clipbeacon2_blues",
+   "texture": "blues",
+   "tris": 4
+  },
+  {
+   "boundsMax": [
+    13.0,
+    19.5,
+    10.5
+   ],
+   "boundsMin": [
+    3.0,
+    -0.5,
+    0.5
+   ],
+   "faces": 17,
+   "material": "DAM2",
+   "mesh": "clipbeacon2",
+   "obj": "buildings/modtower_clipbeacon2_dam2",
+   "texture": "dam2",
+   "tris": 43
+  },
+  {
+   "boundsMax": [
+    13.0,
+    10.5,
+    10.5
+   ],
+   "boundsMin": [
+    3.0,
+    1.5,
+    0.5
+   ],
+   "faces": 7,
+   "material": "diamonds",
+   "mesh": "clipbeacon2",
+   "obj": "buildings/modtower_clipbeacon2_diamonds",
+   "texture": "diamonds",
+   "tris": 27
+  },
+  {
+   "boundsMax": [
+    10.0,
+    22.5,
+    7.5
+   ],
+   "boundsMin": [
+    9.0,
+    19.5,
+    6.5
+   ],
+   "faces": 5,
+   "material": "lightG_64",
+   "mesh": "clipbeacon2",
+   "obj": "buildings/modtower_clipbeacon2_lightG_64",
+   "texture": "lightG_64",
+   "tris": 10
+  }
+ ],
  "name": "modtower",
  "parts": [
   {

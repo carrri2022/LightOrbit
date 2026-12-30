@@ -28,6 +28,116 @@
    "wbgo": "RepairBayArm.wbgo"
   }
  ],
+ "colliders": [
+  {
+   "boundsMax": [
+    66.0,
+    18.5,
+    8.0
+   ],
+   "boundsMin": [
+    6.0,
+    3.5,
+    -28.0
+   ],
+   "faces": 37,
+   "material": "circuitry",
+   "mesh": "clip",
+   "obj": "buildings/modbay_clip_circuitry",
+   "texture": "circuitry",
+   "tris": 98
+  },
+  {
+   "boundsMax": [
+    62.0,
+    3.5,
+    4.0
+   ],
+   "boundsMin": [
+    10.0,
+    3.5,
+    -24.0
+   ],
+   "faces": 3,
+   "material": "DAM2",
+   "mesh": "clip",
+   "obj": "buildings/modbay_clip_dam2",
+   "texture": "dam2",
+   "tris": 6
+  },
+  {
+   "boundsMax": [
+    66.0,
+    3.5,
+    4.0
+   ],
+   "boundsMin": [
+    6.0,
+    -1.5,
+    -28.0
+   ],
+   "faces": 9,
+   "material": "gdoor",
+   "mesh": "clip",
+   "obj": "buildings/modbay_clip_gdoor",
+   "texture": "gdoor",
+   "tris": 18
+  },
+  {
+   "boundsMax": [
+    65.0,
+    10.5,
+    9.0
+   ],
+   "boundsMin": [
+    7.0,
+    3.5,
+    -27.0
+   ],
+   "faces": 22,
+   "material": "grill_64",
+   "mesh": "clip",
+   "obj": "buildings/modbay_clip_grill_64",
+   "texture": "grill_64",
+   "tris": 70
+  },
+  {
+   "boundsMax": [
+    66.0,
+    18.5,
+    8.0
+   ],
+   "boundsMin": [
+    6.0,
+    3.5,
+    -28.0
+   ],
+   "faces": 24,
+   "material": "light_64",
+   "mesh": "clip",
+   "obj": "buildings/modbay_clip_light_64",
+   "texture": "light_64",
+   "tris": 48
+  },
+  {
+   "boundsMax": [
+    66.0,
+    18.5,
+    9.0
+   ],
+   "boundsMin": [
+    6.0,
+    -1.5,
+    -28.0
+   ],
+   "faces": 38,
+   "material": "panel_128",
+   "mesh": "clip",
+   "obj": "buildings/modbay_clip_panel_128",
+   "texture": "panel_128",
+   "tris": 76
+  }
+ ],
  "name": "modbay",
  "parts": [
   {

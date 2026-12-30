@@ -228,6 +228,7 @@ namespace DarkOrbitPort.Entities
                     gm.Audio.Play("sounds/nme/boss/chatter", 0.6f, 0.05f);
                     gm.Shake = Mathf.Max(gm.Shake, 0.8f);
                 }
+                Pos = gm.KeepEnemiesOutOfBays(Pos, 40f);
                 UpdateTransform(dt);
                 return;
             }
@@ -238,6 +239,7 @@ namespace DarkOrbitPort.Entities
             Pos += Forward * speed * dt;
             Pos.X = Mathf.Clamp(Pos.X, 40f, gm.Map.WorldWidth - 40f);
             Pos.Z = Mathf.Clamp(Pos.Z, 40f, gm.Map.WorldHeight - 40f);
+            Pos = gm.KeepEnemiesOutOfBays(Pos, 40f);
 
             if (!gm.Player.IsDead)
             {

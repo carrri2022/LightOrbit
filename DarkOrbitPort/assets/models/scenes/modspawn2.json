@@ -1,5 +1,97 @@
 {
  "actors": [],
+ "colliders": [
+  {
+   "boundsMax": [
+    34.0,
+    5.0,
+    -6.0
+   ],
+   "boundsMin": [
+    2.0,
+    -8.0,
+    -10.0
+   ],
+   "faces": 35,
+   "material": "DAM2",
+   "mesh": "clip",
+   "obj": "buildings/modspawn2_clip_dam2",
+   "texture": "dam2",
+   "tris": 98
+  },
+  {
+   "boundsMax": [
+    32.469,
+    2.0,
+    16.0
+   ],
+   "boundsMin": [
+    3.531,
+    -23.0,
+    -32.0
+   ],
+   "faces": 75,
+   "material": "gdoor",
+   "mesh": "clip",
+   "obj": "buildings/modspawn2_clip_gdoor",
+   "texture": "gdoor",
+   "tris": 198
+  },
+  {
+   "boundsMax": [
+    31.0,
+    2.0,
+    5.0
+   ],
+   "boundsMin": [
+    5.0,
+    -2.0,
+    -16.766
+   ],
+   "faces": 16,
+   "material": "lightG_64",
+   "mesh": "clip",
+   "obj": "buildings/modspawn2_clip_lightG_64",
+   "texture": "lightG_64",
+   "tris": 32
+  },
+  {
+   "boundsMax": [
+    34.0,
+    5.0,
+    -7.0
+   ],
+   "boundsMin": [
+    2.0,
+    4.0,
+    -9.0
+   ],
+   "faces": 8,
+   "material": "paintB3",
+   "mesh": "clip",
+   "obj": "buildings/modspawn2_clip_paintB3",
+   "texture": "paintB3",
+   "tris": 16
+  },
+  {
+   "boundsMax": [
+    32.469,
+    -2.0,
+    16.0
+   ],
+   "boundsMin": [
+    3.531,
+    -23.0,
+    -32.0
+   ],
+   "faces": 33,
+   "material": "panel_128",
+   "mesh": "clip",
+   "obj": "buildings/modspawn2_clip_panel_128",
+   "texture": "panel_128",
+   "tris": 85
+  }
+ ],
  "name": "modspawn2",
  "parts": [
   {

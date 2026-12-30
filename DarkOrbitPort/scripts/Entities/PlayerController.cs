@@ -340,6 +340,22 @@ namespace DarkOrbitPort.Entities
                     }
                 }
             }
+            // Original building scenes carry clip* collision meshes; push the ship
+            // out so gates, doors, spawn rooms, towers and the base are solid.
+            next = gm.ResolveBuildingCollision(Pos, next, 4.2f, out bool hitBuilding);
+            if (hitBuilding)
+            {
+                if (CurSpeed > 5f || Velocity.LengthSquared() > 16f)
+                {
+                    CurSpeed *= 0.55f;
+                    Velocity = Vector3.Zero;
+                    if (_thrustSoundCd <= 0f)
+                    {
+                        _thrustSoundCd = 0.35f;
+                        gm.Audio.Play("sounds/collision/hit3", 0.24f, 0.15f);
+                    }
+                }
+            }
             Pos = next;
 
             // shield and mana regeneration

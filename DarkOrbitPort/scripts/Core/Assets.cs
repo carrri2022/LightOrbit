@@ -20,6 +20,7 @@ namespace DarkOrbitPort.Core
         private static readonly Dictionary<string, ArrayMesh> _meshes = new Dictionary<string, ArrayMesh>();
         private static readonly HashSet<string> _missingMeshes = new HashSet<string>();
         private static readonly Dictionary<string, (Vector3 Min, Vector3 Max)> _meshBounds = new Dictionary<string, (Vector3, Vector3)>();
+        private static readonly Dictionary<string, List<Vector3[]>> _colliderTris = new Dictionary<string, List<Vector3[]>>();
 
         public static string StripExt(string path)
         {
@@ -321,6 +322,11 @@ namespace DarkOrbitPort.Core
                 var part = pv.AsGodotDictionary();
                 string obj = part.ContainsKey("obj") ? part["obj"].AsString() : null;
                 string tex = part.ContainsKey("texture") ? part["texture"].AsString() : null;
+                // The huge 500-unit Catwalk room shell in each building scene is an
+                // interior backdrop; drawn on the open terrain it makes giant navy
+                // walls that cut through the hills.  Keep the actual building parts.
+                if (string.Equals(tex, "Catwalk", StringComparison.OrdinalIgnoreCase) &&
+                    PartFootprintHuge(part)) continue;
                 var mesh = ObjMesh(obj);
                 if (mesh == null) continue;
                 var mi = new MeshInstance3D
@@ -332,6 +338,68 @@ namespace DarkOrbitPort.Core
                 root.AddChild(mi);
             }
             return root;
+        }
+
+        private static bool PartFootprintHuge(Godot.Collections.Dictionary part)
+        {
+            if (!part.ContainsKey("boundsMin") || !part.ContainsKey("boundsMax")) return false;
+            var mn = part["boundsMin"].AsGodotArray();
+            var mx = part["boundsMax"].AsGodotArray();
+            if (mn.Count < 3 || mx.Count < 3) return false;
+            float dx = mx[0].AsSingle() - mn[0].AsSingle();
+            float dz = mx[2].AsSingle() - mn[2].AsSingle();
+            return dx > 300f && dz > 300f;
+        }
+
+        /// <summary>Loads the clip-mesh triangles of a decoded .wssc scene (local space).</summary>
+        public static List<Vector3[]> SceneColliderTriangles(string sceneName)
+        {
+            if (string.IsNullOrEmpty(sceneName)) return null;
+            if (_colliderTris.TryGetValue(sceneName, out var cached)) return cached;
+            var result = new List<Vector3[]>();
+            string path = "res://assets/models/scenes/" + sceneName + ".json";
+            if (!FileAccess.FileExists(path)) { _colliderTris[sceneName] = result; return result; }
+            Variant parsed = Json.ParseString(FileAccess.GetFileAsString(path));
+            if (parsed.VariantType == Variant.Type.Dictionary)
+            {
+                var doc = parsed.AsGodotDictionary();
+                if (doc.ContainsKey("colliders"))
+                {
+                    foreach (var cv in doc["colliders"].AsGodotArray())
+                    {
+                        if (cv.VariantType != Variant.Type.Dictionary) continue;
+                        var c = cv.AsGodotDictionary();
+                        string obj = c.ContainsKey("obj") ? c["obj"].AsString() : null;
+                        if (string.IsNullOrEmpty(obj)) continue;
+                        string res = "res://assets/models/" + obj + ".obj";
+                        if (!FileAccess.FileExists(res)) continue;
+                        var verts = new List<Vector3>();
+                        foreach (var raw in FileAccess.GetFileAsString(res).Split('\n'))
+                        {
+                            var line = raw.Trim();
+                            if (line.StartsWith("v "))
+                            {
+                                var p = line.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+                                if (p.Length >= 4) verts.Add(new Vector3(CF(p[1]), CF(p[2]), CF(p[3])));
+                            }
+                            else if (line.StartsWith("f "))
+                            {
+                                var p = line.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+                                if (p.Length < 4) continue;
+                                int i0 = ParseIdx(p[1].Split('/')[0], verts.Count);
+                                for (int k = 2; k < p.Length - 1; k++)
+                                {
+                                    int i1 = ParseIdx(p[k].Split('/')[0], verts.Count);
+                                    int i2 = ParseIdx(p[k + 1].Split('/')[0], verts.Count);
+                                    result.Add(new[] { verts[i0], verts[i1], verts[i2] });
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            _colliderTris[sceneName] = result;
+            return result;
         }
 
         private static int ParseIdx(string s, int count)

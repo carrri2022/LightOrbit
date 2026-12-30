@@ -762,6 +762,7 @@ namespace DarkOrbitPort.Core
             Resources.Clear();
             _dockingBay = null;
             Bays.Clear();
+            _worldColliderTris.Clear();
             Triggers.Clear();
             GateCount = 0;
             _diagDescs.Clear();
@@ -840,6 +841,7 @@ namespace DarkOrbitPort.Core
                     WorldRoot.AddChild(room);
                     room.Position = o.Position;
                     room.RotationDegrees = o.Rotation;
+                    AddSceneColliders("modbay", o.Position, o.Rotation);
                 }
                 return;
             }
@@ -877,6 +879,7 @@ namespace DarkOrbitPort.Core
             {
                 // Original teleporter building scene (models/buildings/ModTransporter*.wssc).
                 WorldRoot.AddChild(new TransporterGate(this, o));
+                AddSceneColliders("modtransporter", o.Position, o.Rotation);
                 GateCount++;
                 return;
             }
@@ -888,6 +891,7 @@ namespace DarkOrbitPort.Core
                 var spawnNode = new Node3D { Name = "ModSpawn_" + desc, Position = o.Position, RotationDegrees = o.Rotation };
                 WorldRoot.AddChild(spawnNode);
                 if (spawnScene != null) spawnNode.AddChild(spawnScene);
+                AddSceneColliders(desc == "ModSpawn" ? "modspawn" : "modspawn2", o.Position, o.Rotation);
                 return;
             }
             if (desc.StartsWith("ModDoor", StringComparison.Ordinal) || desc == "ModTower" || desc == "BaseAlpha" || desc == "Hub")
@@ -899,6 +903,7 @@ namespace DarkOrbitPort.Core
                     var bnode = new Node3D { Name = desc, Position = o.Position, RotationDegrees = o.Rotation };
                     bnode.AddChild(bscene);
                     WorldRoot.AddChild(bnode);
+                    AddSceneColliders(desc.ToLowerInvariant(), o.Position, o.Rotation);
                     return;
                 }
             }
@@ -943,6 +948,134 @@ namespace DarkOrbitPort.Core
         }
 
         private Dictionary<string, int> _diagDescs = new Dictionary<string, int>();
+        private readonly List<Vector3[]> _worldColliderTris = new List<Vector3[]>();
+        public int ColliderCount => _worldColliderTris.Count;
+
+        /// <summary>Adds the decoded clip-mesh triangles of a building scene at its map transform.</summary>
+        public void AddSceneColliders(string sceneName, Vector3 pos, Vector3 rotDeg)
+        {
+            var tris = Assets.SceneColliderTriangles(sceneName);
+            if (tris == null || tris.Count == 0) return;
+            var basis = Basis.FromEuler(new Vector3(Mathf.DegToRad(rotDeg.X), Mathf.DegToRad(rotDeg.Y), Mathf.DegToRad(rotDeg.Z)));
+            foreach (var t in tris)
+            {
+                _worldColliderTris.Add(new[]
+                {
+                    basis * t[0] + pos,
+                    basis * t[1] + pos,
+                    basis * t[2] + pos,
+                });
+            }
+        }
+
+        /// <summary>Repair bays and their approach lanes are exempt from building clip collision.</summary>
+        public bool InBayClearZone(Vector3 p, float margin = 30f)
+        {
+            foreach (var bay in Bays)
+            {
+                float r = bay.Radius + margin;
+                float dx = p.X - bay.Pos.X, dz = p.Z - bay.Pos.Z;
+                if (dx * dx + dz * dz < r * r) return true;
+            }
+            return false;
+        }
+
+        /// <summary>Pushes a sphere out of all building clip meshes, sub-stepping along the path. Returns the corrected position.</summary>
+        public Vector3 ResolveBuildingCollision(Vector3 from, Vector3 to, float radius, out bool hit)
+        {
+            hit = false;
+            Vector3 p = to;
+            if (_worldColliderTris.Count == 0) return p;
+            // Never block docking, undocking or flight inside a repair bay clear zone.
+            if (InBayClearZone(from) || InBayClearZone(to)) return p;
+            Vector3 delta = to - from;
+            int steps = Mathf.Clamp(Mathf.CeilToInt(delta.Length() / 2.5f), 1, 12);
+            p = from;
+            for (int s = 1; s <= steps; s++)
+            {
+                Vector3 prev = p;
+                Vector3 target = from.Lerp(to, (float)s / steps);
+                p = ResolveCollisionPoint(prev, target, radius, ref hit);
+            }
+            return p;
+        }
+
+        private Vector3 ResolveCollisionPoint(Vector3 from, Vector3 to, float radius, ref bool hit)
+        {
+            Vector3 p = to;
+            float r2 = radius * radius;
+            for (int pass = 0; pass < 3; pass++)
+            {
+                bool any = false;
+                foreach (var t in _worldColliderTris)
+                {
+                    Vector3 a = t[0], b = t[1], c = t[2];
+                    // Quick bounding-box reject.
+                    Vector3 mn = new Vector3(Mathf.Min(a.X, Mathf.Min(b.X, c.X)), Mathf.Min(a.Y, Mathf.Min(b.Y, c.Y)), Mathf.Min(a.Z, Mathf.Min(b.Z, c.Z)));
+                    Vector3 mx = new Vector3(Mathf.Max(a.X, Mathf.Max(b.X, c.X)), Mathf.Max(a.Y, Mathf.Max(b.Y, c.Y)), Mathf.Max(a.Z, Mathf.Max(b.Z, c.Z)));
+                    float dx = Mathf.Max(mn.X - p.X, Mathf.Max(0f, p.X - mx.X));
+                    float dy = Mathf.Max(mn.Y - p.Y, Mathf.Max(0f, p.Y - mx.Y));
+                    float dz = Mathf.Max(mn.Z - p.Z, Mathf.Max(0f, p.Z - mx.Z));
+                    if (dx * dx + dy * dy + dz * dz >= r2) continue;
+                    Vector3 cp = ClosestPointOnTriangle(p, a, b, c);
+                    Vector3 diff = p - cp;
+                    float d2 = diff.LengthSquared();
+                    if (d2 >= r2) continue;
+                    float d = Mathf.Sqrt(d2);
+                    Vector3 n;
+                    if (d > 1e-4f) n = diff / d;
+                    else
+                    {
+                        n = (b - a).Cross(c - a).Normalized();
+                        if (n.Dot(from - cp) < 0f) n = -n;
+                    }
+                    p += n * (radius - d + 0.01f);
+                    hit = true;
+                    any = true;
+                }
+                if (!any) break;
+            }
+            return p;
+        }
+
+        private static Vector3 ClosestPointOnTriangle(Vector3 p, Vector3 a, Vector3 b, Vector3 c)
+        {
+            Vector3 ab = b - a, ac = c - a, ap = p - a;
+            float d1 = ab.Dot(ap), d2 = ac.Dot(ap);
+            if (d1 <= 0f && d2 <= 0f) return a;
+            Vector3 bp = p - b;
+            float d3 = ab.Dot(bp), d4 = ac.Dot(bp);
+            if (d3 >= 0f && d4 <= d3) return b;
+            float vc = d1 * d4 - d3 * d2;
+            if (vc <= 0f && d1 >= 0f && d3 <= 0f) return a + ab * (d1 / (d1 - d3));
+            Vector3 cp = p - c;
+            float d5 = ab.Dot(cp), d6 = ac.Dot(cp);
+            if (d6 >= 0f && d5 <= d6) return c;
+            float vb = d5 * d2 - d1 * d6;
+            if (vb <= 0f && d2 >= 0f && d6 <= 0f) return a + ac * (d2 / (d2 - d6));
+            float va = d3 * d6 - d5 * d4;
+            if (va <= 0f && (d4 - d3) >= 0f && (d5 - d6) >= 0f)
+                return b + (c - b) * ((d4 - d3) / ((d4 - d3) + (d5 - d6)));
+            float denom = 1f / (va + vb + vc);
+            return a + ab * (vb * denom) + ac * (vc * denom);
+        }
+
+        /// <summary>Keeps enemy craft outside every repair bay safety zone.</summary>
+        public Vector3 KeepEnemiesOutOfBays(Vector3 p, float margin = 28f)
+        {
+            foreach (var bay in Bays)
+            {
+                float r = bay.Radius + margin;
+                float dx = p.X - bay.Pos.X, dz = p.Z - bay.Pos.Z;
+                float d2 = dx * dx + dz * dz;
+                if (d2 >= r * r) continue;
+                float d = Mathf.Sqrt(d2);
+                if (d < 0.01f) { dx = 1f; dz = 0f; d = 1f; }
+                p.X = bay.Pos.X + dx / d * r;
+                p.Z = bay.Pos.Z + dz / d * r;
+            }
+            return p;
+        }
 
         // ------------------------------------------------------------------ level transitions
 
@@ -1160,6 +1293,26 @@ namespace DarkOrbitPort.Core
                 probeSpawn != null && probeSpawn.GetChildCount() >= 8;
             probeBay?.Free(); probeGate?.Free(); probeSpawn?.Free();
             if (!scenesOk) GD.PrintErr("[Smoke] decoded scene parts missing");
+            bool colliderOk = ColliderCount > 0;
+            bool baySafeOk = true;
+            if (Bays.Count > 0)
+            {
+                Vector3 pushed = KeepEnemiesOutOfBays(Bays[0].Pos, 28f);
+                float bdx = pushed.X - Bays[0].Pos.X, bdz = pushed.Z - Bays[0].Pos.Z;
+                baySafeOk = Mathf.Sqrt(bdx * bdx + bdz * bdz) >= Bays[0].Radius + 28f - 0.05f;
+            }
+            bool colliderPushOk = false;
+            if (_worldColliderTris.Count > 0)
+            {
+                var ct = _worldColliderTris[0];
+                Vector3 cc = (ct[0] + ct[1] + ct[2]) / 3f;
+                Vector3 cn = (ct[1] - ct[0]).Cross(ct[2] - ct[0]).Normalized();
+                Vector3 from = cc + cn * 12f;
+                Vector3 res = ResolveBuildingCollision(from, cc, 4.2f, out bool pushedHit);
+                colliderPushOk = pushedHit && (res - cc).Length() >= 4.0f;
+            }
+            if (!colliderOk || !baySafeOk || !colliderPushOk) GD.PrintErr("[Smoke] collision check failed");
+            GD.Print($"[Smoke] collision: colliderTris={ColliderCount} colliderOk={colliderOk} baySafeOk={baySafeOk} pushOk={colliderPushOk}");
             bool musicFiles = FileAccess.FileExists("res://assets/audio/music/darkorbit.wav") &&
                 FileAccess.FileExists("res://assets/audio/music/darkorbitboss.wav") &&
                 FileAccess.FileExists("res://assets/audio/music/darkorbitboss2.wav") &&

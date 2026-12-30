@@ -19,6 +19,44 @@
    "wbgo": "radardish.wbgo"
   }
  ],
+ "colliders": [
+  {
+   "boundsMax": [
+    90.0,
+    10.0,
+    4.0
+   ],
+   "boundsMin": [
+    -4.0,
+    -2.0,
+    -62.0
+   ],
+   "faces": 50,
+   "material": "crate",
+   "mesh": "clipbarrel",
+   "obj": "buildings/basealpha_clipbarrel_crate",
+   "texture": "crate",
+   "tris": 108
+  },
+  {
+   "boundsMax": [
+    88.0,
+    10.0,
+    2.0
+   ],
+   "boundsMin": [
+    -2.0,
+    10.0,
+    -60.0
+   ],
+   "faces": 2,
+   "material": "panelgear",
+   "mesh": "clipbarrel",
+   "obj": "buildings/basealpha_clipbarrel_panelgear",
+   "texture": "panelgear",
+   "tris": 12
+  }
+ ],
  "name": "basealpha",
  "parts": [
   {
