@@ -1,0 +1,42 @@
+<?XML version="1.0" ENCODING='UTF-8'?>
+<!DOCTYPE SOFTPKG SYSTEM "http://www.microsoft.com/standards/osd/osd.dtd">
+<?XML::namespace href="http://www.microsoft.com/standards/osd/msicd.dtd" as="MSICD"?>
+<SOFTPKG NAME="decay" VERSION="1,1,1,1">
+  <TITLE>decay</TITLE>
+  <MSICD::JAVA>
+    <PACKAGE NAME="dark" VERSION="1,1,1,1">
+      <SYSTEM/>
+      <IMPLEMENTATION/>
+    </PACKAGE>
+  </MSICD::JAVA>
+  <MSICD::JAVA>
+    <PACKAGE NAME="menu" VERSION="1,1,1,1">
+      <SYSTEM/>
+      <IMPLEMENTATION/>
+    </PACKAGE>
+  </MSICD::JAVA>
+  <MSICD::JAVA>
+    <PACKAGE NAME="pStats" VERSION="1,1,1,1">
+      <SYSTEM/>
+      <IMPLEMENTATION/>
+    </PACKAGE>
+  </MSICD::JAVA>
+  <MSICD::JAVA>
+    <PACKAGE NAME="rbay" VERSION="1,1,1,1">
+      <SYSTEM/>
+      <IMPLEMENTATION/>
+    </PACKAGE>
+  </MSICD::JAVA>
+  <MSICD::JAVA>
+    <PACKAGE NAME="terrain" VERSION="1,1,1,1">
+      <SYSTEM/>
+      <IMPLEMENTATION/>
+    </PACKAGE>
+  </MSICD::JAVA>
+  <MSICD::JAVA>
+    <PACKAGE NAME="util" VERSION="1,1,1,1">
+      <SYSTEM/>
+      <IMPLEMENTATION/>
+    </PACKAGE>
+  </MSICD::JAVA>
+</SOFTPKG>
