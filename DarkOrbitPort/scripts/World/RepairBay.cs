@@ -9,7 +9,8 @@ namespace DarkOrbitPort.World
     {
         public MapObject Src;
         public Vector3 Pos;
-        public float Radius = 30f;
+        // Original repairBay.update: docks when squared XZ distance < 140.
+        public float Radius = 11.832f;
         public float LeaveOffsetZ = -20f;
         public float BayRotation = 180f;
         public Node3D Node;
@@ -35,20 +36,6 @@ namespace DarkOrbitPort.World
             var glowMat = Models.Flat(new Color(0.3f, 0.9f, 1f, 0.85f), true, true);
             Models.Sphere(Node, 1.1f, new Vector3(-11f, 8.8f, -3f), glowMat);
             Models.Sphere(Node, 1.1f, new Vector3(11f, 8.8f, -3f), glowMat);
-            var ring = Models.Cyl(Node, 15.5f, 15.5f, 0.15f, new Vector3(0f, 0.05f, 0f), Models.Flat(new Color(0.2f, 0.8f, 1f, 0.22f), true, true));
-            ring.Name = "Ring";
-
-            var label = new Label3D
-            {
-                Text = "REPAIR BAY  [ENTER]",
-                FontSize = 40,
-                PixelSize = 0.07f,
-                Billboard = BaseMaterial3D.BillboardModeEnum.Enabled,
-                Modulate = new Color(0.45f, 0.95f, 1f),
-                OutlineSize = 8,
-                Position = new Vector3(0f, 15f, 0f),
-            };
-            Node.AddChild(label);
         }
     }
 }

@@ -234,6 +234,17 @@ namespace DarkOrbitPort.Data
         /// <summary>The original world ambience block (/Sounds/World in orbit.cfg).</summary>
         public CfgSection SoundsWorld() => Orbit?.Sec("Sounds")?.Sec("World");
 
+        /// <summary>Sound path from orbit.cfg /Sounds, e.g. Sound("/Sounds/Effects/teleport").</summary>
+        public string Sound(string path, string def = null)
+        {
+            var sounds = Orbit?.Sec("Sounds");
+            if (sounds == null || string.IsNullOrEmpty(path)) return def ?? "";
+            string p = path.Replace('\\', '/').TrimStart('/');
+            if (p.StartsWith("Sounds/", StringComparison.OrdinalIgnoreCase)) p = p.Substring(7);
+            string v = sounds.PathStr(p, "");
+            return string.IsNullOrEmpty(v) ? (def ?? "") : v;
+        }
+
         /// <summary>Original quit confirmation line set from messages.cfg menus/quit (idx 0..4, else def).</summary>
         public (string Q, string A0, string A1) QuitDialog(int idx)
         {

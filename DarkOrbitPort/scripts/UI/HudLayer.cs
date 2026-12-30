@@ -134,8 +134,19 @@ namespace DarkOrbitPort.UI
                 Ui.Cursor(this, mouse);
                 return;
             }
-            if (Gm.State == GameState.Menu || Gm.State == GameState.Victory || Gm.State == GameState.RepairBay) return;
-            DrawWorldHud(s, mouse);
+            if (Gm.State == GameState.Menu || Gm.State == GameState.Victory) return;
+            if (Gm.State == GameState.RepairBay)
+            {
+                // Original rbay overlays the bay controls on the live HUD; only messages are off.
+                DrawWorldHud(s, mouse, false, false);
+                return;
+            }
+            DrawWorldHud(s, mouse, true, true);
+            if (Gm.State == GameState.Warp)
+            {
+                // Teleporter warp fades to black before the load screen (fx_TSCREENFADE).
+                DrawRect(new Rect2(Vector2.Zero, s), new Color(0f, 0f, 0f, Gm.WarpFade), true);
+            }
         }
 
         // ------------------------------------------------------------------ helpers
@@ -167,7 +178,7 @@ namespace DarkOrbitPort.UI
 
         // ------------------------------------------------------------------ world HUD
 
-        private void DrawWorldHud(Vector2 s, Vector2 mouse)
+        private void DrawWorldHud(Vector2 s, Vector2 mouse, bool flightHud, bool drawCursor)
         {
             var p = Gm.Player;
             float k = K;
@@ -178,11 +189,14 @@ namespace DarkOrbitPort.UI
             UpdateMinimap(p.Pos);
             DrawMinimap();
             DrawCompass();
-            DrawBriefing();
-            DrawNotifications(s);
-            if (p.IsDead) DrawDeathOverlay(s);
-            DrawReticle(mouse);
-            Ui.CursorAt(this, mouse, k);
+            if (flightHud)
+            {
+                DrawBriefing();
+                DrawNotifications(s);
+                if (p.IsDead) DrawDeathOverlay(s);
+                DrawReticle(mouse);
+            }
+            if (drawCursor) Ui.CursorAt(this, mouse, k);
         }
 
         private void DrawHudStrip()

@@ -25,7 +25,8 @@ namespace DarkOrbitPort.World
             float ground = gm.Map.Ground(Pos.X, Pos.Z);
             Pos.Y = ground;
             var def = gm.Scripts.Obj(Desc);
-            float baseRes = def != null ? def.V("resources", 25f) : 25f;
+            // Original groundResource starts at 200 resources for dropped crystals (DroppedRes).
+            float baseRes = def != null ? def.V("resources", 25f) : (Desc == "DroppedRes" ? 200f : 25f);
             // Scale comes from the map object when the editor set one, else from the cfg Scale block
             // (big Resource Patch is 3x3x3).
             Vector3 sc = src.Scaling;

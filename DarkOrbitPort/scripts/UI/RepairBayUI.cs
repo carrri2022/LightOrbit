@@ -15,20 +15,39 @@ namespace DarkOrbitPort.UI
         public GameManager Gm;
         public int DrawCount;
 
-        private const float VW = 800f, VH = 600f;
+        // Original cRBay uses the real 640x480 screen and anchors the controls to it:
+        // inventory (screenX - w - 25, screenY - 475), equipped (25, screenY - 475),
+        // buy/sell (inventoryX - 101, screenY - 220), exit (screenX/2 - 45, screenY - 168).
+        // Design height is therefore 480 and the width follows the window aspect.
+        private const float DesignH = 480f;
         private const int RowH = 34;
         private const int InvVisibleRows = 8;
         private const int DescVisibleLines = 7;
-
-        // Original cRBay control positions for an 800x600 screen.
-        private const float EqX = 25f, EqY = 125f, EqW = 230f, EqTop = 20f, Cell = 20f;
-        private const float DescX = 25f, DescY = 349f, DpW = 209f;
-        private const float InvX = 640f, InvY = 125f, InvW = 135f, InvTop = 19f, InvH = 288f;
-        private const float TabX = 539f, TabW = 101f, TabH = 35f;
-        private const float RowX = 644f, RowY = 148f, RowW = 127f, RowHgt = 280f;
-        private const float BuyX = 539f, BuyY = 380f, BuyW = 101f, BuyH = 34f;
-        private const float SellY = 414f, SellH = 35f;
-        private const float ExitX = 355f, ExitY = 432f, ExitW = 90f, ExitH = 40f;
+        private float K => Mathf.Max(0.001f, Size.Y / DesignH);
+        private float DW => Size.X / K;
+        private float EqX => 25f;
+        private float EqY => 5f;
+        private const float EqW = 230f, EqTop = 20f, Cell = 20f;
+        private float DescX => 25f;
+        // Original cDescPane: yPos = (screenY - 145) - paneHeight(106) = screenY - 251.
+        private float DescY => 229f;
+        private const float DpW = 209f;
+        private const float InvW = 135f, InvTop = 19f, InvH = 288f;
+        private float InvX => DW - InvW - 25f;
+        private float InvY => 5f;
+        private float TabX => InvX - TabW;
+        private const float TabW = 101f, TabH = 35f;
+        private float RowX => InvX + 4f;
+        private float RowY => InvY + 23f;
+        private const float RowW = 127f, RowHgt = 280f;
+        private float BuyX => InvX - BuyW;
+        private float BuyY => 260f;
+        private const float BuyW = 101f, BuyH = 34f;
+        private float SellY => BuyY + 34f;
+        private const float SellH = 35f;
+        private float ExitX => DW * 0.5f - ExitW * 0.5f;
+        private float ExitY => 312f;
+        private const float ExitW = 90f, ExitH = 40f;
 
         private static readonly int[] TabCats = { 1, 2, 4, 5, 6, 8 };
         private static readonly Color Blue = new Color(0.62f, 0.82f, 1f);
@@ -49,6 +68,10 @@ namespace DarkOrbitPort.UI
         private int _descScroll;
         private int _rowSig = -1;
         private string _descKey = "";
+        private SubViewport _previewVp;
+        private Node3D _previewPivot;
+        private float _previewAngle = 25f;
+        private int _previewHullId = -1;
 
         private sealed class DescLine
         {
@@ -70,6 +93,7 @@ namespace DarkOrbitPort.UI
             _rows.Clear();
             _rowCat.Clear();
             _desc.Clear();
+            RefreshPreview();
         }
 
         public void Close()
@@ -81,6 +105,59 @@ namespace DarkOrbitPort.UI
             _rows.Clear();
             _rowCat.Clear();
             _desc.Clear();
+            if (_previewVp != null) _previewVp.RenderTargetUpdateMode = SubViewport.UpdateMode.Disabled;
+        }
+
+        // ---------------------------------------------------------------- docked ship preview
+
+        private void EnsurePreview()
+        {
+            if (_previewVp != null) return;
+            _previewVp = new SubViewport
+            {
+                Name = "BayShipPreview",
+                Size = new Vector2I(384, 384),
+                TransparentBg = true,
+                OwnWorld3D = true,
+                Msaa3D = Viewport.Msaa.Msaa4X,
+                RenderTargetUpdateMode = SubViewport.UpdateMode.Disabled,
+            };
+            AddChild(_previewVp);
+            var env = new Godot.Environment
+            {
+                BackgroundMode = Godot.Environment.BGMode.ClearColor,
+                AmbientLightSource = Godot.Environment.AmbientSource.Color,
+                AmbientLightColor = new Color(0.72f, 0.78f, 0.95f),
+                AmbientLightEnergy = 0.85f,
+                TonemapMode = Godot.Environment.ToneMapper.Linear,
+            };
+            _previewVp.AddChild(new WorldEnvironment { Environment = env });
+            _previewVp.AddChild(new DirectionalLight3D
+            {
+                LightColor = new Color(1f, 0.97f, 0.92f),
+                LightEnergy = 1.1f,
+                RotationDegrees = new Vector3(-40f, 35f, 0f),
+            });
+            var cam = new Camera3D { Fov = 38f, Current = true };
+            _previewVp.AddChild(cam);
+            cam.Position = new Vector3(0f, 5.2f, -10.5f);
+            cam.LookAt(new Vector3(0f, 0.2f, 0.5f), Vector3.Up);
+        }
+
+        private void RefreshPreview()
+        {
+            EnsurePreview();
+            if (_previewPivot != null && IsInstanceValid(_previewPivot)) _previewPivot.QueueFree();
+            _previewPivot = null;
+            if (Gm?.Player == null || _previewVp == null) return;
+            var ship = Models.PlayerShipVisual(Gm.Player.HullId, out var glow, out var shield);
+            if (shield != null) shield.Visible = false;
+            if (glow != null) glow.Visible = false;
+            _previewPivot = new Node3D { Name = "PreviewShip", Position = new Vector3(0f, 0.2f, 0f), RotationDegrees = new Vector3(0f, _previewAngle, 0f) };
+            _previewPivot.AddChild(ship);
+            _previewVp.AddChild(_previewPivot);
+            _previewHullId = Gm.Player.HullId;
+            _previewVp.RenderTargetUpdateMode = SubViewport.UpdateMode.Always;
         }
 
         // ---------------------------------------------------------------- original bay data
@@ -206,9 +283,8 @@ namespace DarkOrbitPort.UI
 
         private static void GetCanvas(Vector2 size, out Vector2 origin, out float scale)
         {
-            scale = Mathf.Min(size.X / VW, size.Y / VH);
-            if (scale <= 0f) scale = 1f;
-            origin = new Vector2((size.X - VW * scale) * 0.5f, (size.Y - VH * scale) * 0.5f);
+            scale = Mathf.Max(0.001f, size.Y / DesignH);
+            origin = Vector2.Zero;
         }
 
         private Vector2 ToVirtual(Vector2 mouse)
@@ -226,6 +302,11 @@ namespace DarkOrbitPort.UI
             RebuildRows();
             EnsureDesc();
             _built = true;
+            // Equipping a different hull inside the bay rebuilds the centre 3D preview.
+            if (Gm.Player != null && Gm.Player.HullId != _previewHullId) RefreshPreview();
+            _previewAngle = (_previewAngle + 35f * dt) % 360f;
+            if (_previewPivot != null && IsInstanceValid(_previewPivot))
+                _previewPivot.RotationDegrees = new Vector3(0f, _previewAngle, 0f);
 
             Vector2 m = ToVirtual(GetGlobalMousePosition());
             bool click = Gm.Controls != null && Gm.Controls.UiLeftClicked;
@@ -470,17 +551,27 @@ namespace DarkOrbitPort.UI
             Vector2 mouse = GetGlobalMousePosition();
             Vector2 m = ToVirtual(mouse);
 
-            // Backdrop behind the bay controls (the original shows the docked 3D scene here).
-            DrawRect(new Rect2(Vector2.Zero, size), new Color(0.015f, 0.03f, 0.07f, 1f), true);
-            var bayBg = Assets.Texture("art/bay/baybg");
-            if (bayBg != null) Ui.TextureKept(this, bayBg, new Rect2(0f, 0f, size.X, size.Y), new Color(0.32f, 0.4f, 0.58f, 0.5f));
-
+            // Original cRBay paints no backdrop: the bay controls overlay the live docked
+            // 3D view and the HUD strip stays visible below.
             GetCanvas(size, out Vector2 origin, out float scale);
             DrawSetTransform(origin, 0f, new Vector2(scale, scale));
             EnsureDesc();
 
+            // Rotating 3D model of the player's current hull in the centre gap (as in the original).
+            if (_previewVp != null)
+            {
+                var tex = _previewVp.GetTexture();
+                if (tex != null)
+                {
+                    const float psize = 170f;
+                    float pcx = DW * 0.5f + 8f;
+                    float pcy = 150f;
+                    DrawTextureRect(tex, new Rect2(pcx - psize * 0.5f, pcy - psize * 0.5f, psize, psize), false, Colors.White);
+                }
+            }
+
             // Same stacking as the original game camera: equipped panel first, then the
-            // description pane on top of it (they overlap between y = 349 and y = 364).
+            // description pane on top of it (they overlap between y = 229 and y = 244).
             DrawEquipped(m);
             DrawInventory(m);
             DrawDescPane(m);
@@ -488,18 +579,19 @@ namespace DarkOrbitPort.UI
             DrawBuySell(m);
             DrawExit(m);
 
-            // Bay messages (buy/equip feedback) at the bottom of the screen.
+            // Bay messages (buy/equip feedback) at the top centre gap between the panels.
+            float nx = DW * 0.5f - 210f;
             if (Gm.BayNoticeTimer > 0f && !string.IsNullOrEmpty(Gm.BayNotice))
             {
                 float a = Mathf.Clamp(Gm.BayNoticeTimer * 2f, 0f, 1f);
-                DrawRect(new Rect2(170f, 566f, 460f, 24f), new Color(0f, 0f, 0f, 0.55f * a), true);
-                Center(Gm.BayNotice, 170f, 566f, 460f, 24f, 12, new Color(1f, 0.93f, 0.6f, a));
+                DrawRect(new Rect2(nx, 14f, 420f, 22f), new Color(0f, 0f, 0f, 0.55f * a), true);
+                Center(Gm.BayNotice, nx, 14f, 420f, 22f, 12, new Color(1f, 0.93f, 0.6f, a));
             }
             else
             {
                 var sel = _selectedId > 0 ? Gm.Items.Get(_selectedId) : null;
                 if (sel != null && IsHeld(sel.Id) && (sel.IsPrimary || sel.IsSecondary || sel.IsShield || sel.IsEngine || sel.IsHull))
-                    Center("Click a slot on your ship to install this item.", 170f, 566f, 460f, 24f, 11, BlueDim);
+                    Center("Click a slot on your ship to install this item.", nx, 14f, 420f, 22f, 11, BlueDim);
             }
 
             DrawSetTransform(Vector2.Zero, 0f, Vector2.One);

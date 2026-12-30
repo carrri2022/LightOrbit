@@ -10,7 +10,7 @@ using DarkOrbitPort.World;
 
 namespace DarkOrbitPort.Core
 {
-    public enum GameState { Menu, Playing, Paused, RepairBay, Transition, Victory }
+    public enum GameState { Menu, Playing, Paused, RepairBay, Warp, Transition, Victory }
 
     /// <summary>
     /// Central game controller: loads data and maps, spawns entities, runs combat,
@@ -45,6 +45,7 @@ namespace DarkOrbitPort.Core
         public BossController Boss;
         public readonly List<Projectile> Projectiles = new List<Projectile>();
         public readonly List<Pickup> Pickups = new List<Pickup>();
+        public readonly List<DroppedPickup> DroppedPickups = new List<DroppedPickup>();
         public readonly List<GroundResourceNode> Resources = new List<GroundResourceNode>();
         public readonly List<RepairBayPad> Bays = new List<RepairBayPad>();
         public readonly List<TriggerZone> Triggers = new List<TriggerZone>();
@@ -86,6 +87,11 @@ namespace DarkOrbitPort.Core
 
         private float _dockCooldown;
         private RepairBayPad _currentBay;
+        private RepairBayPad _dockingBay;
+        private float _dockTimer;
+        private Vector3 _dockFromPos;
+        private float _dockFromHeading;
+        private const float DockAnimTime = 0.8f;
         private Vector3 _camBase = new Vector3(-27f, 70f, -40f);
         private float _zoom = 1f;
         private bool _camSnap = true;
@@ -102,6 +108,18 @@ namespace DarkOrbitPort.Core
         private float _smokeTimer;
         public string LoadImage => _loadImage;
         public float TransitionTimer => _pendingLevelTimer;
+
+        // Teleporter warp sequence (TSCRIPTEDSEQUENCE tunnel: rings + phase field + fade).
+        public float WarpFade { get; private set; }
+        private int _warpTarget;
+        private float _warpTimer;
+        private readonly List<MeshInstance3D> _warpSpheres = new List<MeshInstance3D>();
+        private readonly List<StandardMaterial3D> _warpMats = new List<StandardMaterial3D>();
+        private readonly float[] _warpScale = new float[3];
+        private readonly float[] _warpOpacity = new float[3];
+        private static readonly float[] WarpShrink = { 10f, 20f, 6f };
+        private static readonly float[] WarpGrow = { 100f, 200f, 60f };
+        private const float WarpDuration = 1.25f;
 
         private sealed class FxItem
         {
@@ -244,6 +262,16 @@ namespace DarkOrbitPort.Core
                         GD.Print("[Smoke] level1 special triggers: " + string.Join(" | ", ex0));
                     }
                     GD.Print($"[Smoke] player pos={Player.Pos} heading={Player.Heading:0} hull={Player.Hull}/{Player.MaxHull} shield={Player.Shield}/{Player.MaxShield} mana={Player.Mana}/{Player.MaxMana} gunSlots={Player.GunSlots} maxVel={Player.MaxVel}");
+                    SpawnEnemyDrop("EnergyPower1", Player.Pos + new Vector3(2f, 0f, 0f));
+                    SpawnEnemyDrop("DroppedRes", Player.Pos + new Vector3(7f, 0f, 0f));
+                    GD.Print($"[Smoke] enemy drops: pickups={DroppedPickups.Count} first={(DroppedPickups.Count > 0 ? DroppedPickups[0].Name : "none")} resources={Resources.Count} bayRadius={(Bays.Count > 0 ? Bays[0].Radius : 0f):0.00}");
+                    {
+                        float mana0 = Player.Mana;
+                        var dropTest = new DroppedPickup(this, "HealthPower1", Player.Pos);
+                        int frames = 0;
+                        while (!dropTest.Collected && frames++ < 900) dropTest.Update(this, 1f / 60f);
+                        GD.Print($"[Smoke] drop settle+collect: collected={dropTest.Collected} frames={frames} hull={Player.Hull:0}/{Player.MaxHull:0} mana={mana0:0}->{Player.Mana:0}");
+                    }
                     _smokeTimer = 0.3f; _smokeStep++; break;
                 case 1:
                 {
@@ -374,6 +402,7 @@ namespace DarkOrbitPort.Core
                     GD.Print($"[Smoke] title again state={State} screen={MenuUi.Screen}");
                     _smokeTimer = 0.25f; _smokeStep = 11; break;
                 case 11:
+                    SmokeFlowChecks();
                     GD.Print($"[Smoke] DONE drawcalls hud={Hud.DrawCount} menu={MenuUi.DrawCount} bay={BayUi.DrawCount}");
                     _smokeStep++;
                     GetTree().Quit();
@@ -417,6 +446,9 @@ namespace DarkOrbitPort.Core
                     break;
                 case GameState.RepairBay:
                     UpdateRepairBayFrame(dt);
+                    break;
+                case GameState.Warp:
+                    UpdateWarp(dt);
                     break;
                 case GameState.Transition:
                     UpdateTransition(dt);
@@ -479,14 +511,22 @@ namespace DarkOrbitPort.Core
             BayNoticeTimer -= dt;
             if (BayNoticeTimer <= 0f) BayNotice = "";
 
-            Player.UpdatePlayer(this, dt);
-            if (!Player.IsDead && Map.PlayHeight > 0f) Player.Pos = new Vector3(Player.Pos.X, Map.PlayHeight, Player.Pos.Z);
+            if (_dockingBay != null)
+            {
+                UpdateDocking(dt);
+            }
+            else
+            {
+                Player.UpdatePlayer(this, dt);
+                if (!Player.IsDead && Map.PlayHeight > 0f) Player.Pos = new Vector3(Player.Pos.X, Map.PlayHeight, Player.Pos.Z);
+            }
 
             for (int i = 0; i < Enemies.Count; i++) Enemies[i].UpdateEnemy(this, dt);
             if (Boss != null && Boss.Visible) Boss.UpdateBoss(this, dt);
 
             UpdateProjectiles(dt);
             UpdatePickups(dt);
+            UpdateDroppedPickups(dt);
             UpdateResources(dt);
             UpdateTriggers(dt);
             UpdateBays(dt);
@@ -567,6 +607,7 @@ namespace DarkOrbitPort.Core
         public void QuitToTitle()
         {
             ClearLevel();
+            StopWarpFx();
             MenuUi.Close();
             BayUi.Close();
             State = GameState.Menu;
@@ -687,6 +728,10 @@ namespace DarkOrbitPort.Core
             _zoom = 1f;
             _camSnap = true;
             _dockCooldown = 1.2f;
+            _dockingBay = null;
+            _dockTimer = 0f;
+            StopWarpFx();
+            WarpFade = 0f;
             GameTime = 0f;
             Shake = 0f;
             _bossGuardCd = 0f;
@@ -708,7 +753,9 @@ namespace DarkOrbitPort.Core
             Projectiles.Clear();
             Enemies.Clear();
             Pickups.Clear();
+            DroppedPickups.Clear();
             Resources.Clear();
+            _dockingBay = null;
             Bays.Clear();
             Triggers.Clear();
             _diagDescs.Clear();
@@ -853,25 +900,136 @@ namespace DarkOrbitPort.Core
 
         public void EndLevelTransition(string triggerName)
         {
-            string n = (triggerName ?? "").ToLowerInvariant();
+            EndLevelTransition(triggerName, -1f);
+        }
+
+        public void EndLevelTransition(TriggerZone t)
+        {
             int target = -1;
-            if (n.Contains("hubteleport")) target = 2;
-            else if (n.Contains("iceteleport")) target = 1;
-            else if (n.Contains("teleport4")) target = 3;
-            else if (n.Contains("teleport3")) target = 4;
-            else if (n.Contains("electroteleport")) target = 5;
-            else if (n.Contains("tendlevel")) target = 2;
+            if (t != null && int.TryParse((t.Msg ?? "").Trim(), out int m) && m >= 1 && m <= 5) target = m;
+            EndLevelTransition(t?.Name ?? "", target);
+        }
+
+        private void EndLevelTransition(string triggerName, float msgTarget)
+        {
+            int target = msgTarget >= 1f && msgTarget <= 5f ? (int)msgTarget : -1;
+            if (target < 0)
+            {
+                string n = (triggerName ?? "").ToLowerInvariant();
+                if (n.Contains("hubteleport")) target = 2;
+                else if (n.Contains("iceteleport")) target = 1;
+                else if (n.Contains("teleport4")) target = 3;
+                else if (n.Contains("teleport3")) target = 4;
+                else if (n.Contains("electroteleport")) target = 5;
+                else if (n.Contains("tendlevel")) target = 2;
+            }
             if (target < 0)
             {
                 Notify("The way is locked.");
                 return;
             }
-            StartLevelTransition(target);
+            StartTeleport(target);
+        }
+
+        /// <summary>Teleporter warp sequence before the load screen (TSCRIPTEDSEQUENCE tunnel).</summary>
+        public void StartTeleport(int target)
+        {
+            if (target == LevelIndex && target != 1 && target != 2) return;
+            if (State == GameState.Warp || State == GameState.Transition) return;
+            _warpTarget = target;
+            _warpTimer = 0f;
+            WarpFade = 0f;
+            State = GameState.Warp;
+            Audio.SetEngine(0f);
+            Audio.SetWorldAmbient("", null);
+            Audio.Play(Scripts.Sound("/Sounds/Effects/teleport", "sounds/effects/teleport3"), 0.55f, 0.03f);
+            Audio.Play(Scripts.Sound("/Sounds/Effects/telering", "sounds/effects/swosh"), 0.5f, 0.03f);
+            Audio.StartFxLoop(Scripts.Sound("/Sounds/Effects/telehum", "sounds/effects/hum"), 0.35f);
+            SpawnWarpFx();
+        }
+
+        private void SpawnWarpFx()
+        {
+            ClearWarpSpheres();
+            var tex = Assets.Texture("art/ships/weapons/phasefieldtexture");
+            for (int i = 0; i < 3; i++)
+            {
+                var mat = Models.Mat(tex, new Color(0.55f, 0.78f, 1f, 0f), 1f, true, true, true);
+                mat.BlendMode = BaseMaterial3D.BlendModeEnum.Add;
+                var mi = Models.Sphere(FxRoot, 1f, Player.Pos, mat);
+                mi.Name = "WarpSphere" + i;
+                _warpSpheres.Add(mi);
+                _warpMats.Add(mat);
+                _warpScale[i] = i == 0 ? 20f : i == 1 ? 24f : 18f;
+                _warpOpacity[i] = 0f;
+            }
+        }
+
+        private void ClearWarpSpheres()
+        {
+            foreach (var s in _warpSpheres) if (s != null && IsInstanceValid(s)) s.QueueFree();
+            _warpSpheres.Clear();
+            _warpMats.Clear();
+        }
+
+        private void StopWarpFx()
+        {
+            Audio.StopFxLoop();
+            ClearWarpSpheres();
+        }
+
+        private void UpdateWarp(float dt)
+        {
+            _warpTimer += dt;
+            GameTime += dt;
+            TimePlayed += dt;
+            Shake = Mathf.MoveToward(Shake, 0f, 2.2f * dt);
+            Player.CurSpeed = Mathf.MoveToward(Player.CurSpeed, 0f, 40f * dt);
+            Player.Heading += 60f * dt;
+            Player.UpdateVisuals(this, dt);
+            // Original doSpheres: three phase-field spheres shrink and brighten around the ship.
+            for (int i = 0; i < _warpSpheres.Count && i < 3; i++)
+            {
+                _warpScale[i] -= WarpShrink[i] * dt;
+                _warpOpacity[i] = Mathf.Min(1f, _warpOpacity[i] + WarpGrow[i] * dt / 255f);
+                if (_warpScale[i] < 2f) { _warpScale[i] = 25f; _warpOpacity[i] = 0f; }
+                if (_warpSpheres[i] != null && IsInstanceValid(_warpSpheres[i]))
+                {
+                    _warpSpheres[i].Position = Player.Pos;
+                    _warpSpheres[i].Scale = Vector3.One * _warpScale[i];
+                    _warpSpheres[i].RotateY(dt * (0.8f + i * 0.4f));
+                }
+                if (i < _warpMats.Count && _warpMats[i] != null)
+                {
+                    float a = _warpOpacity[i] * (0.35f - i * 0.06f);
+                    _warpMats[i].AlbedoColor = new Color(0.55f, 0.78f, 1f, a);
+                }
+            }
+            WarpFade = Mathf.Clamp(_warpTimer / (WarpDuration * 0.8f), 0f, 1f);
+            if (_warpTimer >= WarpDuration)
+            {
+                Audio.StopFxLoop();
+                Audio.Play(Scripts.Sound("/Sounds/Effects/telepop", "sounds/effects/telepop"), 0.6f, 0.03f);
+                int target = _warpTarget;
+                ClearWarpSpheres();
+                WarpFade = 0f;
+                StartLevelTransition(target);
+            }
         }
 
         public void StartLevelTransition(int target)
         {
-            if (target == LevelIndex && target != 1 && target != 2) return;
+            target = Mathf.Clamp(target, 1, 5);
+            if (target == LevelIndex && target != 1 && target != 2)
+            {
+                // Never leave the game stuck in Warp if a teleporter points at this level.
+                if (State == GameState.Warp)
+                {
+                    State = GameState.Playing;
+                    WarpFade = 0f;
+                }
+                return;
+            }
             int from = LevelIndex;
             // Original orbit.cfg loadscreen keys: 1to2, 2to1, 2to3, 2to4, 2to5, 3to2, 4to2.
             string img = from + "to" + target;
@@ -882,8 +1040,38 @@ namespace DarkOrbitPort.Core
             _pendingLevelTimer = 4.6f;
             _transitionStage = 0;
             State = GameState.Transition;
-            Audio.Play("sounds/effects/swosh", 0.6f, 0.05f);
-            Audio.Play("sounds/effects/teleport3", 0.5f, 0.05f);
+        }
+
+        /// <summary>Drives the new auto-dock and teleporter warp loops deterministically in smoke.</summary>
+        private void SmokeFlowChecks()
+        {
+            StartNewGame(1);
+            State = GameState.Playing;
+            if (Bays.Count > 0)
+            {
+                var bay = Bays[0];
+                Player.Pos = new Vector3(bay.Pos.X + 3f, Map.PlayHeight, bay.Pos.Z);
+                _dockCooldown = 0f;
+                UpdateBays(1f / 60f);
+                int f = 0;
+                while (State == GameState.Playing && f++ < 120)
+                {
+                    UpdateDocking(1f / 60f);
+                    UpdateBays(1f / 60f);
+                }
+                bool docked = State == GameState.RepairBay && _dockingBay == null;
+                LeaveRepairBay();
+                bool left = State == GameState.Playing && _dockingBay == null;
+                GD.Print($"[Smoke] auto-dock flow: docked={docked} state={State} left={left} pos={Player.Pos}");
+                _dockCooldown = 0f;
+            }
+            StartTeleport(2);
+            int wf = 0;
+            while (State == GameState.Warp && wf++ < 200) UpdateWarp(1f / 60f);
+            GD.Print($"[Smoke] warp flow: state={State} frames={wf} loadImage={LoadImage} fade={WarpFade:0.0}");
+            int tf = 0;
+            while (State == GameState.Transition && tf++ < 500) UpdateTransition(1f / 60f);
+            GD.Print($"[Smoke] warp end: state={State} level={LevelIndex} map={Map.MapName} frames={tf}");
         }
 
         private void UpdateTransition(float dt)
@@ -921,6 +1109,13 @@ namespace DarkOrbitPort.Core
         }
 
         // ------------------------------------------------------------------ combat helpers
+
+        /// <summary>Plays a sound at a world position, attenuated by distance to the player.</summary>
+        public void PlayAt(string rel, Vector3 pos, float volume = 1f, float pitchJitter = 0f)
+        {
+            if (Player == null) { Audio.Play(rel, volume, pitchJitter); return; }
+            Audio.PlayAt(rel, pos, Player.Pos, volume, pitchJitter);
+        }
 
         public void Notify(string text)
         {
@@ -1645,8 +1840,10 @@ namespace DarkOrbitPort.Core
                 if (t.Fired || !t.Enabled) continue;
                 if (Player.IsDead) continue;
                 float dx = Player.Pos.X - t.Pos.X, dz = Player.Pos.Z - t.Pos.Z;
-                float minR = t.Action == TriggerZone.ActEndLevel || t.Action == TriggerZone.ActScriptedSeq ? 11f : 6f;
-                float r = Mathf.Max(minR, t.Range);
+                // Original Trigger: use the map activationRange when set; kill-floor for the
+                // final launch trigger (ActScriptedSeq) keeps it easy to enter.
+                float r = t.Range > 0.01f ? t.Range : 6f;
+                if (t.Action == TriggerZone.ActScriptedSeq) r = Mathf.Max(r, 11f);
                 if (dx * dx + dz * dz > r * r) continue;
                 FireTrigger(t);
             }
@@ -1680,7 +1877,7 @@ namespace DarkOrbitPort.Core
             switch (t.Action)
             {
                 case TriggerZone.ActEndLevel:
-                    EndLevelTransition(t.Name);
+                    EndLevelTransition(t);
                     break;
                 case TriggerZone.ActBriefing:
                 {
@@ -1775,21 +1972,54 @@ namespace DarkOrbitPort.Core
 
         private void UpdateBays(float dt)
         {
-            if (_dockCooldown > 0f || Player.IsDead) return;
+            if (State != GameState.Playing || _dockingBay != null || _dockCooldown > 0f || Player.IsDead) return;
             foreach (var bay in Bays)
             {
                 float dx = Player.Pos.X - bay.Pos.X, dz = Player.Pos.Z - bay.Pos.Z;
                 if (dx * dx + dz * dz <= bay.Radius * bay.Radius)
                 {
-                    DockAtBay(bay);
+                    // Original repairBay: automatic suck-in, no key press or pad label.
+                    _dockingBay = bay;
+                    _dockTimer = 0f;
+                    _dockFromPos = Player.Pos;
+                    _dockFromHeading = Player.Heading;
+                    Player.CurSpeed = 0f;
+                    Player.Velocity = Vector3.Zero;
+                    Audio.SetEngine(0f);
                     break;
                 }
+            }
+        }
+
+        private void UpdateDocking(float dt)
+        {
+            if (_dockingBay == null) return;
+            _dockTimer += dt;
+            float t = Mathf.Clamp(_dockTimer / DockAnimTime, 0f, 1f);
+            float e = t * t * (3f - 2f * t);
+            Vector3 target = new Vector3(_dockingBay.Pos.X, Map.PlayHeight, _dockingBay.Pos.Z);
+            Vector3 p = _dockFromPos.Lerp(target, e);
+            p.Y = Map.PlayHeight;
+            Player.Pos = p;
+            float dh = EnemyAI.DeltaAngle(_dockFromHeading, _dockingBay.BayRotation);
+            Player.Heading = EnemyAI.Wrap360(_dockFromHeading + dh * e);
+            Player.CurSpeed = 0f;
+            Player.Velocity = Vector3.Zero;
+            Player.UpdateVisuals(this, dt);
+            if (t >= 1f)
+            {
+                var bay = _dockingBay;
+                _dockingBay = null;
+                DockAtBay(bay);
             }
         }
 
         private void DockAtBay(RepairBayPad bay)
         {
             _currentBay = bay;
+            _dockingBay = null;
+            _dockTimer = 0f;
+            _dockCooldown = 1f;
             State = GameState.RepairBay;
             Player.CurSpeed = 0f;
             Player.Velocity = Vector3.Zero;
@@ -1832,17 +2062,17 @@ namespace DarkOrbitPort.Core
         {
             if (State != GameState.RepairBay) return;
             var bay = _currentBay;
+            _dockingBay = null;
+            _dockTimer = 0f;
             State = GameState.Playing;
             BayUi.Close();
             NameEntryReset();
             if (bay != null)
             {
-                float r = Mathf.DegToRad(bay.BayRotation);
-                Vector3 fwd = new Vector3(Mathf.Sin(r), 0f, Mathf.Cos(r));
-                Vector3 outPos = bay.Pos + fwd * (bay.Radius + 10f);
-                outPos.X = Mathf.Clamp(outPos.X, 8f, Map.WorldWidth - 8f);
-                outPos.Z = Mathf.Clamp(outPos.Z, 8f, Map.WorldHeight - 8f);
-                Player.Pos = new Vector3(outPos.X, Map.PlayHeight, outPos.Z);
+                // Original repairBay shipLeavingOffset (10, 0, 10) from the bay position.
+                float ox = Mathf.Clamp(bay.Pos.X + 10f, 8f, Map.WorldWidth - 8f);
+                float oz = Mathf.Clamp(bay.Pos.Z + 10f, 8f, Map.WorldHeight - 8f);
+                Player.Pos = new Vector3(ox, Map.PlayHeight, oz);
                 Player.Heading = bay.BayRotation;
                 Player.CurSpeed = 0f;
                 Player.Velocity = Vector3.Zero;
@@ -2154,12 +2384,6 @@ namespace DarkOrbitPort.Core
                 default: KillsTurret++; break;
             }
             TotalKills++;
-            float room = Player.CargoCapacity - Player.Cargo;
-            if (room > 0.01f)
-            {
-                float gain = Mathf.Min(room, e.DropResources);
-                Player.Cargo += gain;
-            }
             float size = e.IsBossVariant ? 16f : Mathf.Clamp(e.Radius * 2.1f, 4.5f, 11f);
             ExplosionFx(e.Pos, size, 0.75f);
             ExplosionFx(e.Pos + new Vector3((GD.Randf() - 0.5f) * e.Radius, 0.5f, (GD.Randf() - 0.5f) * e.Radius), size * 0.6f, 0.55f);
@@ -2173,25 +2397,58 @@ namespace DarkOrbitPort.Core
             {
                 Shake = Mathf.Max(Shake, 0.22f + e.Radius * 0.015f);
             }
-            if (e.Def != null)
+            // Original nme.DropStuff: roll the Drops list in order and spawn at most one
+            // collectible object in the world at the enemy position.
+            if (e.Def != null && Player != null)
             {
                 foreach (var kv in e.Def.Drops)
                 {
-                    if (kv.Key == "DroppedRes") continue;
-                    if (GD.Randf() < kv.Value) ApplyPowerup(kv.Key);
+                    if (GD.Randf() < kv.Value)
+                    {
+                        SpawnEnemyDrop(kv.Key, e.Pos);
+                        break;
+                    }
                 }
             }
             string s1 = e.Def != null ? e.Def.Sound("die") : null;
-            if (!string.IsNullOrEmpty(s1)) Audio.Play(s1, 0.5f, 0.04f);
-            Audio.PlayAny(ExplosionSounds, 0.45f, 0.05f);
+            if (!string.IsNullOrEmpty(s1)) Audio.PlayAt(s1, e.Pos, Player.Pos, 0.5f, 0.04f);
+            Audio.PlayAt(ExplosionSounds[(int)(GD.Randf() * ExplosionSounds.Length) % ExplosionSounds.Length], e.Pos, Player.Pos, 0.45f, 0.05f);
+        }
+
+        private void SpawnEnemyDrop(string name, Vector3 pos)
+        {
+            if (string.IsNullOrEmpty(name)) return;
+            if (name == "DroppedRes")
+            {
+                // Original drops DroppedRes as a mineable ground resource patch at the kill point.
+                var o = new MapObject
+                {
+                    Name = "DroppedRes",
+                    Position = new Vector3(pos.X, Map.PlayHeight, pos.Z),
+                    Rotation = new Vector3(0f, GD.Randf() * 360f, 0f),
+                };
+                o.Data["itemDescriptor"] = "DroppedRes";
+                Resources.Add(new GroundResourceNode(this, o));
+                return;
+            }
+            DroppedPickups.Add(new DroppedPickup(this, name, pos));
+        }
+
+        private void UpdateDroppedPickups(float dt)
+        {
+            for (int i = DroppedPickups.Count - 1; i >= 0; i--)
+            {
+                var d = DroppedPickups[i];
+                if (d.Collected) { DroppedPickups.RemoveAt(i); continue; }
+                d.Update(this, dt);
+                if (d.Collected) DroppedPickups.RemoveAt(i);
+            }
         }
 
         /// <summary>Applies an enemy drop item (HealthPower1..3, EnergyPower1..3, ShieldPower1..3, FusionDrop, Techno2...).</summary>
         public void ApplyPowerup(string name)
         {
             if (string.IsNullOrEmpty(name) || Player == null) return;
-            // Original collectible power-up sound (/Sounds/Player/powerup = powerboost).
-            Audio.Play("sounds/effects/powerboost", 0.45f, 0.03f);
             float amt = name.EndsWith("1") ? 1f : name.EndsWith("2") ? 2f : 3f;
             if (name.StartsWith("HealthPower"))
             {
@@ -2221,12 +2478,6 @@ namespace DarkOrbitPort.Core
                 Stash += 150;
                 Notify("Techno artifact recovered (+150 Malidium).");
             }
-            else
-            {
-                return;
-            }
-            ExplosionFx(Player.Pos, 2.4f, 0.4f);
-            Audio.Play("sounds/effects/powerboost", 0.35f, 0.08f);
         }
 
         public void SpawnMinion(string desc, Vector3 pos, float hpMult, float dmgMult)

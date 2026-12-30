@@ -113,8 +113,12 @@ Buttons are bound by `scripts/Core/Controls.cs` from the `keys` section of
   - **Demonseed** hiders (`IHider`, `IHiderb`, `IHider2-4`, `L3HiderBoss`) — hide
     underground, rise, hover and zap with lightning, sink when hurt.
   - **Turrets** (`ITurret` 1-4) — static emplacements that track and fire.
-  - Enemy weapon stats, pain/attack/activate/death sounds and power-up drop
-    tables come from `objects.cfg`.
+  - Enemy weapon stats, pain/attack/activate/death sounds and drop tables come
+    from `objects.cfg`. On death the game rolls the drop list once and spawns at
+    most one collectible or `DroppedRes` crystal patch at the kill point, like
+    `nme.DropStuff`. Energy, shield and health pickups use the original Power1 /
+    Power2 pickup models, rise to the flight plane, spin, and only give their
+    bonus when the player flies into them. Kills do not add cargo directly.
 - **IceBug boss** (`/Bosses/IceBug`): body, head, two claws, two spawn tubes,
   egg sac. Independent hit zones, head bolts, claw swipes, larva spawning,
   egg-sac healing; destroying the body ends the fight and unlocks the launch
@@ -127,8 +131,11 @@ Buttons are bound by `scripts/Core/Controls.cs` from the `keys` section of
   flying close; cargo is capped by hull cargo space plus cargo pods.
 
 ### Repair Bay and economy
-- Fly onto a cyan **Repair Bay** pad to dock: hull, shield and energy are fully
-  restored and cargo is banked into Malidium (the single shop currency).
+- Fly within about 12 units of the **Repair Bay** map point to dock as in
+  `repairBay.update` (no key press). The ship is pulled in and turns to the bay
+  heading, then hull, shield and energy are fully restored and cargo is banked
+  into Malidium (the single shop currency). Leaving places the ship at the
+  original `shipLeavingOffset` (10, 0, 10) from the bay.
 - Shop categories: Primary, Secondary, Shields, Engines, Hulls, Cargo pods.
   Buy items that were unlocked by pickups/triggers, equip weapons into allowed
   gun mounts (mount count from `bayconfig.dat`), remove a gun from slot 2-4,
@@ -217,8 +224,12 @@ Notes on formats:
   `ITurret3` -> `ETurret_red`, `MiniBonker` -> `EBonker_yellow`).
 - The Repair Bay screen uses the original `art/inv/composite.wpg` sprite sheet:
   the `baybmps.dat` sprite rectangles, the `bayconfig.dat` hull slot layouts and
-  the original 800x600 control positions (tabs, inventory list with quantities
-  and item badges, equipped hull diagram, description pane, Build/Reclaim, Exit).
+  the original `cRBay` screen-anchored 640x480 positions: equipped panel at
+  `(25, screenY-475)`, inventory right-aligned at `(screenX-w-25, screenY-475)`,
+  Build/Reclaim at `(inventoryX-101, screenY-220)` and Exit centred at
+  `(screenX/2-45, screenY-168)`. It has no painted backdrop: the live 3D view and
+  the original HUD strip stay visible, and a rotating 3D model of the current
+  hull is drawn in the centre gap.
 - Rendering quality: 4x MSAA, anisotropic texture filtering, higher-polygon
   procedural primitives (spheres 28x14, ellipsoids 32x16, cylinders 22 segments,
   cones 18 segments) and an original `models/shield.jpg` energy shield around
@@ -256,7 +267,15 @@ Notes on formats:
   - Weapons use each item's `Sound1`/`Sound2` from `items.dat`; mining uses the
     `miningLaser` (crystalbeam) sound; explosions pick one of `explosion1..5`.
   - Enemies use their `objects.cfg` `chatter` (every 6-10 s, max once per second),
-    `activate`, `attack`, `pain` and `die` sounds; the boss uses its own set.
+    `activate`, `attack`, `pain` (only for hits over 2 damage, max every 0.5 s)
+    and `die` sounds; the boss uses its own set. Enemy and explosion sounds are
+    attenuated by distance to the player (original positional `playSound`).
+  - Entering a level teleporter runs a warp sequence before the load screen, built
+    from the original tunnel code and sounds:
+    `/Sounds/Effects/teleport` (teleport3), `telering` (swosh), the `telehum`
+    (hum) loop, three shrinking phase-field spheres using the original
+    `phasefieldtexture`, a fade to black, then `telepop` when the load screen
+    appears. The destination comes from the trigger's `msg` level number.
   - Repair Bay and menus use the original Bay/Menu sounds: select/buy `beep`,
     equip/unequip `beep3`, bay start `base/startup` and `menu`; menu click
     `beep4`, hover `beep6`, enter `menuup`, exit `menudown`; failed bay actions
@@ -295,7 +314,10 @@ Notes on formats:
 - The hub map hides every terrain patch in the original data, so it is shown
   as a flat station floor; the original hub is a `.wssc` scene.
 - Triggers, switches, camera triggers, moving platforms and `ISleeper` props are
-  gameplay/decorative objects without a rendered model.
+  gameplay/decorative objects without a rendered model. Local action 12/13
+  teleport pairs and the original teleporter gate meshes (`ModTransporter.wssc`)
+  are not rendered; only the warp sequence and the level-exit teleporter are
+  implemented.
 - Level gating is relaxed: every end-level teleport can be used at any time so
   the whole campaign is always traversable. Unlock triggers still need their
   original flags when the script defines them.
@@ -307,9 +329,12 @@ Notes on formats:
   are still custom-drawn layouts with the original textures, labels and sounds.
 - The Repair Bay equips items by selecting an owned item and clicking a slot on
   the ship diagram (the original drags it there); the Reclaim button is shown
-  but selling is not implemented.
+  but selling is not implemented. The bay panel art is the original sheet, but
+  the bay building itself (`ModBay.wssc`) is still a simplified pad with the
+  original arm and floor textures.
   Enemy, boss, projectile and `.wssc` building models are still procedural (see
-  above).
+  above). `.wsgo` containers unpack to `.wbgo` geometry with a bone hierarchy,
+  but the `.wbgo` vertex layout is not decoded yet.
 
 ---
 

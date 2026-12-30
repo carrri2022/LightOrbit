@@ -352,7 +352,7 @@ namespace DarkOrbitPort.Entities
                     if (!string.IsNullOrEmpty(chatter))
                     {
                         gm.LastChatterTime = gm.GameTime;
-                        gm.Audio.Play(chatter, 0.22f, 0.04f);
+                        gm.PlayAt(chatter, Pos, 0.32f, 0.04f);
                     }
                 }
             }
@@ -470,7 +470,7 @@ namespace DarkOrbitPort.Entities
                     if (_zapSoundCd <= 0f)
                     {
                         _zapSoundCd = 0.5f;
-                        gm.Audio.Play("sounds/weapons/beam", 0.2f, 0.1f);
+                        gm.PlayAt("sounds/weapons/beam", Pos, 0.24f, 0.1f);
                     }
                 }
                 return;
@@ -479,7 +479,7 @@ namespace DarkOrbitPort.Entities
             {
                 FireGunAtPlayer(gm, gm.Player.Pos);
                 _fireCd = Mathf.Max(0.3f, (Weapon.Delay > 0f ? Weapon.Delay / 1000f : 1f)) * (0.85f + GD.Randf() * 0.3f);
-                if (GD.Randf() < 0.3f) gm.Audio.Play(Def.Sound("attack"), 0.3f, 0.12f);
+                if (GD.Randf() < 0.3f) gm.PlayAt(Def.Sound("attack"), Pos, 0.32f, 0.12f);
             }
         }
 
@@ -505,7 +505,7 @@ namespace DarkOrbitPort.Entities
                             _st = St.Charge;
                             _t = 0f;
                             CurSpeed = Mathf.Max(CurSpeed, MaxVel);
-                            gm.Audio.Play(Def.Sound("attack"), 0.35f, 0.12f);
+                            gm.PlayAt(Def.Sound("attack"), Pos, 0.36f, 0.12f);
                         }
                         if (dist > Chase * 2.5f && _hitFlash <= 0f) Awake = false;
                     }
@@ -566,7 +566,7 @@ namespace DarkOrbitPort.Entities
                     if (_hideTimer <= 0f && playerAlive && dist < Detection)
                     {
                         _st = St.Rising;
-                        if (GM_SAFE(gm) && GD.Randf() < 0.5f) gm.Audio.Play(Def.Sound("activate"), 0.25f, 0.1f);
+                        if (GM_SAFE(gm) && GD.Randf() < 0.5f) gm.PlayAt(Def.Sound("activate"), Pos, 0.28f, 0.1f);
                     }
                     break;
                 case St.Rising:
@@ -602,7 +602,7 @@ namespace DarkOrbitPort.Entities
                             if (_zapSoundCd <= 0f)
                             {
                                 _zapSoundCd = 0.55f;
-                                gm.Audio.Play("sounds/weapons/lightning", 0.22f, 0.12f);
+                                gm.PlayAt("sounds/weapons/lightning", Pos, 0.26f, 0.12f);
                             }
                         }
                     }
@@ -646,7 +646,7 @@ namespace DarkOrbitPort.Entities
                 float life = Mathf.Clamp(Weapon.Range, 0.8f, 4.5f);
                 gm.SpawnEnemyProjectile(from, Forward, speed, Weapon.Damage * DmgMult, Weapon, 1.0f, life);
                 _fireCd = Mathf.Max(0.4f, (Weapon.Delay > 0f ? Weapon.Delay / 1000f : 1f));
-                if (GD.Randf() < 0.35f) gm.Audio.Play(Def.Sound("attack"), 0.28f, 0.08f);
+                if (GD.Randf() < 0.35f) gm.PlayAt(Def.Sound("attack"), Pos, 0.3f, 0.08f);
             }
         }
 
@@ -654,6 +654,7 @@ namespace DarkOrbitPort.Entities
         {
             if (!Targetable) return;
             Awake = true;
+            float rawDamage = damage;
             float dmg = damage;
             if (Shield > 0f)
             {
@@ -667,10 +668,11 @@ namespace DarkOrbitPort.Entities
                 _st = St.Sinking;
                 _t = 0f;
             }
-            if (_painCd <= 0f && Def != null)
+            // Original nme.hitFor: pain sound only for hits over 2 damage, at most every 0.5 s.
+            if (_painCd <= 0f && rawDamage > 2f && Def != null)
             {
-                _painCd = 0.25f;
-                gm.Audio.Play(Def.Sound("pain"), 0.25f, 0.15f);
+                _painCd = 0.5f;
+                gm.PlayAt(Def.Sound("pain"), Pos, 0.3f, 0.12f);
             }
             if (Hp <= 0f) Kill(gm);
         }

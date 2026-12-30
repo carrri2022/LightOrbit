@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Globalization;
 using Godot;
@@ -17,6 +18,7 @@ namespace DarkOrbitPort.Core
         private AudioStreamPlayer _ambient;
         private AudioStreamPlayer _bgLoop;
         private AudioStreamPlayer _engine;
+        private AudioStreamPlayer _fxLoop;
         private int _next;
         private string _ambientKey = "";
         public float SfxVolume = 0.8f;
@@ -44,6 +46,38 @@ namespace DarkOrbitPort.Core
             AddChild(_bgLoop);
             _engine = new AudioStreamPlayer();
             AddChild(_engine);
+            _fxLoop = new AudioStreamPlayer();
+            AddChild(_fxLoop);
+        }
+
+        /// <summary>Pooled playback attenuated by distance from the listener (original 3D playSound).</summary>
+        public void PlayAt(string rel, Vector3 pos, Vector3 listener, float volume = 1f, float pitchJitter = 0f, float maxDist = 95f)
+        {
+            float dx = pos.X - listener.X, dz = pos.Z - listener.Z;
+            float d = MathF.Sqrt(dx * dx + dz * dz);
+            if (d >= maxDist) return;
+            float att = 1f - d / maxDist;
+            att *= att;
+            if (att < 0.02f) return;
+            Play(rel, volume * (0.15f + 0.85f * att), pitchJitter);
+        }
+
+        public void StartFxLoop(string rel, float volume = 0.5f)
+        {
+            StopFxLoop();
+            if (string.IsNullOrEmpty(rel)) return;
+            var st = Assets.SoundLoop(rel);
+            if (st == null) return;
+            _fxLoop.Stream = st;
+            _fxLoop.VolumeDb = Mathf.LinearToDb(Mathf.Clamp(volume * SfxVolume, 0.0001f, 1.2f));
+            _fxLoop.PitchScale = 1f;
+            _fxLoop.Play();
+        }
+
+        public void StopFxLoop()
+        {
+            _fxLoop.Stop();
+            _fxLoop.Stream = null;
         }
 
         public void Play(string rel, float volume = 1f, float pitchJitter = 0f)
