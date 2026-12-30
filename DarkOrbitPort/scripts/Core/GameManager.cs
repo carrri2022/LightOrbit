@@ -57,6 +57,8 @@ namespace DarkOrbitPort.Core
             new List<(Node3D, Node3D, string, Vector3, Vector3)>();
         private readonly List<(Node3D Node, Transform3D Base)> _repairArms =
             new List<(Node3D, Transform3D)>();
+        private readonly List<(Node3D Roof, Vector3 BayPos)> _bayRoofs =
+            new List<(Node3D, Vector3)>();
         private readonly List<MapObject> _transporters = new List<MapObject>();
         private float _repairArmTime;
         public readonly List<TriggerZone> Triggers = new List<TriggerZone>();
@@ -362,11 +364,36 @@ namespace DarkOrbitPort.Core
                 {
                     bool s = SaveGame();
                     GD.Print($"[Smoke] save={s} exists={SaveSystem.Exists()} state={State} time={GameTime:0.0} projectiles={Projectiles.Count} fx={_fx.Count}");
+                    bool roofChecked = false;
                     for (int lvl = 2; lvl <= 5; lvl++)
                     {
                         LoadLevel(lvl);
                         State = GameState.Playing;
                         GD.Print($"[Smoke] level {lvl} '{Level.Name}' map={Level.MapName} enemies={Enemies.Count} pickups={Pickups.Count} resources={Resources.Count} triggers={Triggers.Count} bays={Bays.Count} boss={(Boss != null ? "yes" : "no")} fog={Level.FogStart:0}-{Level.FogEnd:0} arms={_repairArms.Count}");
+                        if (!roofChecked && _bayRoofs.Count > 0 && Bays.Count > 0)
+                        {
+                            // Verify the ModBay roof canopy hides only while docked at its bay.
+                            RepairBayPad nearPad = null;
+                            float nearD = float.MaxValue;
+                            foreach (var b in Bays)
+                            {
+                                float d = new Vector2(b.Pos.X - _bayRoofs[0].BayPos.X, b.Pos.Z - _bayRoofs[0].BayPos.Z).Length();
+                                if (d < nearD) { nearD = d; nearPad = b; }
+                            }
+                            if (nearPad != null && nearD < 40f)
+                            {
+                                roofChecked = true;
+                                var savedBay = _currentBay;
+                                var savedState = State;
+                                _currentBay = nearPad; State = GameState.RepairBay; UpdateCatwalkVisibility();
+                                bool hidden = !_bayRoofs[0].Roof.Visible;
+                                State = GameState.Playing; _currentBay = null; UpdateCatwalkVisibility();
+                                bool shown = _bayRoofs[0].Roof.Visible;
+                                _currentBay = savedBay; State = savedState; UpdateCatwalkVisibility();
+                                GD.Print($"[Smoke] bay roof hide: level={LevelIndex} roofs={_bayRoofs.Count} padDist={nearD:0.0} hiddenWhenDocked={hidden} shownWhenLeft={shown}");
+                                if (!hidden || !shown) GD.PrintErr("[Smoke] bay roof visibility check failed");
+                            }
+                        }
                         if (lvl == 5)
                         {
                             foreach (var t in Triggers)
@@ -751,6 +778,16 @@ namespace DarkOrbitPort.Core
                     : (State == GameState.Playing && !Player.IsDead && cr.Room == gateRoom);
                 if (cr.Room.Visible != show) cr.Room.Visible = show;
             }
+            // ModBay roof canopy: keep it while flying over the bay, hide it only while
+            // docked at that bay (other bays keep their roof).
+            bool dockedAny = State == GameState.RepairBay && _currentBay != null;
+            foreach (var br in _bayRoofs)
+            {
+                if (br.Roof == null || !GodotObject.IsInstanceValid(br.Roof)) continue;
+                bool hide = dockedAny &&
+                    new Vector2(br.BayPos.X - _currentBay.Pos.X, br.BayPos.Z - _currentBay.Pos.Z).Length() < 40f;
+                if (br.Roof.Visible == hide) br.Roof.Visible = !hide;
+            }
         }
 
         private void UpdateCamera(float dt)
@@ -1025,6 +1062,7 @@ namespace DarkOrbitPort.Core
                 n.QueueFree();
             }
             _repairArms.Clear();
+            _bayRoofs.Clear();
             if (Player != null) Player.Velocity = Vector3.Zero;
         }
 
@@ -1100,6 +1138,10 @@ namespace DarkOrbitPort.Core
                     var bayPos = new Vector3(o.Position.X, Map.StructureY(o, Terrain.MapData.BayFootprintRadius, -12f, 1f), o.Position.Z);
                     var bayNode = new Node3D { Name = "ModBay", Position = bayPos, RotationDegrees = o.Rotation };
                     bayNode.AddChild(room);
+                    // Original roof/canopy proper is hidden only while docked in this bay
+                    // so the docked camera keeps a clear view of the ship on the pad.
+                    var bayRoof = room.GetNodeOrNull<Node3D>("BayRoofCanopy");
+                    if (bayRoof != null) _bayRoofs.Add((bayRoof, bayPos));
                     // Dedicated local bay lighting: warm-white work lamps over the shell and
                     // a cool spot on the octagonal landing pad so the RepairbayFloor is crisp.
                     var lampA = new OmniLight3D
@@ -1886,7 +1928,8 @@ namespace DarkOrbitPort.Core
                 probeGate != null && probeGate.GetChildCount() >= 5 &&
                 probeSpawn != null && probeSpawn.GetChildCount() >= 8 &&
                 probeBase != null && probeBase.GetChildCount() >= 12;
-            GD.Print($"[Smoke] architecture parts: basealpha={probeBase?.GetChildCount() ?? 0} modbay={probeBay?.GetChildCount() ?? 0} modtransporter={probeGate?.GetChildCount() ?? 0} arms={_repairArms.Count} fog={Level.FogStart:0}-{Level.FogEnd:0}/{Level.FogColor} topSpeed={Player.TopSpeed:0} topStrafe={Player.TopStrafe:0}");
+            bool bayRoofSplit = probeBay != null && probeBay.GetNodeOrNull<Node3D>("BayRoofCanopy") != null;
+            GD.Print($"[Smoke] architecture parts: basealpha={probeBase?.GetChildCount() ?? 0} modbay={probeBay?.GetChildCount() ?? 0} bayRoof={bayRoofSplit} modtransporter={probeGate?.GetChildCount() ?? 0} arms={_repairArms.Count} fog={Level.FogStart:0}-{Level.FogEnd:0}/{Level.FogColor} topSpeed={Player.TopSpeed:0} topStrafe={Player.TopStrafe:0}");
             probeBay?.Free(); probeGate?.Free(); probeSpawn?.Free(); probeBase?.Free();
             if (!scenesOk) GD.PrintErr("[Smoke] decoded scene parts missing");
             {
@@ -1902,6 +1945,11 @@ namespace DarkOrbitPort.Core
                     float topY = TransporterGate.TopWorldY(gateProbe);
                     float hoverY = TransporterGate.HoverY(gateProbe);
                     GD.Print($"[Smoke] transporter altitude: gate={gateProbe.Desc} y={gateProbe.Position.Y:0.0} rim={topY:0.00} hover={hoverY:0.00} clearance={hoverY - topY:0.00} flightAtGate={TransporterFlightYAt(gateProbe.Position.X, gateProbe.Position.Z):0.00}");
+                    var gateProbeNode = new TransporterGate(this, gateProbe, TransporterGate.PlacedY(gateProbe));
+                    int railParts = gateProbeNode.GetNodeOrNull<Node3D>("GuardRail")?.GetChildCount() ?? 0;
+                    GD.Print($"[Smoke] transporter guardrail: parts={railParts}");
+                    if (railParts < 50) GD.PrintErr("[Smoke] transporter guardrail parts missing");
+                    gateProbeNode.Free();
                 }
             }
             bool colliderOk = ColliderCount > 0;
@@ -1961,6 +2009,61 @@ namespace DarkOrbitPort.Core
                 bool hadSave = SaveSystem.Exists();
                 SaveSystem.SaveControllerSettings((int)Controls.Profile, Controls.ProfileLocked, Controls.VibrationEnabled, Controls.ExportJoyBindings());
                 GD.Print($"[Smoke] settings save: hadSave={hadSave} stillHasGameSave={SaveSystem.Exists()} rawLoad={SaveSystem.LoadRaw() != null}");
+            }
+            // Enemy hunting probe: place the ship inside one Bloodwasp's sensor radius
+            // (55 < detection 60) with a nearby idle squadmate outside its own sensor
+            // radius but inside the squad alert radius and inside its own chase range,
+            // then step the AI for 45 frames.  The hunter must close distance and the
+            // idle squadmate must wake from the group aggro alert.
+            {
+                EnemyAI probe = null, mate = null;
+                float bestScore = -1e9f;
+                foreach (var e in Enemies)
+                {
+                    if (e == null || !e.Alive || e.Kind != EnemyKind.Fighter) continue;
+                    Vector3 pf = e.Forward;
+                    Vector3 pp0 = e.Pos + pf * 55f;
+                    foreach (var m in Enemies)
+                    {
+                        if (m == null || ReferenceEquals(m, e) || !m.Alive || m.Kind != EnemyKind.Fighter) continue;
+                        float ax = m.Pos.X - e.Pos.X, az = m.Pos.Z - e.Pos.Z;
+                        float a2 = ax * ax + az * az;
+                        if (a2 > EnemyAI.SquadAlertRadius * EnemyAI.SquadAlertRadius || a2 < 1f) continue;
+                        float bx = m.Pos.X - pp0.X, bz = m.Pos.Z - pp0.Z;
+                        float bd = Mathf.Sqrt(bx * bx + bz * bz);
+                        if (bd <= m.Detection + 4f) continue; // mate must not see the ship itself
+                        bool inChase = bd <= m.Chase - 2f;
+                        float score = (inChase ? 1000f : 0f) + bd;
+                        if (score > bestScore) { bestScore = score; probe = e; mate = m; }
+                    }
+                }
+                if (probe != null)
+                {
+                    Vector3 oldPos = Player.Pos;
+                    float oldHeading = Player.Heading;
+                    float oldHull = Player.Hull;
+                    bool oldDead = Player.IsDead;
+                    Player.IsDead = false;
+                    Player.Hull = 100000f;
+                    Vector3 fwd = probe.Forward;
+                    Player.Pos = new Vector3(probe.Pos.X + fwd.X * 55f, Player.Pos.Y, probe.Pos.Z + fwd.Z * 55f);
+                    float d0 = 55f;
+                    for (int f = 0; f < 45; f++)
+                    {
+                        for (int i = 0; i < Enemies.Count; i++)
+                            if (Enemies[i] != null && Enemies[i].Alive) Enemies[i].UpdateEnemy(this, 1f / 60f);
+                    }
+                    float dx = Player.Pos.X - probe.Pos.X, dz = Player.Pos.Z - probe.Pos.Z;
+                    float d1 = Mathf.Sqrt(dx * dx + dz * dz);
+                    float closed = d0 - d1;
+                    bool squad = mate != null && mate.Awake;
+                    GD.Print($"[Smoke] enemy hunt: awake={probe.Awake} detect={probe.Detection:0} chase={probe.Chase:0} maxVel={probe.MaxVel:0} turn={probe.TurnVel:0} dist0={d0:0.0} dist1={d1:0.0} closed={closed:0.0} start={probe.Home} squadMate={squad} squadRadius={EnemyAI.SquadAlertRadius:0}");
+                    if (!probe.Awake || closed < 1f || !squad) GD.PrintErr("[Smoke] enemy hunt probe failed");
+                    Player.Pos = oldPos;
+                    Player.Heading = oldHeading;
+                    Player.Hull = oldHull;
+                    Player.IsDead = oldDead;
+                }
             }
             var lsIntro = Scripts.LoadScreen(-1, 1);
             var ls12 = Scripts.LoadScreen(1, 2);
@@ -2288,6 +2391,35 @@ namespace DarkOrbitPort.Core
                 PulseQuad("PulseBody", 1.5f, new Color(0.35f, 0.85f, 1.0f, 0.98f));
                 PulseQuad("PulseCore", 0.74f, new Color(0.86f, 0.98f, 1.0f, 1.0f));
                 PulseQuad("PulseHot", 0.32f, new Color(1.0f, 1.0f, 1.0f, 1.0f));
+                return;
+            }
+
+            // Enemy bolts: crisp red/orange plasma (2001 WP_Projectile).  Every enemy
+            // shot uses additive layered camera-facing quads: warm red-orange glow,
+            // saturated orange body, pale hot core and white centre.  Item 701
+            // (Alien fighter) keeps its original pale plasma tinted red-orange.
+            if (!player && p.Kind == ProjectileKind.Bolt)
+            {
+                Texture2D mask = Assets.Texture("art/ships/weapons/pulse_laser_alpha");
+                if (mask == null) mask = shot;
+                Color baseCol = p.Weapon != null && p.Weapon.Id == 701
+                    ? new Color(1f, 0.36f, 0.16f)
+                    : new Color(Mathf.Lerp(col.R, 1f, 0.45f), Mathf.Lerp(col.G, 0.38f, 0.45f), Mathf.Lerp(col.B, 0.16f, 0.45f));
+                float bs = Mathf.Max(1.7f, p.Radius * 3.2f);
+                void EnemyQuad(string name, float size, Color tint)
+                {
+                    var m = Models.Mat(mask, tint, 1f, true, true, false, true, false);
+                    m.BlendMode = BaseMaterial3D.BlendModeEnum.Add;
+                    m.BillboardMode = BaseMaterial3D.BillboardModeEnum.Enabled;
+                    m.BillboardKeepScale = true;
+                    m.CullMode = BaseMaterial3D.CullModeEnum.Disabled;
+                    var q = Models.Part(root, new QuadMesh { Size = new Vector2(size, size) }, Vector3.Zero, m);
+                    q.Name = name;
+                }
+                EnemyQuad("BoltGlow", bs * 1.9f, new Color(baseCol.R, baseCol.G * 0.55f, baseCol.B * 0.45f, 0.55f));
+                EnemyQuad("BoltBody", bs * 1.45f, new Color(baseCol.R, baseCol.G, baseCol.B, 0.95f));
+                EnemyQuad("BoltCore", bs * 0.8f, new Color(1f, 0.78f, 0.52f, 0.98f));
+                EnemyQuad("BoltHot", bs * 0.36f, new Color(1f, 0.96f, 0.86f, 1f));
                 return;
             }
 

@@ -86,7 +86,7 @@ namespace DarkOrbitPort.World
                 Name = "TransporterGlow",
                 Position = new Vector3(0f, 4f, 0f),
                 LightColor = new Color(0.25f, 0.62f, 1f),
-                LightEnergy = 2.0f,
+                LightEnergy = 2.8f,
                 OmniRange = 46f,
                 OmniAttenuation = 1.1f,
                 ShadowEnabled = false,
@@ -97,9 +97,9 @@ namespace DarkOrbitPort.World
             {
                 Name = "TransporterHousingLight",
                 Position = new Vector3(0f, 12f, 0f),
-                LightColor = new Color(0.82f, 0.89f, 1f),
-                LightEnergy = 2.4f,
-                OmniRange = 70f,
+                LightColor = new Color(0.86f, 0.92f, 1f),
+                LightEnergy = 3.0f,
+                OmniRange = 74f,
                 OmniAttenuation = 0.95f,
                 ShadowEnabled = false,
             });
@@ -107,17 +107,22 @@ namespace DarkOrbitPort.World
 
         private void BuildGuardRails()
         {
+            // The ModTransporter.wssc model has no railing mesh, so build the missing
+            // perimeter guardrail from the original steel textures around the pad rim
+            // (the paintB3 walkway ring just inside the tech_blue housing), with the
+            // entry-ramp opening kept clear at local -Z where the ring model opens.
             var root = new Node3D { Name = "GuardRail" };
             AddChild(root);
-            Texture2D grill = Assets.Texture("models/grill_64");
-            var railMat = Models.Mat(grill, new Color(0.72f, 0.80f, 0.92f), 0.45f);
-            var postMat = Models.Mat(Assets.Texture("models/tech_blue"), new Color(0.66f, 0.78f, 0.92f), 0.5f);
-            const float radius = 9.3f;
-            const float padY = -8f;
-            const float gapDeg = 42f; // total entry ramp opening, centred on local -Z
+            var railMat = Models.SceneMat("catwalk", "modtransporter");
+            var postMat = Models.SceneMat("dam2", "modtransporter");
+            var capMat = Models.SceneMat("paintb3", "modtransporter");
+            const float radius = 10.45f;
+            const float deckY = -2f; // paintB3 rim deck (top of the pad housing ring)
+            const float gapDeg = 46f; // entry ramp opening, centred on local -Z
             float start = 180f + gapDeg * 0.5f;
             float sweep = 360f - gapDeg;
-            int segs = 24;
+            int segs = 28;
+            float[] barY = { 0.80f, 1.80f, 2.80f };
             for (int i = 0; i < segs; i++)
             {
                 float a0 = Mathf.DegToRad(start + sweep * i / segs);
@@ -128,20 +133,20 @@ namespace DarkOrbitPort.World
                 Vector3 d = p1 - p0;
                 float len = d.Length();
                 float yaw = Mathf.RadToDeg(Mathf.Atan2(d.X, d.Z));
-                for (int r = 0; r < 3; r++)
+                for (int r = 0; r < barY.Length; r++)
                 {
-                    float y = padY + 1.15f + r * 1.05f;
-                    var bar = Models.Box(root, new Vector3(0.20f, 0.20f, len + 0.08f),
-                        new Vector3(mid.X, y, mid.Z), railMat, new Vector3(0f, yaw, 0f));
+                    // Middle rail uses the blue paintB3 trim, top and bottom the steel Catwalk.
+                    var bar = Models.Box(root, new Vector3(0.24f, 0.24f, len + 0.10f),
+                        new Vector3(mid.X, deckY + barY[r], mid.Z), r == 1 ? capMat : railMat, new Vector3(0f, yaw, 0f));
                     bar.Name = "Rail";
                 }
                 if (i % 2 == 0)
                 {
-                    var post = Models.Cyl(root, 0.24f, 0.28f, 4.3f,
-                        new Vector3(p0.X, padY + 2.15f, p0.Z), postMat);
+                    var post = Models.Cyl(root, 0.26f, 0.32f, 3.4f,
+                        new Vector3(p0.X, deckY + 1.70f, p0.Z), postMat);
                     post.Name = "RailPost";
-                    var cap = Models.Sphere(root, 0.34f,
-                        new Vector3(p0.X, padY + 4.32f, p0.Z), railMat);
+                    var cap = Models.Sphere(root, 0.38f,
+                        new Vector3(p0.X, deckY + 3.42f, p0.Z), capMat);
                     cap.Name = "RailCap";
                 }
             }

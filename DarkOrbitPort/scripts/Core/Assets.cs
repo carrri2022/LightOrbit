@@ -274,6 +274,40 @@ namespace DarkOrbitPort.Core
             return mesh;
         }
 
+        /// <summary>
+        /// Builds a new ArrayMesh from the triangles of src where keep() is true,
+        /// with every vertex shifted by -pivot so a sub-part can rotate around its pivot.
+        /// </summary>
+        public static ArrayMesh FilterMesh(ArrayMesh src, Func<Vector3, Vector3, Vector3, bool> keep, Vector3 pivot)
+        {
+            if (src == null || src.GetSurfaceCount() == 0 || keep == null) return null;
+            var arrays = src.SurfaceGetArrays(0);
+            if (arrays.Count <= (int)Godot.Mesh.ArrayType.Vertex) return null;
+            Vector3[] verts = arrays[(int)Godot.Mesh.ArrayType.Vertex].AsVector3Array();
+            Vector2[] uvs = arrays.Count > (int)Godot.Mesh.ArrayType.TexUV ? arrays[(int)Godot.Mesh.ArrayType.TexUV].AsVector2Array() : Array.Empty<Vector2>();
+            Vector3[] norms = arrays.Count > (int)Godot.Mesh.ArrayType.Normal ? arrays[(int)Godot.Mesh.ArrayType.Normal].AsVector3Array() : Array.Empty<Vector3>();
+            var outV = new List<Vector3>();
+            var outUv = new List<Vector2>();
+            var outN = new List<Vector3>();
+            for (int i = 0; i + 2 < verts.Length; i += 3)
+            {
+                Vector3 a = verts[i], b = verts[i + 1], c = verts[i + 2];
+                if (!keep(a, b, c)) continue;
+                outV.Add(a - pivot); outV.Add(b - pivot); outV.Add(c - pivot);
+                if (uvs.Length >= i + 3) { outUv.Add(uvs[i]); outUv.Add(uvs[i + 1]); outUv.Add(uvs[i + 2]); }
+                if (norms.Length >= i + 3) { outN.Add(norms[i]); outN.Add(norms[i + 1]); outN.Add(norms[i + 2]); }
+            }
+            if (outV.Count == 0) return null;
+            var outArrays = new Godot.Collections.Array();
+            outArrays.Resize((int)Godot.Mesh.ArrayType.Max);
+            outArrays[(int)Godot.Mesh.ArrayType.Vertex] = outV.ToArray();
+            if (outUv.Count == outV.Count) outArrays[(int)Godot.Mesh.ArrayType.TexUV] = outUv.ToArray();
+            if (outN.Count == outV.Count) outArrays[(int)Godot.Mesh.ArrayType.Normal] = outN.ToArray();
+            var mesh = new ArrayMesh();
+            mesh.AddSurfaceFromArrays(Godot.Mesh.PrimitiveType.Triangles, outArrays);
+            return mesh;
+        }
+
         public static bool TryMeshBounds(string modelRelNoExt, out Vector3 min, out Vector3 max)
         {
             min = max = Vector3.Zero;
@@ -345,11 +379,34 @@ namespace DarkOrbitPort.Core
                     PartFootprintHuge(part);
                 var mesh = ObjMesh(obj);
                 if (mesh == null) continue;
+                var sceneMat = Models.SceneMat(tex, sceneName);
+                bool isBayHall = sceneName.Equals("modbay", StringComparison.OrdinalIgnoreCase) &&
+                    material.Equals("Catwalk", StringComparison.OrdinalIgnoreCase);
+                if (isBayHall)
+                {
+                    // Split the ModBay hall ceiling (authored at local y=160) into its own
+                    // node so the game can hide only the overhead canopy while docked and
+                    // keep the walls, catwalk decks and column ring visible.
+                    static bool IsRoof(Vector3 a, Vector3 b, Vector3 c) => a.Y >= 150f && b.Y >= 150f && c.Y >= 150f;
+                    var wallMesh = FilterMesh(mesh, (a, b, c) => !IsRoof(a, b, c), Vector3.Zero);
+                    var roofMesh = FilterMesh(mesh, IsRoof, Vector3.Zero);
+                    if (wallMesh != null)
+                    {
+                        root.AddChild(new MeshInstance3D { Name = "Default_Catwalk", Mesh = wallMesh, MaterialOverride = sceneMat });
+                    }
+                    if (roofMesh != null)
+                    {
+                        var roofRoot = new Node3D { Name = "BayRoofCanopy" };
+                        roofRoot.AddChild(new MeshInstance3D { Name = "Roof", Mesh = roofMesh, MaterialOverride = sceneMat });
+                        root.AddChild(roofRoot);
+                    }
+                    continue;
+                }
                 var mi = new MeshInstance3D
                 {
                     Name = (part.ContainsKey("mesh") ? part["mesh"].AsString() : "part") + "_" + (tex ?? "mat"),
                     Mesh = mesh,
-                    MaterialOverride = Models.SceneMat(tex),
+                    MaterialOverride = sceneMat,
                 };
                 if (hugeCatwalk)
                 {

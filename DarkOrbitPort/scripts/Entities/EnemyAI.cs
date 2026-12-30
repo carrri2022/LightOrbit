@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using Godot;
 using DarkOrbitPort.Core;
 using DarkOrbitPort.Data;
@@ -72,9 +73,22 @@ namespace DarkOrbitPort.Entities
         private float _chatterTimer = -1f;
 
         private Node3D _vis;
+        private Node3D _bodyRoot;
+        private Node3D _wingL, _wingR;
+        private Node3D _mandL, _mandR;
+        private MeshInstance3D _engineGlowL, _engineGlowR, _engineTrail;
+        private StandardMaterial3D _engineGlowMat, _trailMat;
+        private bool _engineLit;
+        private Color _engineCol;
+        private float _bank, _pitch, _lastHeading, _animTime, _recoil;
         private Node3D _barRoot;
         private MeshInstance3D _barFill;
         private float _barWidth = 5f;
+
+        // Group aggro: when one squadmate spots the player (or is hit), every nearby
+        // idle squadmate wakes and joins the hunt (Bloodwasp packs in the canyon).
+        public const float SquadAlertRadius = 110f;
+        private const float BankMaxDeg = 32f;
 
         public bool Hidden => Kind == EnemyKind.Hider && (_st == St.Hidden || _st == St.Waking);
         public bool Targetable => Alive && !Hidden;
@@ -131,9 +145,10 @@ namespace DarkOrbitPort.Entities
             float dMaxVel = kind switch { EnemyKind.Hider => 15f, EnemyKind.Turret => 0f, _ => 30f };
             Detection = def.V("detectionRange", dDetect);
             Chase = def.V("chaseRange", dChase);
+            if (kind == EnemyKind.Fighter && Chase <= Detection) Chase = Detection + 1f; // nmeFighter.ai guard
             Firing = def.V("firingRange", dFire);
             MaxVel = def.V("maxVel", dMaxVel);
-            TurnVel = def.V("turnVel", kind == EnemyKind.Turret ? 105f : 275f);
+            TurnVel = def.V("turnVel", 275f);
             Accel = def.V("acceleration", 30f);
             StrafeVel = def.V("strafeVel", 25f);
             FlankTime = def.V("flankTime", 5f);
@@ -198,9 +213,15 @@ namespace DarkOrbitPort.Entities
                 Pos.Y = gm.Map.PlayHeight;
                 Awake = false;
             }
-            else _st = kind == EnemyKind.Bonker ? St.Idle : St.Chase;
+            else _st = St.Idle;
+            if (kind == EnemyKind.Turret) _fireCd = 1.5f; // nmeTurret constructor fFireTimer
+            _lastHeading = Heading;
+            _bank = 0f;
+            _pitch = 0f;
+            _recoil = 0f;
+            _animTime = GD.Randf() * 10f;
             BuildVisual(gm);
-            ApplyTransform();
+            ApplyTransform(0f);
         }
 
         private string SkinFor(string defName, EnemyKind kind)
@@ -271,14 +292,28 @@ namespace DarkOrbitPort.Entities
                 mat.CullMode = BaseMaterial3D.CullModeEnum.Disabled;
                 // Original WSAD enemy models face -Z in raw model space; rotate 180
                 // degrees around Y so they face +Z like the game heading / forward vector.
-                var orig = new MeshInstance3D
+                _bodyRoot = new Node3D { Name = "ModelPivot", RotationDegrees = new Vector3(0f, 180f, 0f) };
+                _vis.AddChild(_bodyRoot);
+                var split = LimbSplitFor(origMeshName, origMesh);
+                if (split.Split)
                 {
-                    Mesh = origMesh,
-                    MaterialOverride = mat,
-                    Name = origMeshName,
-                    RotationDegrees = new Vector3(0f, 180f, 0f),
-                };
-                _vis.AddChild(orig);
+                    // Main body plus rigid, pivot-animated limbs cut from the same
+                    // original mesh (EFighter wings / EBonker mandibles).
+                    if (split.Body != null)
+                        _bodyRoot.AddChild(new MeshInstance3D { Mesh = split.Body, MaterialOverride = mat, Name = origMeshName + "_body" });
+                    var left = new Node3D { Name = split.IsMandible ? "LeftMandible" : "LeftWing", Position = split.PivotL };
+                    left.AddChild(new MeshInstance3D { Mesh = split.Left, MaterialOverride = mat, Name = "LimbL" });
+                    _bodyRoot.AddChild(left);
+                    var right = new Node3D { Name = split.IsMandible ? "RightMandible" : "RightWing", Position = split.PivotR };
+                    right.AddChild(new MeshInstance3D { Mesh = split.Right, MaterialOverride = mat, Name = "LimbR" });
+                    _bodyRoot.AddChild(right);
+                    if (split.IsMandible) { _mandL = left; _mandR = right; }
+                    else { _wingL = left; _wingR = right; }
+                }
+                else
+                {
+                    _bodyRoot.AddChild(new MeshInstance3D { Mesh = origMesh, MaterialOverride = mat, Name = origMeshName });
+                }
             }
             else
             switch (Kind)
@@ -361,6 +396,8 @@ namespace DarkOrbitPort.Entities
                 }
             }
 
+            AddEngineFx();
+
             _barWidth = Mathf.Max(4.5f, Radius * 1.25f);
             _barRoot = new Node3D { Name = "HpBar" };
             gm.WorldRoot.AddChild(_barRoot);
@@ -379,13 +416,6 @@ namespace DarkOrbitPort.Entities
             _barFill.Name = "Fill";
             _barRoot.Position = Pos + new Vector3(0f, Radius + 3.2f, 0f);
             _barRoot.Visible = false;
-        }
-
-        private float ActivationRange()
-        {
-            // Original nmeFighter/nmeBonker/nmeHider wake when the player enters detectionRange.
-            if (Kind == EnemyKind.Turret) return Mathf.Max(95f, Detection);
-            return Mathf.Max(10f, Detection);
         }
 
         public void UpdateEnemy(GameManager gm, float dt)
@@ -428,7 +458,7 @@ namespace DarkOrbitPort.Entities
                 FinishKinematics(gm, dt);
                 Awake = _st != St.Hidden && _st != St.Waking;
                 Pos = gm.KeepEnemiesOutOfBays(Pos);
-                ApplyTransform();
+                ApplyTransform(dt);
                 UpdateBar();
                 return;
             }
@@ -438,62 +468,61 @@ namespace DarkOrbitPort.Entities
                 Awake = _st != St.Idle || dist < Detection;
                 FinishKinematics(gm, dt);
                 Pos = gm.KeepEnemiesOutOfBays(Pos);
-                ApplyTransform();
+                ApplyTransform(dt);
                 UpdateBar();
                 return;
             }
             if (Kind == EnemyKind.Turret)
             {
-                if (!Awake && playerAlive && dist < ActivationRange())
+                // Original nmeTurret always tracks the ship (no separate wake state);
+                // it fires inside sqrt(3000) ~ 54.8 units with clear terrain.
+                if (playerAlive)
                 {
-                    Awake = true;
-                    string act = Def != null ? Def.Sound("activate") : null;
-                    if (!string.IsNullOrEmpty(act)) gm.PlayAt(act, Pos, 1f, 0f);
+                    if (!Awake && dist * dist <= 3000f) { Awake = true; PlayActivate(gm); }
+                    UpdateTurret(gm, dt, dist, playerAlive);
                 }
-                if (Awake) UpdateTurret(gm, dt, dist, playerAlive);
-                ApplyTransform();
+                ApplyTransform(dt);
                 UpdateBar();
                 return;
             }
 
-            // Fighter: original nmeFighter aiState 0 waits for detectionRange,
-            // then chases while within chaseRange; leaving chaseRange drops back to
-            // state 0 (targetAction 5, setVel=0) and it coasts to a stop.
+            // Fighter: original nmeFighter aiState 0 waits (targetAction 5, setVel=0)
+            // until the player enters detectionRange, then aiState 1 chases and fires
+            // while the player stays inside chaseRange; outside chaseRange it drops
+            // through aiState 3 back to 0 and coasts to a stop.  Nearby squadmates
+            // receive a group aggro alert when one Bloodwasp spots the player.
             if (!Awake)
             {
-                if (playerAlive && dist < ActivationRange())
+                if (playerAlive && dist <= Detection)
                 {
-                    Awake = true;
-                    _st = St.Chase;
-                    _flankTimer = -1f;
-                    _shootTimer = -1f;
-                    _fireReleased = false;
-                    if (Def != null)
-                    {
-                        string activate = Def.Sound("activate");
-                        if (!string.IsNullOrEmpty(activate)) gm.PlayAt(activate, Pos, 1f, 0f);
-                    }
+                    WakeFighter(gm, true);
                 }
                 else
                 {
+                    _st = St.Idle;
                     _desiredHeading = Heading;
                     FinishKinematics(gm, dt);
                     Pos = gm.KeepEnemiesOutOfBays(Pos);
-                    ApplyTransform();
+                    ApplyTransform(dt);
                     UpdateBar();
                     return;
                 }
             }
-            UpdateFighter(gm, dt, dist, playerAlive);
-            FinishKinematics(gm, dt);
-            if (dist > Chase && _hitFlash <= 0f && playerAlive)
+            if (!playerAlive || dist > Chase)
             {
                 Awake = false;
+                _st = St.Idle;
                 _desiredHeading = Heading;
                 _fireReleased = true;
             }
+            else
+            {
+                _st = St.Chase;
+                UpdateFighter(gm, dt, dist, playerAlive);
+            }
+            FinishKinematics(gm, dt);
             Pos = gm.KeepEnemiesOutOfBays(Pos);
-            ApplyTransform();
+            ApplyTransform(dt);
             UpdateBar();
         }
 
@@ -545,10 +574,10 @@ namespace DarkOrbitPort.Entities
             else if (CurSpeed < -dec) CurSpeed += dec;
             else CurSpeed = 0f;
 
-            // object.update: velVector.x += (sin(h)*setVel - velVector.x) * tFloat
-            //                velVector.z += (cos(h)*setVel - velVector.z) * tFloat
-            // then position += velVector * dt.  This gives the smooth momentum arcs.
-            float k = Mathf.Min(1f, dt);
+            // object.update: velVector eases toward forward * setVel, then
+            // position += velVector * dt.  A short response time keeps the
+            // momentum arcs while letting hunters chase at real pursuit speed.
+            float k = Mathf.Min(1f, dt * 7f);
             float hr = Mathf.DegToRad(Heading);
             _velX += (MathF.Sin(hr) * CurSpeed - _velX) * k;
             _velZ += (MathF.Cos(hr) * CurSpeed - _velZ) * k;
@@ -584,8 +613,9 @@ namespace DarkOrbitPort.Entities
             if (Weapon == null || Weapon.IsBeamWeapon || WeaponId == 702) return;
             if (_fireCd > 0f) return;
             FireGunAtPlayer(gm, gm.Player.Pos, spreadDeg);
+            // Exact items.dat fire interval (Alien fighter 701: 1000 ms).
             float interval = Weapon.Delay > 0f ? Weapon.Delay / 1000f : 1f;
-            _fireCd = Mathf.Max(0.15f, interval) * (0.85f + GD.Randf() * 0.3f);
+            _fireCd = Mathf.Max(0.15f, interval);
             string snd = Def != null ? Def.Sound("attack") : null;
             if (!string.IsNullOrEmpty(snd)) gm.PlayAt(snd, Pos, 1f, 0f);
         }
@@ -982,24 +1012,53 @@ namespace DarkOrbitPort.Entities
         {
             if (!playerAlive) return;
             float desired = HeadingTo(Pos, gm.Player.Pos);
-            float maxTurn = 100f * dt;
+            float maxTurn = TurnVel * dt;
             Heading = Wrap360(Heading + Mathf.Clamp(DeltaAngle(Heading, desired), -maxTurn, maxTurn));
-            if (dist > 95f) return;
-            if (Weapon != null && MathF.Abs(DeltaAngle(Heading, desired)) < 8f && _fireCd <= 0f)
+            // Original nmeTurret: no wake radius of its own; it tracks the ship and
+            // fires only inside sqrt(3000) ~ 54.8 units with a clear line to the ship.
+            if (dist * dist > 3000f) return;
+            if (Weapon != null && MathF.Abs(DeltaAngle(Heading, desired)) < 5f && _fireCd <= 0f && !TerrainBetween(gm, Pos, gm.Player.Pos))
             {
                 Vector3 from = Pos + Forward * (Radius * 0.7f + 0.6f);
                 float speed = Weapon.MaxVel > 5f ? Weapon.MaxVel : 55f;
                 float life = Mathf.Clamp(Weapon.Range, 0.8f, 4.5f);
                 gm.SpawnEnemyProjectile(from, Forward, speed, Weapon.Damage * DmgMult, Weapon, 1.0f, life);
                 _fireCd = Mathf.Max(0.4f, (Weapon.Delay > 0f ? Weapon.Delay / 1000f : 1f));
-                gm.PlayAt(Def.Sound("attack"), Pos, 1f, 0f);
+                _recoil = 1f;
+                string snd = Def != null ? Def.Sound("attack") : null;
+                if (!string.IsNullOrEmpty(snd)) gm.PlayAt(snd, Pos, 1f, 0f);
             }
         }
 
         public void Hit(float damage, GameManager gm)
         {
             if (!Targetable) return;
-            Awake = true;
+            // Group aggro on damage as well as on sight: wake the victim and its squad.
+            if (Kind == EnemyKind.Fighter)
+            {
+                if (!Awake) WakeFighter(gm, true);
+                else AlertNearbySquad(gm);
+            }
+            else
+            {
+                if (Kind == EnemyKind.Bonker)
+                {
+                    if (_st == St.Idle)
+                    {
+                        _st = St.Chase;
+                        _chargeTimer = -1f;
+                        _hasRoamTarget = false;
+                        PlayActivate(gm);
+                    }
+                    else if (_st == St.Charge)
+                    {
+                        _st = St.Chase;
+                        _chargeTimer = Mathf.Min(_chargeTimer, 1f);
+                    }
+                }
+                if (!Awake) { Awake = true; PlayActivate(gm); }
+                AlertNearbySquad(gm);
+            }
             float rawDamage = damage;
             float dmg = damage;
             if (Shield > 0f)
@@ -1032,22 +1091,222 @@ namespace DarkOrbitPort.Entities
             gm.OnEnemyKilled(this);
         }
 
-        private void ApplyTransform()
+        private void ApplyTransform(float dt)
         {
             Position = Pos;
             Rotation = new Vector3(0f, Mathf.DegToRad(Heading), 0f);
-            if (_vis != null && Kind == EnemyKind.Hider)
+            if (_vis == null) return;
+            if (Kind == EnemyKind.Hider)
             {
                 _vis.Visible = _st != St.Hidden && _st != St.Waking;
             }
-            if (_vis != null && _hitFlash > 0f)
+            if (dt > 0f)
             {
-                _vis.Scale = new Vector3(1.1f, 1.1f, 1.1f);
+                _animTime += dt;
+                // Roll into turns and pitch slightly with speed, like the original actor.
+                float maxStep = Mathf.Max(0.001f, TurnVel * dt);
+                float turnRatio = Mathf.Clamp(DeltaAngle(_lastHeading, Heading) / maxStep, -1f, 1f);
+                _lastHeading = Heading;
+                float bankTarget = Kind == EnemyKind.Turret ? 0f : -BankMaxDeg * turnRatio;
+                float pitchTarget = Kind == EnemyKind.Turret ? 0f : -5f * Mathf.Clamp(CurSpeed / Mathf.Max(1f, MaxVel), -1f, 1f);
+                _bank = Mathf.MoveToward(_bank, bankTarget, 170f * dt);
+                _pitch = Mathf.MoveToward(_pitch, pitchTarget, 55f * dt);
+                _recoil = Mathf.MoveToward(_recoil, 0f, 5.5f * dt);
             }
-            else if (_vis != null)
+            _vis.Rotation = new Vector3(Mathf.DegToRad(_pitch), 0f, Mathf.DegToRad(_bank));
+            float hs = _hitFlash > 0f ? 1.08f : 1f;
+            _vis.Scale = new Vector3(hs, hs, hs);
+            float speedRatio = MaxVel > 0.01f ? Mathf.Clamp(Mathf.Abs(CurSpeed) / MaxVel, 0f, 1f) : 0f;
+
+            if (_bodyRoot != null) _bodyRoot.Position = new Vector3(0f, 0f, -_recoil * 0.55f);
+
+            // Wing flap (EFighter) / mandible open-close (EBonker) on the original
+            // geometry, following the original wsad/wt idle and attack motions.
+            if (_wingL != null && _wingR != null)
             {
-                _vis.Scale = Vector3.One;
+                float glide = 4f + 7f * speedRatio;
+                float flap = Mathf.Sin(_animTime * (2.6f + 4.2f * speedRatio)) * glide;
+                float sweep = Mathf.Cos(_animTime * 1.7f) * 2.5f;
+                _wingL.RotationDegrees = new Vector3(sweep, 0f, flap);
+                _wingR.RotationDegrees = new Vector3(sweep, 0f, -flap);
             }
+            if (_mandL != null && _mandR != null)
+            {
+                float open = 5f + Mathf.Sin(_animTime * 3.2f) * 3f + (Awake ? 6f : 0f) + (_st == St.Charge ? 12f : 0f);
+                float bob = Mathf.Sin(_animTime * 2.1f) * 2f;
+                _mandL.RotationDegrees = new Vector3(bob, open, 0f);
+                _mandR.RotationDegrees = new Vector3(bob, -open, 0f);
+            }
+
+            // Subtle engine glow and exhaust trail, driven by current speed.
+            if (_engineLit)
+            {
+                float pulse = 0.8f + 0.2f * Mathf.Sin(_animTime * 12f);
+                float sp = 0.45f + 0.55f * speedRatio;
+                if (_engineGlowMat != null)
+                {
+                    _engineGlowMat.AlbedoColor = new Color(_engineCol.R, _engineCol.G * 0.78f, _engineCol.B * 0.62f, Mathf.Clamp(0.85f * pulse * sp, 0f, 1f));
+                    float g = pulse * (0.85f + 0.35f * speedRatio);
+                    if (_engineGlowL != null) _engineGlowL.Scale = new Vector3(g, g, 1f);
+                    if (_engineGlowR != null) _engineGlowR.Scale = new Vector3(g, g, 1f);
+                }
+                if (_trailMat != null)
+                {
+                    _trailMat.AlbedoColor = new Color(_engineCol.R, _engineCol.G * 0.7f, _engineCol.B * 0.55f, Mathf.Clamp(0.10f + 0.38f * speedRatio, 0f, 1f));
+                    if (_engineTrail != null) _engineTrail.Scale = new Vector3(1f, 0.55f + 1.25f * speedRatio, 1f);
+                }
+            }
+        }
+
+        // ------------------------------------------------------------ squad aggro + visuals
+
+        private void PlayActivate(GameManager gm)
+        {
+            if (gm == null || Def == null) return;
+            string act = Def.Sound("activate");
+            if (!string.IsNullOrEmpty(act)) gm.PlayAt(act, Pos, 1f, 0f);
+        }
+
+        /// <summary>nmeFighter aiState 0 -> 1: spot the player, reset flank/shoot timers and alert the squad.</summary>
+        private void WakeFighter(GameManager gm, bool alertSquad)
+        {
+            if (Awake) return;
+            Awake = true;
+            _st = St.Chase;
+            _flankTimer = -1f;
+            _shootTimer = -1f;
+            _fireReleased = false;
+            PlayActivate(gm);
+            if (alertSquad) AlertNearbySquad(gm);
+        }
+
+        /// <summary>Group aggro: nearby idle squadmates join the hunt when one spots the player or is hit.</summary>
+        private void AlertNearbySquad(GameManager gm)
+        {
+            if (gm == null || Kind == EnemyKind.Hider) return;
+            for (int i = 0; i < gm.Enemies.Count; i++)
+            {
+                var e = gm.Enemies[i];
+                if (e == null || ReferenceEquals(e, this) || !e.Alive || e.Awake) continue;
+                if (e.Kind == EnemyKind.Hider) continue; // ambushers stay buried until the ship is close
+                float dx = e.Pos.X - Pos.X, dz = e.Pos.Z - Pos.Z;
+                if (dx * dx + dz * dz > SquadAlertRadius * SquadAlertRadius) continue;
+                e.ForceAlert(gm);
+            }
+        }
+
+        /// <summary>Wakes this enemy from a squadmate's alert without chaining further alerts.</summary>
+        public void ForceAlert(GameManager gm)
+        {
+            if (!Alive || Awake) return;
+            switch (Kind)
+            {
+                case EnemyKind.Fighter:
+                    WakeFighter(gm, false);
+                    break;
+                case EnemyKind.Bonker:
+                    if (_st == St.Idle)
+                    {
+                        _st = St.Chase;
+                        _chargeTimer = -1f;
+                        _hasRoamTarget = false;
+                        PlayActivate(gm);
+                    }
+                    break;
+                case EnemyKind.Turret:
+                    Awake = true;
+                    PlayActivate(gm);
+                    break;
+            }
+        }
+
+        private sealed class LimbSplit
+        {
+            public ArrayMesh Body, Left, Right;
+            public Vector3 PivotL, PivotR;
+            public bool IsMandible;
+            public bool Split => Left != null && Right != null;
+        }
+
+        private static readonly Dictionary<string, LimbSplit> _limbCache = new Dictionary<string, LimbSplit>();
+
+        /// <summary>
+        /// Splits the original enemy mesh into rigid animated limbs around their pivot
+        /// (EFighter wings, EBonker mandibles) so the idle/flight motions move the
+        /// original geometry instead of a flat static prop.
+        /// </summary>
+        private static LimbSplit LimbSplitFor(string key, ArrayMesh mesh)
+        {
+            if (_limbCache.TryGetValue(key, out var cached)) return cached;
+            var sp = new LimbSplit();
+            if (key == "enemies/efighter")
+            {
+                sp.PivotL = new Vector3(-1.45f, 0.25f, -0.6f);
+                sp.PivotR = new Vector3(1.45f, 0.25f, -0.6f);
+                sp.Left = Assets.FilterMesh(mesh, (a, b, c) => (a.X + b.X + c.X) / 3f < -1.45f, sp.PivotL);
+                sp.Right = Assets.FilterMesh(mesh, (a, b, c) => (a.X + b.X + c.X) / 3f > 1.45f, sp.PivotR);
+                sp.Body = Assets.FilterMesh(mesh, (a, b, c) =>
+                {
+                    float x = (a.X + b.X + c.X) / 3f;
+                    return x >= -1.45f && x <= 1.45f;
+                }, Vector3.Zero);
+            }
+            else if (key == "enemies/ebonker")
+            {
+                sp.IsMandible = true;
+                sp.PivotL = new Vector3(-0.85f, 0.15f, 2.9f);
+                sp.PivotR = new Vector3(0.85f, 0.15f, 2.9f);
+                sp.Left = Assets.FilterMesh(mesh, (a, b, c) =>
+                    (a.X + b.X + c.X) / 3f <= 0f && (a.Z + b.Z + c.Z) / 3f > 2.9f, sp.PivotL);
+                sp.Right = Assets.FilterMesh(mesh, (a, b, c) =>
+                    (a.X + b.X + c.X) / 3f > 0f && (a.Z + b.Z + c.Z) / 3f > 2.9f, sp.PivotR);
+                sp.Body = Assets.FilterMesh(mesh, (a, b, c) => (a.Z + b.Z + c.Z) / 3f <= 2.9f, Vector3.Zero);
+            }
+            _limbCache[key] = sp;
+            return sp;
+        }
+
+        private void AddEngineFx()
+        {
+            if (_vis == null) return;
+            _engineCol = Kind switch
+            {
+                EnemyKind.Fighter => new Color(1f, 0.50f, 0.18f),
+                EnemyKind.Bonker => new Color(1f, 0.40f, 0.14f),
+                EnemyKind.Hider => new Color(0.70f, 0.44f, 1f),
+                _ => new Color(1f, 0.62f, 0.25f),
+            };
+            if (Kind == EnemyKind.Turret) return; // static emplacement: no engine
+            Texture2D glowTex = Assets.Texture("art/ships/weapons/pulse_laser_alpha");
+            _engineGlowMat = Models.Mat(glowTex, new Color(_engineCol.R, _engineCol.G, _engineCol.B, 0.75f), 1f, true, true, false, true, false);
+            _engineGlowMat.BlendMode = BaseMaterial3D.BlendModeEnum.Add;
+            _engineGlowMat.BillboardMode = BaseMaterial3D.BillboardModeEnum.Enabled;
+            _engineGlowMat.BillboardKeepScale = true;
+            _engineGlowMat.CullMode = BaseMaterial3D.CullModeEnum.Disabled;
+            _trailMat = Models.Mat(glowTex, new Color(_engineCol.R, _engineCol.G, _engineCol.B, 0.3f), 1f, true, true, false, false, false);
+            _trailMat.BlendMode = BaseMaterial3D.BlendModeEnum.Add;
+            _trailMat.CullMode = BaseMaterial3D.CullModeEnum.Disabled;
+
+            float r = Mathf.Max(2.2f, Radius);
+            float gs = r * 0.52f;
+            float rear = r * (Kind == EnemyKind.Fighter ? 1.08f : 0.98f);
+            if (Kind == EnemyKind.Fighter)
+            {
+                _engineGlowL = Models.Part(_vis, new QuadMesh { Size = new Vector2(gs, gs) }, new Vector3(-r * 0.32f, 0.06f, -rear), _engineGlowMat);
+                _engineGlowL.Name = "EngineGlowL";
+                _engineGlowR = Models.Part(_vis, new QuadMesh { Size = new Vector2(gs, gs) }, new Vector3(r * 0.32f, 0.06f, -rear), _engineGlowMat);
+                _engineGlowR.Name = "EngineGlowR";
+            }
+            else
+            {
+                _engineGlowL = Models.Part(_vis, new QuadMesh { Size = new Vector2(gs * 1.3f, gs * 1.3f) }, new Vector3(0f, 0.1f, -rear), _engineGlowMat);
+                _engineGlowL.Name = "EngineGlow";
+            }
+            float trailLen = r * 1.4f;
+            _engineTrail = Models.Part(_vis, new CylinderMesh { TopRadius = 0.02f, BottomRadius = r * 0.2f, Height = trailLen, RadialSegments = 12, Rings = 1 },
+                new Vector3(0f, 0.05f, -rear - trailLen * 0.5f), _trailMat, new Vector3(-90f, 0f, 0f));
+            _engineTrail.Name = "EngineTrail";
+            _engineLit = true;
         }
 
         private void UpdateBar()

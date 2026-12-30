@@ -545,75 +545,192 @@ namespace DarkOrbitPort.UI
             }
         }
 
+        /// <summary>Clean modern prompt shown on the loading / sector briefing screen.</summary>
+        public const string ContinuePrompt = "Press ENTER or Click to continue";
+
+        private static string CleanLoadText(string msg)
+        {
+            return (msg ?? "")
+                .Replace("\\P", "\n\n").Replace("\\p", "\n\n")
+                .Replace("\\N", "\n").Replace("\\n", "\n").Replace("\r", "")
+                .Trim();
+        }
+
+        private void DrawCornerBrackets(Rect2 r, Color c, float len, float wid)
+        {
+            DrawLine(new Vector2(r.Position.X, r.Position.Y), new Vector2(r.Position.X + len, r.Position.Y), c, wid);
+            DrawLine(new Vector2(r.Position.X, r.Position.Y), new Vector2(r.Position.X, r.Position.Y + len), c, wid);
+            DrawLine(new Vector2(r.End.X, r.Position.Y), new Vector2(r.End.X - len, r.Position.Y), c, wid);
+            DrawLine(new Vector2(r.End.X, r.Position.Y), new Vector2(r.End.X, r.Position.Y + len), c, wid);
+            DrawLine(new Vector2(r.Position.X, r.End.Y), new Vector2(r.Position.X + len, r.End.Y), c, wid);
+            DrawLine(new Vector2(r.Position.X, r.End.Y), new Vector2(r.Position.X, r.End.Y - len), c, wid);
+            DrawLine(new Vector2(r.End.X, r.End.Y), new Vector2(r.End.X - len, r.End.Y), c, wid);
+            DrawLine(new Vector2(r.End.X, r.End.Y), new Vector2(r.End.X, r.End.Y - len), c, wid);
+        }
+
         /// <summary>
-        /// Original TLOADMETER/TSCRIPTEDSEQUENCE load screen: black surround, the 640x480
-        /// art/load picture centered, white fntMedium story/location text from orbit.cfg
-        /// TXTS at its pixel coordinates, the optional red tracking dot and the pure-blue
-        /// 640x14 progress bar at the bottom (y=466).
+        /// Modernized sector briefing / loading screen.  It keeps the original orbit.cfg
+        /// story and sector words verbatim and the original sector art (planet grid plus
+        /// sector minimap preview), but draws every word with the native Godot vector
+        /// font in the same clean style as the Title / Difficulty / Controls menus:
+        /// dark briefing panel, gold sector headline, crisp wrapped story, modern
+        /// progress bar and a clean "Press ENTER or Click to continue" prompt.
         /// </summary>
         private void DrawTransition(Vector2 s)
         {
-            DrawRect(new Rect2(Vector2.Zero, s), Colors.Black, true);
-            float k = Mathf.Max(0.1f, K);
-            Vector2 origin = new Vector2(s.X * 0.5f - 320f * k, s.Y * 0.5f - 240f * k);
+            float w = s.X, h = s.Y;
+            DrawRect(new Rect2(Vector2.Zero, s), new Color(0.015f, 0.025f, 0.06f), true);
             var def = Gm.LoadScreen;
             string pic = def != null && !string.IsNullOrEmpty(def.Pic) ? def.Pic : "art/load/1to1";
             var tex = Assets.Texture(pic);
-            if (tex != null)
-                Ui.TextureKept(this, tex, new Rect2(origin.X, origin.Y, 640f * k, 480f * k), Colors.White);
+            bool hasArt = tex != null;
+            Rect2 art = new Rect2(0f, 0f, w, h);
+            if (hasArt)
+            {
+                // Full-bleed original 640x480 sector art: planet, grid and minimap preview.
+                float tw = Mathf.Max(1f, tex.GetWidth()), th = Mathf.Max(1f, tex.GetHeight());
+                float sc = Mathf.Max(w / tw, h / th);
+                float aw = tw * sc, ah = th * sc;
+                art = new Rect2((w - aw) * 0.5f, (h - ah) * 0.5f, aw, ah);
+                DrawTextureRect(tex, art, false, new Color(0.84f, 0.88f, 0.98f, 1f));
+            }
             else
             {
                 var alt = Assets.Texture("art/menu/dosplash");
-                if (alt != null) Ui.TextureKept(this, alt, new Rect2(origin.X, origin.Y, 640f * k, 480f * k), new Color(0.5f, 0.55f, 0.7f));
+                if (alt != null) Ui.TextureKept(this, alt, new Rect2(0f, 0f, w, h), new Color(0.5f, 0.55f, 0.7f));
             }
 
-            float t = Gm.TransitionWaiting ? 1f : 1f - Mathf.Clamp(Gm.TransitionTimer / 4.6f, 0f, 1f);
-            float progress = 0.26f + 0.74f * t;
+            // Dark scrims: left briefing side and the bottom loading strip (the strip
+            // also hides the old baked meter bars of the 640x480 art on 4:3 / 16:10).
+            float panelX = Mathf.Round(w * 0.055f);
+            float panelW = Mathf.Min(Mathf.Clamp(w * 0.46f, 440f, 800f), w - panelX * 2f);
+            float panelY = Mathf.Round(h * 0.085f);
+            float bottomZone = Mathf.Clamp(h * 0.22f, 126f, 170f);
+            float panelH = Mathf.Max(160f, Mathf.Min(Mathf.Round(h * 0.77f), h - panelY - bottomZone));
+            DrawRect(new Rect2(0f, 0f, panelX + panelW + 140f, h), new Color(0.01f, 0.02f, 0.05f, 0.34f), true);
+            DrawRect(new Rect2(0f, 0f, panelX + panelW + 20f, h), new Color(0.01f, 0.02f, 0.05f, 0.44f), true);
+            DrawRect(new Rect2(0f, h * 0.84f, w, h * 0.16f), new Color(0.01f, 0.02f, 0.05f, 0.90f), true);
 
-            // Red 8x8 progress dot moving linearly between the orbit.cfg dot endpoints.
+            Rect2 panel = new Rect2(panelX, panelY, panelW, panelH);
+            Ui.Panel(this, panel, new Color(0.03f, 0.06f, 0.13f, 0.94f), new Color(0.45f, 0.68f, 0.95f, 0.75f), 2f);
+            DrawRect(new Rect2(panel.Position.X + 2f, panel.Position.Y + 2f, panel.Size.X - 4f, 3f), new Color(1f, 0.82f, 0.42f, 0.9f), true);
+
+            float pad = Mathf.Clamp(h * 0.04f, 22f, 36f);
+            float textX = panel.Position.X + pad;
+            float textW = panel.Size.X - pad * 2f;
+            float y = panel.Position.Y + pad;
+
+            // Header tag + gold sector headline from the original load/Mineco-style labels.
+            int tagSize = Mathf.RoundToInt(Mathf.Clamp(h * 0.020f, 12, 16));
+            Ui.Text(this, new Vector2(textX, y + tagSize), "SECTOR BRIEFING", tagSize, new Color(0.62f, 0.82f, 1f, 0.95f));
+            y += tagSize + 16f;
+
+            string headline = "DARK ORBIT";
+            string subline = "";
+            if (def != null && def.Texts.Count > 1)
+            {
+                headline = CleanLoadText(def.Texts[1].Text);
+                var subs = new List<string>();
+                for (int i = 2; i < def.Texts.Count; i++) subs.Add(CleanLoadText(def.Texts[i].Text));
+                subline = string.Join("   /   ", subs);
+            }
+            // Shrink the headline until it fits the panel on every aspect ratio.
+            int headSize = Mathf.RoundToInt(Mathf.Clamp(h * 0.046f, 24, 44));
+            while (headSize > 20 && Ui.Measure(headline, headSize).X > textW) headSize--;
+            Ui.TextShadow(this, new Vector2(textX, y + headSize), headline, headSize, new Color(1f, 0.86f, 0.45f));
+            y += headSize + 14f;
+            if (!string.IsNullOrEmpty(subline))
+            {
+                int subSize = Mathf.RoundToInt(Mathf.Clamp(h * 0.024f, 14, 21));
+                Color subCol = new Color(0.74f, 0.86f, 1f);
+                if (Ui.Measure(subline, subSize).X > textW)
+                {
+                    // Two-line wrap keeps the full sector wording readable on narrow panels.
+                    float sh = Ui.Font.GetMultilineStringSize(subline, HorizontalAlignment.Left, textW, subSize).Y;
+                    Ui.Wrapped(this, new Vector2(textX, y + subSize), textW, subline, subSize, subCol);
+                    y += sh + 6f;
+                }
+                else
+                {
+                    Ui.Text(this, new Vector2(textX, y + subSize), subline, subSize, subCol);
+                    y += subSize + 8f;
+                }
+            }
+            y += 14f;
+            DrawRect(new Rect2(textX, y, textW, 1.5f), new Color(0.4f, 0.55f, 0.75f, 0.5f), true);
+            y += 22f;
+
+            // Story body: exact original words from orbit.cfg TXTS, vector-wrapped to fit.
+            string body = def != null && def.Texts.Count > 0 ? CleanLoadText(def.Texts[0].Text) : "";
+            float bodyH = panel.Position.Y + panel.Size.Y - pad - y;
+            if (!string.IsNullOrEmpty(body) && bodyH > 20f)
+            {
+                int bodySize = Mathf.RoundToInt(Mathf.Clamp(h * 0.0265f, 15, 24));
+                int minSize = Mathf.RoundToInt(Mathf.Clamp(h * 0.018f, 12, 15));
+                while (bodySize > minSize && Ui.Font.GetMultilineStringSize(body, HorizontalAlignment.Left, textW, bodySize).Y > bodyH)
+                    bodySize--;
+                Ui.Wrapped(this, new Vector2(textX, y + bodySize), textW, body, bodySize, new Color(0.89f, 0.93f, 0.99f));
+            }
+
+            // Crisp frame and caption around the original sector minimap preview in the art.
+            if (hasArt)
+            {
+                float asc = art.Size.X / 640f;
+                Rect2 mr = new Rect2(art.Position.X + 500f * asc, art.Position.Y + 322f * asc, 92f * asc, 66f * asc);
+                if (mr.Position.Y > 0f && mr.End.Y < h && mr.Position.X < w)
+                {
+                    DrawCornerBrackets(mr, new Color(0.55f, 0.88f, 1f, 0.95f), Mathf.Max(8f, mr.Size.X * 0.16f), Mathf.Max(2f, asc * 1.3f));
+                    int capSize = Mathf.RoundToInt(Mathf.Clamp(h * 0.019f, 11, 15));
+                    Ui.Text(this, new Vector2(mr.Position.X, Mathf.Min(h - 4f, mr.End.Y + capSize + 10f)), "SECTOR MAP", capSize, new Color(0.72f, 0.87f, 1f, 0.92f));
+                }
+            }
+
+            // Modern progress bar: status + percent above a thin cyan bar with a red marker.
+            float t = Gm.TransitionWaiting ? 1f : 1f - Mathf.Clamp(Gm.TransitionTimer / 4.6f, 0f, 1f);
+            float progress = Mathf.Clamp(0.26f + 0.74f * t, 0f, 1f);
+            float barW = Mathf.Min(panelW, w * 0.46f);
+            float barX = Mathf.Round((w - barW) * 0.5f);
+            float barY = h - 24f;
+            float barH = 8f;
+            int stSize = Mathf.RoundToInt(Mathf.Clamp(h * 0.018f, 11, 14));
+            Color stCol = new Color(0.68f, 0.82f, 0.98f, 0.95f);
+            float statusY = barY - 8f;
+            Ui.Text(this, new Vector2(barX, statusY), Gm.TransitionWaiting ? "SECTOR READY" : "LOADING SECTOR...", stSize, stCol);
+            Ui.Text(this, new Vector2(barX, statusY), Mathf.RoundToInt(progress * 100f) + "%", stSize, stCol, HorizontalAlignment.Right, barW);
+            DrawRect(new Rect2(barX, barY, barW, barH), new Color(0.08f, 0.13f, 0.22f, 0.95f), true);
+            DrawRect(new Rect2(barX, barY, barW, barH), new Color(0.35f, 0.5f, 0.72f, 0.55f), false, 1f);
+            float fillW = barW * progress;
+            if (fillW > 0.5f)
+            {
+                DrawRect(new Rect2(barX, barY, fillW, barH), new Color(0.34f, 0.72f, 1f, 0.95f), true);
+                if (fillW > 5f) DrawRect(new Rect2(barX + fillW - 5f, barY, 5f, barH), new Color(0.88f, 0.97f, 1f, 1f), true);
+            }
             if (def != null && def.HasDot)
             {
-                float dx = Mathf.Lerp(def.X1, def.X2, t);
-                float dy = Mathf.Lerp(def.Y1, def.Y2, t);
-                DrawRect(new Rect2(origin.X + (dx - 4f) * k, origin.Y + (dy - 4f) * k, 8f * k, 8f * k),
-                    new Color(250f / 255f, 20f / 255f, 75f / 255f, 1f), true);
+                // Original red progress dot, now a crisp vector marker riding the bar.
+                Vector2 dot = new Vector2(barX + fillW, barY + barH * 0.5f);
+                DrawCircle(dot, 7f, new Color(1f, 0.16f, 0.32f, 0.30f));
+                DrawCircle(dot, 4.5f, new Color(1f, 0.28f, 0.40f, 1f));
+                DrawCircle(dot, 1.8f, new Color(1f, 0.86f, 0.88f, 1f));
             }
 
-            // White bitmap-font story and location messages (TXTS from orbit.cfg).
-            var med = Fonts.Medium;
-            if (def != null && med != null)
+            // Clean modern continue prompt once the level is loaded and ready.  The
+            // panel bottom reserve keeps this pill clear of the story at every size.
+            if (Gm.TransitionWaiting)
             {
-                float lineH = med.LineAdvance(k);
-                foreach (var td in def.Texts)
-                {
-                    string msg = (td.Text ?? "")
-                        .Replace("\\P", "\n\n").Replace("\\p", "\n\n")
-                        .Replace("\\N", "\n").Replace("\\n", "\n").Replace("\r", "");
-                    var lines = med.Wrap(msg, td.Width * k, k);
-                    for (int i = 0; i < lines.Count; i++)
-                    {
-                        med.Draw(this, new Vector2(origin.X + td.X * k, origin.Y + td.Y * k + i * lineH),
-                            lines[i], Colors.White, k);
-                    }
-                }
+                int ps = Mathf.RoundToInt(Mathf.Clamp(h * 0.027f, 15, 23));
+                Vector2 ts = Ui.Measure(ContinuePrompt, ps);
+                float pw = ts.X + 72f, ph = ps + 26f;
+                Vector2 m = GetGlobalMousePosition();
+                Rect2 pr = new Rect2(Mathf.Round(w * 0.5f - pw * 0.5f), Mathf.Round(h - 44f - ph), pw, ph);
+                bool hov = pr.HasPoint(m);
+                float pulse = 0.5f + 0.5f * Mathf.Sin((float)Time.GetTicksMsec() * 0.0045f);
+                Ui.Panel(this, pr,
+                    hov ? new Color(0.16f, 0.46f, 0.78f, 0.97f) : new Color(0.06f, 0.16f, 0.30f, 0.94f),
+                    new Color(0.55f, 0.85f, 1f, 0.65f + 0.35f * pulse), 2f);
+                Ui.Text(this, new Vector2(pr.Position.X, pr.Position.Y + ph * 0.5f + ps * 0.36f), ContinuePrompt, ps,
+                    new Color(1f, 0.94f, 0.72f), HorizontalAlignment.Center, pw);
             }
-
-            // Original prompt (blue font) once the level is loaded and ready.
-            if (Gm.TransitionWaiting && Gm.Scripts != null)
-            {
-                string prompt = Gm.Scripts.Orbit?.PathStr("general/prompt", "Press <ENTER> to continue") ?? "Press <ENTER> to continue";
-                var blue = Fonts.Blue ?? med;
-                if (blue != null && !string.IsNullOrEmpty(prompt))
-                {
-                    float x = origin.X + (640f - blue.Measure(prompt, k)) * 0.5f;
-                    blue.Draw(this, new Vector2(x, origin.Y + 448f * k), prompt,
-                        new Color(0.55f, 0.72f, 1f, 1f), k);
-                }
-            }
-
-            // Pure-blue load bar 640x14 at y=466, growing from left to right.
-            float bw = 640f * Mathf.Clamp(progress, 0f, 1f);
-            DrawRect(new Rect2(origin.X, origin.Y + 466f * k, bw * k, 14f * k), new Color(0f, 0f, 1f, 1f), true);
         }
     }
 }

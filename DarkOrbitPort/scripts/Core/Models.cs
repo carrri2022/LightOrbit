@@ -36,14 +36,18 @@ namespace DarkOrbitPort.Core
             => Mat(null, c, 1f, unshaded, transparent);
 
         /// <summary>Material for a decoded .wssc building scene texture (models/&lt;tex&gt;).</summary>
-        public static StandardMaterial3D SceneMat(string texName)
+        public static StandardMaterial3D SceneMat(string texName, string sceneName = null)
         {
             string low = (texName ?? "").ToLowerInvariant();
+            string scene = (sceneName ?? "").ToLowerInvariant();
+            bool bay = scene == "modbay";
+            bool gate = scene.StartsWith("modtransporter", StringComparison.Ordinal);
             Texture2D tex = string.IsNullOrEmpty(texName) ? null : Assets.Texture("models/" + texName);
             if (low == "light_64" || low == "lightb_64" || low == "lightg_64" || low == "lightr_64")
             {
                 var m = Mat(tex, Colors.White, 0.3f, true, true, true, false, false, new Color(1f, 0.95f, 0.82f));
                 m.BlendMode = BaseMaterial3D.BlendModeEnum.Add;
+                m.EmissionEnergyMultiplier = 2.0f;
                 return m;
             }
             if (low == "cyanlight")
@@ -70,17 +74,31 @@ namespace DarkOrbitPort.Core
             if (low == "tech_blue")
             {
                 // Translucent additive blue energy ring of the ModTransporter chamber.
-                var m = Mat(tex, new Color(0.52f, 0.80f, 1f, 0.86f), 0.4f, true, true, true);
+                var m = Mat(tex, gate ? new Color(0.46f, 0.80f, 1f, 0.94f) : new Color(0.52f, 0.80f, 1f, 0.86f), 0.4f, true, true, true);
                 m.Transparency = BaseMaterial3D.TransparencyEnum.Alpha;
                 m.BlendMode = BaseMaterial3D.BlendModeEnum.Add;
+                m.EmissionEnabled = true;
+                m.Emission = new Color(0.30f, 0.70f, 1f);
+                m.EmissionTexture = tex;
+                m.EmissionEnergyMultiplier = 1.15f;
                 return m;
             }
             if (low == "paintb3")
             {
-                var m = Mat(tex, new Color(0.42f, 0.66f, 1f), 0.8f, false, false, true);
+                // Bright metallic blue housing ring around the transporter pad.
+                var m = Mat(tex, gate ? new Color(0.58f, 0.82f, 1f) : new Color(0.46f, 0.70f, 1f), 0.55f, false, false, true);
+                m.Metallic = 0.38f;
                 m.EmissionEnabled = true;
-                m.Emission = new Color(0.10f, 0.35f, 0.9f);
-                m.EmissionEnergyMultiplier = 0.5f;
+                m.Emission = new Color(0.16f, 0.42f, 1f);
+                m.EmissionEnergyMultiplier = gate ? 0.9f : 0.55f;
+                return m;
+            }
+            if (low == "grill_64")
+            {
+                // Catwalk railings (ModBay Railing and the transporter guardrails):
+                // bright brushed steel so the guardrail bars read clearly.
+                var m = Mat(tex, new Color(0.84f, 0.90f, 1f), 0.40f, false, false, true);
+                m.Metallic = 0.46f;
                 return m;
             }
             if (low == "zapper")
@@ -98,22 +116,23 @@ namespace DarkOrbitPort.Core
             // inward-facing corridor walls never vanish.
             Color tint = low switch
             {
-                // BaseAlpha dark-green ribbed steel walls / hull plating.
-                "catwalk" => new Color(0.40f, 0.60f, 0.47f),
+                // BaseAlpha dark-green ribbed steel walls / hull plating.  The ModBay
+                // interior hall and the transporter rim use bright brushed steel.
+                "catwalk" => bay ? new Color(0.68f, 0.78f, 0.88f) : gate ? new Color(0.76f, 0.86f, 1f) : new Color(0.40f, 0.60f, 0.47f),
                 "wallx" => new Color(0.38f, 0.58f, 0.45f),
                 "stonejade" => new Color(0.42f, 0.66f, 0.50f),
                 "paintw" => new Color(0.76f, 0.80f, 0.72f),
                 "crate" => new Color(0.66f, 0.74f, 0.68f),
                 "gdoor" => new Color(0.72f, 0.80f, 0.76f),
-                "panel_128" => new Color(0.55f, 0.62f, 0.78f),
-                "dam2" => new Color(0.68f, 0.72f, 0.8f),
-                "paintB3" => new Color(0.42f, 0.66f, 1f),
-                "pad" => new Color(0.72f, 0.76f, 0.88f),
+                "panel_128" => bay || gate ? new Color(0.72f, 0.80f, 0.94f) : new Color(0.55f, 0.62f, 0.78f),
+                "dam2" => bay || gate ? new Color(0.86f, 0.90f, 1f) : new Color(0.68f, 0.72f, 0.8f),
+                "pad" => new Color(0.80f, 0.84f, 0.95f),
                 _ => new Color(0.75f, 0.8f, 0.92f),
             };
             var mat = Mat(tex, tint, 0.78f, false, false, true);
-            mat.Metallic = (low == "catwalk" || low == "wallx" || low == "stonejade") ? 0.32f : 0.12f;
-            mat.Roughness = (low == "catwalk" || low == "wallx" || low == "stonejade") ? 0.58f : 0.82f;
+            bool steel = low == "catwalk" || low == "wallx" || low == "stonejade" || low == "dam2";
+            mat.Metallic = steel ? 0.34f : 0.12f;
+            mat.Roughness = steel ? 0.52f : 0.82f;
             return mat;
         }
 

@@ -40,10 +40,10 @@ namespace DarkOrbitPort.World
             Node.Position = Pos;
             Node.RotationDegrees = src.Rotation;
 
-            var floorMat = Models.Mat(Assets.Texture("models/RepairbayFloor"), new Color(1f, 0.99f, 0.95f), 0.42f);
+            var floorMat = Models.Mat(Assets.Texture("models/RepairbayFloor"), new Color(1f, 0.99f, 0.95f), 0.38f);
             floorMat.EmissionEnabled = true;
-            floorMat.Emission = new Color(0.10f, 0.09f, 0.07f);
-            floorMat.EmissionEnergyMultiplier = 0.8f;
+            floorMat.Emission = new Color(0.16f, 0.14f, 0.10f);
+            floorMat.EmissionEnergyMultiplier = 1.15f;
 
             // When a ModBay shell object is near this repair bay (boss, maze, ravines),
             // snap the octagonal landing pad flush on the ModBay.wssc pad plane
@@ -108,9 +108,9 @@ namespace DarkOrbitPort.World
             {
                 Name = "BayLight",
                 Position = new Vector3(0f, 20f, 0f),
-                LightColor = new Color(1f, 0.84f, 0.62f),
-                LightEnergy = 3.0f,
-                OmniRange = 66f,
+                LightColor = new Color(1f, 0.86f, 0.66f),
+                LightEnergy = 3.8f,
+                OmniRange = 72f,
                 OmniAttenuation = 1.0f,
                 ShadowEnabled = false,
             };
