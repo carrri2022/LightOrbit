@@ -1,52 +1,240 @@
-# LightOrbit
-Modern port/remake of abandonware Dark Orbit (2001) game
+# LightOrbit — Dark Orbit (2001) Godot 4 / C# port
 
-# Dark Orbit (2001) — Godot 4 / C# Standalone Port
-
-A modern, cross-platform C# and Godot 4 re-implementation of WildTangent's 2001 single-player 3D space shooter **Dark Orbit**, eliminating the obsolete WildTangent WebDriver, Microsoft JVM, and IE/ActiveX dependencies.
-
----
-
-## 1. Original Architecture Analysis (`darkorbit.cab`)
-
-The original game consists of **138 Java `.class` files** organized into 6 clean packages [0.1.3]:
-
-| Package | Key Original Classes | Responsibility | Godot 4 / C# Equivalent |
-| :--- | :--- | :--- | :--- |
-| `darkorbit.dark` | `game`, `player`, `camControl`, `nme*`, `I_Weapon`, `WP_*`, `WSP_*`, `Trigger`, `TSCRIPTEDSEQUENCE` | Core loop, player ship, camera, enemies (`nmeFighter`, `nmeBonker`, `nmeHider`, `nmeTurret`, `nmeBoss`), weapons, and scripted map triggers [0.1.3]. | `Node3D` / `CharacterBody3D` scenes + C# state machines & signals. |
-| `darkorbit.terrain` | `scape`, `TMAPDEF`, `TMAPPATCH`, `TileTree`, `UberImage`, `TTILESET` | Heightmap/patch terrain loader (`maps/*.wdat`), tile blending, and spatial culling [0.1.1, 0.1.3]. | `MeshInstance3D` / `ArrayMesh` procedural terrain generator reading `.wdat` files. |
-| `darkorbit.rbay` | `cRBay`, `cBuySell`, `cEquipped`, `cInventory`, `cDescPane` | Repair Bay & Equipment Shop UI [0.1.3]. | Godot `Control` / `CanvasLayer` UI scenes. |
-| `darkorbit.menu` | `cMenu`, `MenuMain`, `MenuSave`, `MenuLoad`, `MenuOptions`, `MenuControls` | Main menu, keybindings, and save/load screens [0.1.3]. | Godot `Control` UI + JSON `FileAccess` save manager. |
-| `darkorbit.pStats` | `config_t`, `cDarkItemStats`, `cEquipPlacementStats`, `cStatsManager` | Parser for `items.wdat`, `bayconfig.wdat`, and `messages.wcfg` [0.1.1, 0.1.3]. | C# `Resource` classes or JSON/`.wdat` parser. |
-| `darkorbit.util` | `DataStorage`, `MATH`, `VEC3D`, `MATRIX4x3`, `PLANE3D` | Save-state key-value store (`DataStorage`) and 3D math helpers [0.1.3]. | Godot's built-in `Vector3`, `Transform3D`, `Plane`, and `System.Text.Json`. |
+A standalone, cross-platform remake of WildTangent's 2001 single-player 3D space
+shooter **Dark Orbit**, built with **Godot 4.3 (.NET / C#)**. It runs the original
+game data (maps, item stats, enemy definitions, scripts, textures, audio and `.wt`
+models) without the WildTangent WebDriver, the Microsoft JVM, ActiveX or Internet
+Explorer.
 
 ---
 
-## 2. Recommended Godot 4 Project Structure
+## 1. Build and run
 
-Mirror the original package separation so ported Java logic stays easy to cross-reference:
+Requirements:
+
+- .NET SDK 8.0
+- Godot 4.3 stable, .NET (mono) build — `Godot_v4.3-stable_mono_win64` / `..._mono_linux_x86_64`
+
+```bash
+# 1. Build the C# assembly
+cd DarkOrbitPort
+dotnet build
+
+# 2. Launch the game (or open project.godot in the Godot editor and press F5)
+godot --path DarkOrbitPort
+```
+
+Headless smoke test (boots the title screen, starts a new game, docks, buys and
+equips items, fires every weapon family, saves, loads all five maps, defeats the
+boss, checks pause/victory/title and reloads the save):
+
+```bash
+godot --headless --path DarkOrbitPort -- smoke
+```
+
+Saved game: `user://savegame.json`
+(Windows: `%APPDATA%\Godot\app_userdata\Dark Orbit (Godot Port)\savegame.json`,
+Linux: `~/.local/share/godot/app_userdata/Dark Orbit (Godot Port)/savegame.json`).
+
+---
+
+## 2. Controls (read from the original `dark.cfg`)
+
+| Action | Keys |
+| :--- | :--- |
+| Thrust forward | `E` or `Up` |
+| Brake / slow down | `D` or `Down` |
+| Strafe left / right | `S` / `F` (or `Left` / `Right`) |
+| Aim / turn | Mouse cursor (the ship turns toward it) |
+| Fire primary weapons | `Space` or Left Mouse |
+| Fire secondary weapon | Right Mouse |
+| Cycle secondary launcher | `W` (or `Q`) |
+| Toggle gun slot 1–4 | `1` `2` `3` `4` (or click the HUD slot) |
+| Zoom camera in / out | `A` / `Z` |
+| Recenter camera | `R` |
+| Pause menu | `P` |
+| Advance briefing text | `Enter` or Middle Mouse (`Space` is primary fire) |
+| Toggle fullscreen | `Backslash` |
+
+Buttons are bound by `scripts/Core/Controls.cs` from the `keys` section of
+`assets/data/cfg/dark.cfg`, so the classic bindings are preserved.
+
+---
+
+## 3. What is implemented
+
+### Game flow
+- Title screen (`art/menu/dosplash.jpg`), difficulty select (Cadet, Pilot, Ace,
+  Hero with the original scalers), Load screen, Controls screen, Pause overlay,
+  Victory screen; custom-drawn UI in the original blue/gold HUD style.
+- Five sectors with the original names and map data:
+  1. **Awakenings** (`ice`) — 173 enemies, 66 resource patches, 70 triggers
+  2. **Transitions** (`hub`) — station map, 4 teleport gates, repair bay
+  3. **ISR** (`maze`) — 157 enemies, key/hull/engine/weapon unlocks
+  4. **StarTech** (`ravines`) — 197 enemies, elites (`L3HiderBoss`)
+  5. **Derailed!** (`boss`) — 69 enemies + the seven-part **IceBug** boss
+     (body, head, two claws, two spawn tubes, egg sac)
+- Loading screens from `art/load/*` and a progress bar between levels.
+
+### Flight and combat
+- Player flight ported from `player.java`: thrust/brake with energy drain,
+  strafing momentum, mass factor, turn rate toward the mouse, banking, speed
+  clamp, camera zoom/recenter, safe terrain slide instead of instant death.
+- Hull / shield / energy model: shield absorbs damage first, shield recharge
+  after 1.3 s without damage (recharge column ×3 per second), energy drains on
+  thrust, strafe and weapon fire and regenerates at the engine recharge rate.
+- All 9 primary weapons from `items.dat`: Pulse Laser, Fusion Beam (piercing
+  beam), Hell Cannon, Rail Gun (instant piercing line), Ripper Discs, Plasmoid
+  (hold to charge, release to fire), Phase Field (area blast), Lightning Gun
+  (chains to the target nearest the cursor), The Reaper (splash warhead).
+- All 10 secondary items: Stinger, Seeker (homing), Swarmer (×4), Flares (×4
+  random), Torpedo, Mortar (lobbed shell that lands on the cursor), Mine,
+  The Bomb (big splash), Translocator (return to respawn point when >50 units
+  away), Mercuroboost (+50 hull).
+- Enemy roster from `objects.cfg` with level and difficulty scalers:
+  - **Bloodwasp** fighters (`IFighter`, `IFighter2-4`, `superfighter`,
+    `Fighterfusion` with fusion beam) — flank and shoot.
+  - **Bruiser** bonkers (`IBonker` 1-4, `L4BonkerBoss`, `MiniBonker`) — chase,
+    charge and ram with knockback.
+  - **Demonseed** hiders (`IHider`, `IHiderb`, `IHider2-4`, `L3HiderBoss`) — hide
+    underground, rise, hover and zap with lightning, sink when hurt.
+  - **Turrets** (`ITurret` 1-4) — static emplacements that track and fire.
+  - Enemy weapon stats, pain/attack/activate/death sounds and power-up drop
+    tables come from `objects.cfg`.
+- **IceBug boss** (`/Bosses/IceBug`): body, head, two claws, two spawn tubes,
+  egg sac. Independent hit zones, head bolts, claw swipes, larva spawning,
+  egg-sac healing; destroying the body ends the fight and unlocks the launch
+  pads. Uses the original `EBoss*` textures.
+- Pickups: Key cards, hull blueprints (`Hull2-4`), engines (`Engine3/4`),
+  power cells, techno relic, canister, fusion drop, explosives cache, abandoned
+  processor. Unlock triggers (`action 15`) and the hub Hell Cannon gift
+  (`action 23`) work as in the original scripts.
+- Ground resources (`gResource`, `bigResource`, `DroppedRes`) are mined by
+  flying close; cargo is capped by hull cargo space plus cargo pods.
+
+### Repair Bay and economy
+- Fly onto a cyan **Repair Bay** pad to dock: hull, shield and energy are fully
+  restored and cargo is banked into Malidium (the single shop currency).
+- Shop categories: Primary, Secondary, Shields, Engines, Hulls, Cargo pods.
+  Buy items that were unlocked by pickups/triggers, equip weapons into allowed
+  gun mounts (mount count from `bayconfig.dat`), remove a gun from slot 2-4,
+  load secondary launchers with 10-round packs, switch shields/engines/hulls,
+  and leave the bay.
+- Starting loadout: MC Skimmer (601), engine 501, shield 401, Pulse Laser,
+  10 Stinger rounds; initial shop unlocks 101, 201, 202, 209, 210, 401, 402,
+  501, 502, 601, 801, 802.
+
+### Persistence
+- `System.Text.Json` save in `user://savegame.json` (replaces `DataStorage`):
+  difficulty, level, position, heading, equipped hull/engine/shield, primary
+  slots and enabled flags, secondary slots with ammo, unlock/owned lists, cargo
+  bonus, Malidium bank, hull/shield/energy, flags, kill counters, deaths, time
+  played and boss-defeated flag. Autosave at new game, on leaving a Repair Bay
+  and on victory; manual save from the Pause menu; load from title or pause.
+
+---
+
+## 4. Project layout
 
 ```text
 DarkOrbitPort/
-├── project.godot
-├── DarkOrbitPort.csproj
-├── assets_raw/                 # Unmodified files from Wildtangent_Dark_Orbit_1.0_Setup/localver/
-├── assets/                     # Converted Godot-ready assets
-│   ├── models/                 # .glb / .obj converted from .wt, .wssc, .wsbm
-│   ├── textures/               # .png converted from .wjp, .wpg
-│   ├── audio/                  # .wav / .ogg converted from .wswv / audio files
-│   └── data/                   # Copied .wdat and .wcfg files (maps, items, bayconfig, messages)
-├── scenes/
-│   ├── main/                   # Main.tscn, GameWorld.tscn
-│   ├── player/                 # PlayerShip.tscn, CameraRig.tscn
-│   ├── enemies/                # Fighter.tscn, Bonker.tscn, Hider.tscn, Turret.tscn, Boss.tscn
-│   ├── weapons/                # Projectile.tscn, Missile.tscn, Mortar.tscn, Mine.tscn
-│   ├── world/                  # SlidingDoor.tscn, RepairBay.tscn, Collectible.tscn, TriggerZone.tscn
-│   └── ui/                     # HUD.tscn, RepairBayUI.tscn, MainMenu.tscn, SaveLoadMenu.tscn
+├── project.godot              # 1280x720, GL Compatibility, main scene Main.tscn
+├── DarkOrbitPort.csproj       # Godot.NET.Sdk 4.3.0, net8.0
+├── assets/
+│   ├── data/                  # items.dat bayconfig.dat maps/*.dat cfg/*.cfg
+│   ├── models/                # 64 .wt models as OBJ + MTL + manifest.json
+│   ├── textures/              # 369 original textures (PNG/JPG) + merged RGBA shots
+│   └── audio/                 # 102 WAV sounds decoded from .wwv
+├── scenes/main/Main.tscn      # root scene (see scenes/README.md)
 └── scripts/
-    ├── Core/                   # GameManager.cs, SaveSystem.cs (replaces DataStorage.class)
-    ├── Data/                   # WdatParser.cs, ItemStats.cs, BayConfig.cs (replaces pStats/)
-    ├── Terrain/                # MapLoader.cs, TerrainBuilder.cs (replaces terrain/)
-    ├── Entities/               # ShipBase.cs, PlayerController.cs, EnemyAI.cs, BossController.cs
-    ├── Combat/                 # WeaponSystem.cs, ProjectileBase.cs, CollisionHelper.cs
-    └── UI/                     # HudController.cs, RepairBayController.cs, MenuController.cs
+    ├── Core/    Assets, AudioManager, Controls, GameManager, Main, Models, SaveSystem
+    ├── Data/    ConfigScript, WdatParser, ItemDatabase, GameScripts
+    ├── Terrain/ MapLoader, TerrainBuilder
+    ├── Entities/ PlayerController, EnemyAI, BossController
+    ├── Combat/  Projectile
+    ├── World/   TriggerZone, Pickup, GroundResource, RepairBay
+    └── UI/      UiUtil, HudLayer, MenuUI, RepairBayUI
+```
+
+Assets are loaded directly at runtime with `FileAccess` / `Image` /
+`AudioStreamWav` (no editor import step is required).
+
+---
+
+## 5. Asset pipeline (`tools/`)
+
+| Tool | Purpose |
+| :--- | :--- |
+| `tools/wld3.py` | Decoder for the WLD3 XOR-obfuscated WildTangent container format |
+| `tools/pwt.py` | Decoder for PWT `.wt` model files and Wavefront OBJ exporter |
+| `tools/map_parser.py` | Decoder for `maps/*.wdat` (DAT101A terrain) with world-space object positions |
+| `tools/cfgscript.py` | Python parser for the Dark Orbit config scripts |
+| `tools/build_assets.py` | Batch conversion of the 2001 setup archive into `DarkOrbitPort/assets` |
+
+Rebuild every asset from the original archive:
+
+```bash
+python3 tools/build_assets.py            # reads Wildtangent_Dark_Orbit_1.0_Setup.zip
+```
+
+Output of the last run: 369 textures, 102 audio files, 64 models, 13 configs,
+9 data/map files, 13 merged RGBA effect/projectile sprites, 0 failures.
+
+Notes on formats:
+
+- `.wt` models use the PWT bitfield format; all 64 models parse with
+  `consumed == total`.
+- `.wsad` / `.wssc` / `.wsgo` / `.wsmo` animated actor/buildings containers are
+  not supported, so player hulls, enemies, the boss and projectiles use
+  hand-built procedural meshes with the original `models/*.jpg` skins. Static
+  `.wt` models are rendered directly: pickups (keys, canisters, power cells,
+  ship/engine blueprints), spires, the ground resource patch and the repair bay
+  parts.
+- Paired effect/weapon textures (`*_image` + `*_alpha`, `*_color` + `*_alpha`)
+  are merged into RGBA PNGs.
+- MIDI music is skipped; `sounds/world/outside` and `sounds/world/abandoned`
+  ambience loops play per sector instead.
+
+---
+
+## 6. Original architecture mapping
+
+| Original Java package | Port location |
+| :--- | :--- |
+| `darkorbit.dark` (`game`, `player`, `camControl`, `I_Weapon`, `WP_*`, `nme*`, `Trigger`) | `Core/GameManager.cs`, `Entities/*`, `Combat/Projectile.cs`, `World/TriggerZone.cs` |
+| `darkorbit.terrain` (`TMAPDEF`, `TMAPPATCH`, `scape`) | `Terrain/MapLoader.cs`, `Terrain/TerrainBuilder.cs` |
+| `darkorbit.rbay` (`cRBay`, `cBuySell`, ...) | `UI/RepairBayUI.cs`, shop methods in `GameManager` |
+| `darkorbit.menu` | `UI/MenuUI.cs` |
+| `darkorbit.pStats` (`config_t`, `cDarkItemStats`, ...) | `Data/ConfigScript.cs`, `Data/WdatParser.cs`, `Data/ItemDatabase.cs`, `Data/GameScripts.cs` |
+| `darkorbit.util` (`DataStorage`, math helpers) | `Core/SaveSystem.cs`, Godot `Vector3` math |
+| `TWTIO` WildTangent bridge | Godot `Node3D` / `Camera3D` / `AudioStreamPlayer` / `Input` / custom-drawn `Control` UI |
+
+---
+
+## 7. Known limitations and differences
+
+- **No visual review of the UI was possible in the build environment** (no GPU
+  or display). All drawing code executes cleanly in the headless smoke test, but
+  layout and look should be checked on a real machine.
+- Actor models (`.wsad` etc.) are not decoded: player hulls, enemies, the boss
+  and projectiles are procedural approximations textured with the original
+  skins (pickups and spires still use converted `.wt` models).
+- Terrain uses per-brush textures with vertex colours; the original multi-layer
+  brush blending and `UberImage` tile blending are not implemented.
+- Doors, switches, camera triggers, moving platforms and `ISleeper` props are
+  decorative and skipped; spires are drawn as static scenery without collision.
+- Level gating is relaxed: every end-level teleport can be used at any time so
+  the whole campaign is always traversable. Unlock triggers still need their
+  original flags when the script defines them.
+- Terrain contact slows the ship and pushes it back instead of killing it.
+- MIDI music is not converted; only WAV sound effects and ambience loops play.
+- The Repair Bay is a custom-drawn single screen (no original bay bitmaps UI
+  beyond the item icons and textures).
+
+---
+
+## 8. Disclaimer
+
+Non-commercial fan preservation project. Dark Orbit (2001) and its original
+assets belong to their respective rights holders; this repository only provides
+the re-implementation code and a conversion pipeline for the game data.

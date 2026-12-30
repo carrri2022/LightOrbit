@@ -1,0 +1,275 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using Godot;
+using DarkOrbitPort.Data;
+
+namespace DarkOrbitPort.Core
+{
+    /// <summary>
+    /// Runtime asset loader. Reads the converted original game files straight from
+    /// res://assets (textures, audio, data, OBJ models) so the project runs without
+    /// a manual editor import step.
+    /// </summary>
+    public static class Assets
+    {
+        private static readonly Dictionary<string, Texture2D> _textures = new Dictionary<string, Texture2D>();
+        private static readonly HashSet<string> _missingTextures = new HashSet<string>();
+        private static readonly Dictionary<string, AudioStreamWav> _sounds = new Dictionary<string, AudioStreamWav>();
+        private static readonly HashSet<string> _missingSounds = new HashSet<string>();
+        private static readonly Dictionary<string, ArrayMesh> _meshes = new Dictionary<string, ArrayMesh>();
+        private static readonly HashSet<string> _missingMeshes = new HashSet<string>();
+        private static readonly Dictionary<string, (Vector3 Min, Vector3 Max)> _meshBounds = new Dictionary<string, (Vector3, Vector3)>();
+
+        public static string StripExt(string path)
+        {
+            if (string.IsNullOrEmpty(path)) return path;
+            int slash = path.LastIndexOf('/');
+            int dot = path.LastIndexOf('.');
+            if (dot > slash) return path.Substring(0, dot);
+            return path;
+        }
+
+        public static string StripModelPrefix(string path)
+        {
+            if (string.IsNullOrEmpty(path)) return path;
+            var p = path.Replace('\\', '/');
+            if (p.StartsWith("models/", StringComparison.OrdinalIgnoreCase)) p = p.Substring(7);
+            return p;
+        }
+
+        /// <summary>Loads a texture by path relative to assets/textures, without extension.</summary>
+        public static Texture2D Texture(string relNoExt)
+        {
+            if (string.IsNullOrEmpty(relNoExt)) return null;
+            relNoExt = relNoExt.Replace('\\', '/');
+            if (_textures.TryGetValue(relNoExt, out var cached)) return cached;
+            if (_missingTextures.Contains(relNoExt)) return null;
+            foreach (var ext in new[] { ".png", ".jpg" })
+            {
+                string res = "res://assets/textures/" + relNoExt + ext;
+                if (!FileAccess.FileExists(res)) continue;
+                byte[] bytes = FileAccess.GetFileAsBytes(res);
+                if (bytes == null || bytes.Length == 0) continue;
+                var img = new Image();
+                Error err = ext == ".png" ? img.LoadPngFromBuffer(bytes) : img.LoadJpgFromBuffer(bytes);
+                if (err != Error.Ok) continue;
+                img.GenerateMipmaps();
+                var tex = ImageTexture.CreateFromImage(img);
+                _textures[relNoExt] = tex;
+                return tex;
+            }
+            _missingTextures.Add(relNoExt);
+            return null;
+        }
+
+        /// <summary>Loads a texture referenced by data files (with extension, e.g. "art/bay/icon_pulse.wpg").</summary>
+        public static Texture2D TextureFromDataPath(string path)
+        {
+            if (string.IsNullOrEmpty(path)) return null;
+            return Texture(StripExt(path));
+        }
+
+        /// <summary>Colour sprite texture for a projectile, using the merged RGBA PNG when available.</summary>
+        public static Texture2D ShotTexture(ItemDef item)
+        {
+            if (item == null || string.IsNullOrEmpty(item.ShotTexture)) return null;
+            string shot = StripExt(item.ShotTexture);
+            if (!string.IsNullOrEmpty(item.ShotAlpha))
+            {
+                string merged = shot;
+                if (merged.EndsWith("_color", StringComparison.OrdinalIgnoreCase)) merged = merged.Substring(0, merged.Length - 6);
+                var tex = Texture(merged);
+                if (tex != null) return tex;
+            }
+            return Texture(shot);
+        }
+
+        public static Texture2D MinimapTexture(string mapName)
+        {
+            if (string.IsNullOrEmpty(mapName)) return null;
+            return Texture("maps/" + mapName + "_mm");
+        }
+
+        /// <summary>Loads a WAV from assets/audio (path relative to assets/audio, with or without .wwv/.wav).</summary>
+        public static AudioStreamWav Sound(string rel)
+        {
+            if (string.IsNullOrEmpty(rel)) return null;
+            string key = StripExt(rel.Replace('\\', '/'));
+            if (_sounds.TryGetValue(key, out var cached)) return cached;
+            if (_missingSounds.Contains(key)) return null;
+            string res = "res://assets/audio/" + key + ".wav";
+            if (FileAccess.FileExists(res))
+            {
+                byte[] bytes = FileAccess.GetFileAsBytes(res);
+                var wav = ParseWav(bytes);
+                if (wav != null)
+                {
+                    _sounds[key] = wav;
+                    return wav;
+                }
+            }
+            _missingSounds.Add(key);
+            return null;
+        }
+
+        public static AudioStreamWav ParseWav(byte[] b)
+        {
+            if (b == null || b.Length < 44) return null;
+            if (b[0] != 'R' || b[1] != 'I' || b[2] != 'F' || b[3] != 'F') return null;
+            if (b[8] != 'W' || b[9] != 'A' || b[10] != 'V' || b[11] != 'E') return null;
+            int pos = 12;
+            int channels = 1, rate = 22050, bits = 16;
+            byte[] data = null;
+            while (pos + 8 <= b.Length)
+            {
+                string id = "" + (char)b[pos] + (char)b[pos + 1] + (char)b[pos + 2] + (char)b[pos + 3];
+                int size = BitConverter.ToInt32(b, pos + 4);
+                int p = pos + 8;
+                if (id == "fmt " && p + 16 <= b.Length)
+                {
+                    channels = BitConverter.ToUInt16(b, p + 2);
+                    rate = BitConverter.ToInt32(b, p + 4);
+                    bits = BitConverter.ToUInt16(b, p + 14);
+                }
+                else if (id == "data")
+                {
+                    int len = Math.Min(size, b.Length - p);
+                    data = new byte[len];
+                    Array.Copy(b, p, data, 0, len);
+                }
+                if (size < 0) break;
+                pos = p + size + (size & 1);
+            }
+            if (data == null || data.Length == 0) return null;
+            var wav = new AudioStreamWav
+            {
+                MixRate = rate,
+                Stereo = channels >= 2,
+                Format = bits <= 8 ? AudioStreamWav.FormatEnum.Format8Bits : AudioStreamWav.FormatEnum.Format16Bits,
+                Data = data,
+            };
+            return wav;
+        }
+
+        /// <summary>Loads a converted PWT model (OBJ in assets/models) as a single-surface ArrayMesh.</summary>
+        public static ArrayMesh ObjMesh(string modelRelNoExt)
+        {
+            if (string.IsNullOrEmpty(modelRelNoExt)) return null;
+            string key = modelRelNoExt.Replace('\\', '/');
+            if (_meshes.TryGetValue(key, out var cached)) return cached;
+            if (_missingMeshes.Contains(key)) return null;
+            string res = "res://assets/models/" + key + ".obj";
+            if (!FileAccess.FileExists(res))
+            {
+                _missingMeshes.Add(key);
+                return null;
+            }
+            string text = FileAccess.GetFileAsString(res);
+            var verts = new List<Vector3>();
+            var uvs = new List<Vector2>();
+            var norms = new List<Vector3>();
+            var vidx = new List<int>();
+            var nidx = new List<int>();
+            var tidx = new List<int>();
+            foreach (var raw in text.Split('\n'))
+            {
+                var line = raw.Trim();
+                if (line.Length == 0 || line[0] == '#') continue;
+                var p = line.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+                if (p.Length == 0) continue;
+                if (p[0] == "v" && p.Length >= 4)
+                {
+                    verts.Add(new Vector3(CF(p[1]), CF(p[2]), CF(p[3])));
+                }
+                else if (p[0] == "vt" && p.Length >= 3)
+                {
+                    uvs.Add(new Vector2(CF(p[1]), CF(p[2])));
+                }
+                else if (p[0] == "vn" && p.Length >= 4)
+                {
+                    norms.Add(new Vector3(CF(p[1]), CF(p[2]), CF(p[3])));
+                }
+                else if (p[0] == "f" && p.Length >= 4)
+                {
+                    int[] tri = new int[3];
+                    int[] triN = new int[3];
+                    int[] triT = new int[3];
+                    for (int k = 0; k < 3; k++)
+                    {
+                        var parts = p[1 + k].Split('/');
+                        int vi = parts.Length > 0 ? ParseIdx(parts[0], verts.Count) : 0;
+                        int ti = parts.Length > 1 && parts[1].Length > 0 ? ParseIdx(parts[1], uvs.Count) : vi;
+                        int ni = parts.Length > 2 && parts[2].Length > 0 ? ParseIdx(parts[2], norms.Count) : vi;
+                        tri[k] = vi;
+                        triT[k] = ti;
+                        triN[k] = ni;
+                    }
+                    // Build de-indexed surfaces would be heavy; reuse vertex indices only when
+                    // normals/uvs share the vertex index (true for our exporter).
+                    vidx.Add(tri[0]); vidx.Add(tri[1]); vidx.Add(tri[2]);
+                    nidx.Add(triN[0]); nidx.Add(triN[1]); nidx.Add(triN[2]);
+                    tidx.Add(triT[0]); tidx.Add(triT[1]); tidx.Add(triT[2]);
+                }
+            }
+            if (verts.Count == 0 || vidx.Count == 0)
+            {
+                _missingMeshes.Add(key);
+                return null;
+            }
+            // The exporter writes vt/vn in the same order as v, so indices line up.
+            var arrays = new Godot.Collections.Array();
+            arrays.Resize((int)Godot.Mesh.ArrayType.Max);
+            arrays[(int)Godot.Mesh.ArrayType.Vertex] = verts.ToArray();
+            if (uvs.Count >= verts.Count) arrays[(int)Godot.Mesh.ArrayType.TexUV] = uvs.ToArray();
+            if (norms.Count >= verts.Count) arrays[(int)Godot.Mesh.ArrayType.Normal] = norms.ToArray();
+            if (norms.Count < verts.Count) arrays[(int)Godot.Mesh.ArrayType.Normal] = new Vector3[verts.Count];
+            arrays[(int)Godot.Mesh.ArrayType.Index] = vidx.ToArray();
+            var mesh = new ArrayMesh();
+            mesh.AddSurfaceFromArrays(Godot.Mesh.PrimitiveType.Triangles, arrays);
+            Vector3 mn = new Vector3(float.MaxValue, float.MaxValue, float.MaxValue);
+            Vector3 mx = new Vector3(float.MinValue, float.MinValue, float.MinValue);
+            foreach (var v in verts)
+            {
+                mn = new Vector3(Math.Min(mn.X, v.X), Math.Min(mn.Y, v.Y), Math.Min(mn.Z, v.Z));
+                mx = new Vector3(Math.Max(mx.X, v.X), Math.Max(mx.Y, v.Y), Math.Max(mx.Z, v.Z));
+            }
+            _meshBounds[key] = (mn, mx);
+            _meshes[key] = mesh;
+            return mesh;
+        }
+
+        private static int ParseIdx(string s, int count)
+        {
+            if (!int.TryParse(s, NumberStyles.Integer, CultureInfo.InvariantCulture, out int v)) return 0;
+            if (v < 0) v = count + v;
+            else v -= 1;
+            return Math.Clamp(v, 0, Math.Max(0, count - 1));
+        }
+
+        private static float CF(string s) => float.TryParse(s, NumberStyles.Float, CultureInfo.InvariantCulture, out var v) ? v : 0f;
+
+        /// <summary>
+        /// Creates a textured MeshInstance3D for a converted .wt model, scaled so its largest
+        /// dimension equals desiredSize (the original models are authored at wildly different scales).
+        /// </summary>
+        public static MeshInstance3D ModelNode(string modelPath, string textureDataPath, Color? tint = null, float desiredSize = 5f, bool center = true)
+        {
+            if (string.IsNullOrEmpty(modelPath)) return null;
+            string rel = StripExt(StripModelPrefix(modelPath));
+            var mesh = ObjMesh(rel);
+            if (mesh == null) return null;
+            var mat = Models.Mat(TextureFromDataPath(textureDataPath), tint ?? Colors.White);
+            var mi = new MeshInstance3D { Mesh = mesh, MaterialOverride = mat, Name = System.IO.Path.GetFileName(rel) };
+            if (_meshBounds.TryGetValue(rel, out var b))
+            {
+                Vector3 size = b.Max - b.Min;
+                float maxDim = Math.Max(size.X, Math.Max(size.Y, size.Z));
+                float sc = maxDim > 0.0001f ? desiredSize / maxDim : 1f;
+                mi.Scale = new Vector3(sc, sc, sc);
+                if (center) mi.Position = -(b.Min + b.Max) * 0.5f * sc;
+            }
+            return mi;
+        }
+    }
+}

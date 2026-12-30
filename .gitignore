@@ -1,0 +1,10 @@
+# Godot build output and caches
+DarkOrbitPort/.godot/
+DarkOrbitPort/bin/
+DarkOrbitPort/obj/
+*.import
+
+# Temporary working files
+_ref/
+__pycache__/
+*.pyc

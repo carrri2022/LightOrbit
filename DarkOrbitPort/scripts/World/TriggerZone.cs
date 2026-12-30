@@ -1,0 +1,71 @@
+using Godot;
+using DarkOrbitPort.Terrain;
+
+namespace DarkOrbitPort.World
+{
+    /// <summary>Runtime representation of a map Trigger (action 9/10/11/15/23/24 etc.).</summary>
+    public sealed class TriggerZone
+    {
+        public MapObject Src;
+        public string Name = "";
+        public Vector3 Pos;
+        public float Range;
+        public int Action;
+        public string Msg = "";
+        public float MsgTime;
+        public bool UseOnce;
+        public int ReqFlags, ExclFlags, GiveFlags;
+        public int MiscInt;
+        public float MiscFloat2;
+        public float VecX, VecY, VecZ;
+        public int UberLink;
+        public bool Fired;
+        public bool Enabled = true;
+
+        // Trigger actions from dark.Trigger
+        public const int ActDestroy = 1;
+        public const int ActDoorOpen = 6;
+        public const int ActDoorClose = 7;
+        public const int ActEndLevel = 9;
+        public const int ActBriefing = 10;
+        public const int ActBindSpawn = 11;
+        public const int ActTeleportStart = 12;
+        public const int ActTeleportEnd = 13;
+        public const int ActUnlockItem = 15;
+        public const int ActUberTrigger = 16;
+        public const int ActGiveFlags = 17;
+        public const int ActPlaySound = 18;
+        public const int ActSetCamera = 20;
+        public const int ActGiveItem = 23;
+        public const int ActScriptedSeq = 24;
+        public const int ActPlayMusic = 25;
+
+        public static bool IsHandledAction(int action)
+        {
+            return action == ActEndLevel || action == ActBriefing || action == ActBindSpawn ||
+                   action == ActUnlockItem || action == ActGiveItem || action == ActScriptedSeq ||
+                   action == ActGiveFlags || action == ActUberTrigger || action == ActSetCamera;
+        }
+
+        public TriggerZone(MapObject o)
+        {
+            Src = o;
+            Name = o.Name ?? "";
+            Pos = o.Position;
+            Range = o.F("range", 0f);
+            Action = o.I("action", 0);
+            Msg = o.S("msgString", "") ?? "";
+            MsgTime = o.F("msgTime", 0f);
+            UseOnce = o.I("useOnce", 0) != 0;
+            ReqFlags = o.I("reqFlags", 0);
+            ExclFlags = o.I("excludedFlags", 0);
+            GiveFlags = o.I("givenFlags", 0);
+            MiscInt = o.I("miscInt", 0);
+            MiscFloat2 = o.F("miscFloat2", 0f);
+            VecX = o.F("miscVecX");
+            VecY = o.F("miscVecY");
+            VecZ = o.F("miscVecZ");
+            UberLink = o.I("uberLink", 0);
+        }
+    }
+}

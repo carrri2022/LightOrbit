@@ -1,0 +1,224 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using Godot;
+
+namespace DarkOrbitPort.Data
+{
+    public sealed class LevelDef
+    {
+        public int Index;
+        public string Name = "";
+        public string MapFile = "";
+        public float HpScaler = 1f;
+        public float DmgScaler = 1f;
+        public float ResScaler = 1f;
+        public string Minimap;
+        public string SoundSet;
+        public float[] Cam = { -27f, 70f, -40f };
+        public bool HasFog;
+        public float FogStart = 250f, FogEnd = 600f;
+        public Color FogColor = new Color(0.35f, 0.35f, 0.45f);
+
+        public string MapName => System.IO.Path.GetFileNameWithoutExtension(MapFile ?? "");
+    }
+
+    public sealed class DifficultyDef
+    {
+        public int Index;
+        public string Name = "";
+        public float HpScaler = 1f;
+        public float DmgScaler = 1f;
+        public float ResScaler = 1f;
+    }
+
+    /// <summary>An entry of the Objects section in objects.cfg (enemy, pickup, building...).</summary>
+    public sealed class ObjectDef
+    {
+        public string Name = "";
+        public int Type;
+        public int Team;
+        public int Mask;
+        public float Radius = 2f;
+        public string Model;
+        public readonly Dictionary<string, float> Vals = new Dictionary<string, float>();
+        public readonly Dictionary<string, string> Sounds = new Dictionary<string, string>();
+        public readonly Dictionary<string, float> Drops = new Dictionary<string, float>();
+
+        public float V(string key, float def = 0f) => Vals.TryGetValue(key, out var v) ? v : def;
+        public int VI(string key, int def = 0) => (int)MathF.Round(V(key, def));
+        public bool Has(string key) => Vals.ContainsKey(key);
+
+        public string Sound(string key)
+        {
+            return Sounds.TryGetValue(key, out var s) ? s : null;
+        }
+    }
+
+    /// <summary>All original configuration scripts: orbit.cfg, messages.cfg, objects.cfg, dark.cfg.</summary>
+    public sealed class GameScripts
+    {
+        public CfgSection Orbit;
+        public CfgSection Messages;
+        public CfgSection ObjectsRoot;
+        public CfgSection Dark;
+
+        public readonly List<LevelDef> Levels = new List<LevelDef>();
+        public readonly List<DifficultyDef> Difficulties = new List<DifficultyDef>();
+        public readonly Dictionary<string, ObjectDef> ObjectDefs = new Dictionary<string, ObjectDef>();
+
+        public static string CfgText(string name)
+        {
+            return FileAccess.GetFileAsString("res://assets/data/cfg/" + name);
+        }
+
+        public static GameScripts Load()
+        {
+            var gs = new GameScripts();
+            gs.Orbit = ConfigScript.Parse(CfgText("orbit.cfg"));
+            gs.Messages = ConfigScript.Parse(CfgText("messages.cfg"));
+            gs.ObjectsRoot = ConfigScript.Parse(CfgText("objects.cfg"));
+            gs.Dark = ConfigScript.Parse(CfgText("dark.cfg"));
+
+            var levels = gs.Orbit.Sec("levels");
+            if (levels != null)
+            {
+                for (int i = 1; i < 64; i++)
+                {
+                    string k = i.ToString(CultureInfo.InvariantCulture);
+                    string map = levels.Str(k);
+                    if (string.IsNullOrEmpty(map) || !map.EndsWith(".wdat", StringComparison.OrdinalIgnoreCase)) break;
+                    var lv = new LevelDef
+                    {
+                        Index = i,
+                        MapFile = map,
+                        Name = levels.Str(k + "name", "Level " + i),
+                        HpScaler = levels.Num(k + "h", 1f),
+                        DmgScaler = levels.Num(k + "d", 1f),
+                        ResScaler = levels.Num(k + "r", 1f),
+                        Minimap = levels.Str(k + "map"),
+                        SoundSet = levels.Str(k + "snd"),
+                    };
+                    var cam = levels.NumList(k + "cam");
+                    if (cam.Count >= 3) lv.Cam = new[] { cam[0], cam[1], cam[2] };
+                    if (levels.Has(k + "FogSD"))
+                    {
+                        lv.HasFog = true;
+                        lv.FogStart = levels.Num(k + "FogSD", 100f);
+                        lv.FogEnd = levels.Num(k + "FogED", 200f);
+                        lv.FogColor = new Color(levels.Num(k + "FogR", 128f) / 255f, levels.Num(k + "FogG", 128f) / 255f, levels.Num(k + "FogB", 128f) / 255f);
+                    }
+                    gs.Levels.Add(lv);
+                }
+            }
+
+            var diff = gs.Orbit.Sec("difficulty");
+            if (diff != null)
+            {
+                foreach (var kv in diff.ChildSections())
+                {
+                    if (!int.TryParse(kv.Key, out int idx)) continue;
+                    var s = kv.Value;
+                    gs.Difficulties.Add(new DifficultyDef
+                    {
+                        Index = idx,
+                        Name = s.Str("name", "Level " + idx),
+                        HpScaler = s.Num("enemyhpscaler", 1f),
+                        DmgScaler = s.Num("enemydmgscaler", 1f),
+                        ResScaler = s.Num("resscaler", 1f),
+                    });
+                }
+            }
+
+            var objs = gs.ObjectsRoot.Sec("Objects");
+            if (objs != null)
+            {
+                foreach (var kv in objs.ChildSections())
+                {
+                    var sec = kv.Value;
+                    var od = new ObjectDef
+                    {
+                        Name = kv.Key,
+                        Type = sec.Int("Type", 0),
+                        Team = sec.Int("Team", 2),
+                        Mask = sec.Int("Mask", 0),
+                        Radius = sec.Num("Radius", 2f),
+                        Model = sec.Str("Model"),
+                    };
+                    var script = sec.Sec("Script");
+                    if (script != null)
+                    {
+                        foreach (var k in script.Keys)
+                        {
+                            if (script.Raw(k) is string sv) od.Vals[k] = CfgSection.ParseValue(sv, 0f);
+                        }
+                    }
+                    var sounds = sec.Sec("Sounds");
+                    if (sounds != null)
+                    {
+                        foreach (var k in sounds.Keys)
+                        {
+                            if (sounds.Raw(k) is string sv) od.Sounds[k] = sv;
+                        }
+                    }
+                    var drops = sec.Sec("Drops");
+                    if (drops != null)
+                    {
+                        foreach (var k in drops.Keys)
+                        {
+                            if (drops.Raw(k) is string sv) od.Drops[k] = CfgSection.ParseValue(sv, 0f);
+                        }
+                    }
+                    gs.ObjectDefs[od.Name] = od;
+                }
+            }
+            return gs;
+        }
+
+        public ObjectDef Obj(string name)
+        {
+            return ObjectDefs.TryGetValue(name, out var o) ? o : null;
+        }
+
+        public LevelDef Level(int index)
+        {
+            foreach (var l in Levels) if (l.Index == index) return l;
+            return Levels.Count > 0 ? Levels[0] : new LevelDef { Index = index };
+        }
+
+        public DifficultyDef Difficulty(int index)
+        {
+            foreach (var d in Difficulties) if (d.Index == index) return d;
+            return Difficulties.Count > 1 ? Difficulties[1] : new DifficultyDef();
+        }
+
+        /// <summary>Resolve a message key such as "hub/HubStart", "l4FindMortar" or "hi".</summary>
+        public string Msg(string key)
+        {
+            if (string.IsNullOrEmpty(key) || key == "hi") return "";
+            if (key.Contains('/'))
+            {
+                var v = Messages.PathStr(key);
+                if (!string.IsNullOrEmpty(v)) return v;
+            }
+            var direct = Messages.Raw(key) as string;
+            if (!string.IsNullOrEmpty(direct)) return direct;
+            // menu/bay helpers: "menus/main/new" etc. work through the path branch above
+            return "";
+        }
+
+        public string MenuText(params string[] path)
+        {
+            var s = Messages.Sec("menus");
+            foreach (var p in path)
+            {
+                if (s == null) return p;
+                s = s.Sec(p);
+            }
+            return s?.Str("_text") ?? "";
+        }
+
+        public string HudText(string key) => Messages.Sec("hud")?.Str(key, "") ?? "";
+        public string GeneralText(string key) => Messages.Sec("general")?.Str(key, key) ?? key;
+    }
+}

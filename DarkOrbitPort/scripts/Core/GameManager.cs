@@ -1,0 +1,2274 @@
+using System;
+using System.Collections.Generic;
+using Godot;
+using DarkOrbitPort.Combat;
+using DarkOrbitPort.Data;
+using DarkOrbitPort.Entities;
+using DarkOrbitPort.Terrain;
+using DarkOrbitPort.UI;
+using DarkOrbitPort.World;
+
+namespace DarkOrbitPort.Core
+{
+    public enum GameState { Menu, Playing, Paused, RepairBay, Transition, Victory }
+
+    /// <summary>
+    /// Central game controller: loads data and maps, spawns entities, runs combat,
+    /// triggers, pickups, repair bays, level transitions and save/load.
+    /// </summary>
+    public sealed partial class GameManager : Node3D
+    {
+        public GameScripts Scripts;
+        public ItemDatabase Items;
+        public Dictionary<int, ShipSlots> BaySlots;
+        public Controls Controls;
+        public AudioManager Audio;
+        public Camera3D Camera;
+        public WorldEnvironment WorldEnv;
+
+        public Node3D WorldRoot, EntityRoot, FxRoot;
+        public PlayerController Player;
+        public MapData Map;
+        public LevelDef Level;
+        public int DifficultyIndex = 1;
+        public int LevelIndex = 1;
+        public GameState State = GameState.Menu;
+
+        public float GameTime;
+        public float Shake;
+        public Vector3 MouseWorld;
+        public Vector3 SpawnPoint;
+        public float RespawnHeading = 180f;
+
+        public readonly List<EnemyAI> Enemies = new List<EnemyAI>();
+        public BossController Boss;
+        public readonly List<Projectile> Projectiles = new List<Projectile>();
+        public readonly List<Pickup> Pickups = new List<Pickup>();
+        public readonly List<GroundResourceNode> Resources = new List<GroundResourceNode>();
+        public readonly List<RepairBayPad> Bays = new List<RepairBayPad>();
+        public readonly List<TriggerZone> Triggers = new List<TriggerZone>();
+
+        // progression
+        public int Stash;
+        public float HullResources;
+        public int Flags;
+        public int KillsFighter, KillsBonker, KillsHider, KillsTurret;
+        public int Deaths, TotalKills;
+        public double TimePlayed;
+        public bool BossDefeated;
+
+        // UI state
+        public HudLayer Hud;
+        public MenuUI MenuUi;
+        public RepairBayUI BayUi;
+        public string BriefingText = "";
+        public float BriefingTimer;
+        public readonly List<(string Text, float Time)> Notifications = new List<(string, float)>();
+        private readonly Queue<(string Text, float Time)> _briefingQueue = new Queue<(string, float)>();
+        public string BayNotice = "";
+        public float BayNoticeTimer;
+        public float LastBanked;
+        public float LastRepairCost;
+        public float CollectFlash;
+        public float CargoFullNoticeCd;
+        public float ResourceNoticeCd;
+        public float DeathCountdown => -Player.DeathTimer;
+        public bool UiBlockingInput => State != GameState.Playing;
+
+        private float _dockCooldown;
+        private RepairBayPad _currentBay;
+        private Vector3 _camBase = new Vector3(-27f, 70f, -40f);
+        private float _zoom = 1f;
+        private bool _camSnap = true;
+        private float _pendingLevelTimer;
+        private int _pendingLevel;
+        private int _transitionStage;
+        private string _loadImage = "";
+        private float _bossGuardCd;
+        private float _resourceSoundCd;
+        private float _delayedTimer;
+        private readonly List<(float Time, Vector3 Pos, float Size)> _delayedFx = new List<(float, Vector3, float)>();
+        private bool _smoke;
+        private int _smokeStep;
+        private float _smokeTimer;
+        public string LoadImage => _loadImage;
+        public float TransitionTimer => _pendingLevelTimer;
+
+        private sealed class FxItem
+        {
+            public Node3D Node;
+            public StandardMaterial3D Mat;
+            public float Age, Life;
+            public float BaseScale = 1f;
+            public float Grow = 1f;
+            public Color Color = Colors.White;
+            public float Alpha = 1f;
+            public bool Ring;
+            public float RingRadius;
+            public bool FadeOnly;
+            public bool Explosion;
+        }
+        private readonly List<FxItem> _fx = new List<FxItem>();
+
+        // ------------------------------------------------------------------ setup
+
+        public void Initialize()
+        {
+            Scripts = GameScripts.Load();
+            Items = ItemDatabase.Load(FileAccess.GetFileAsString("res://assets/data/items.dat"));
+            BaySlots = BayConfig.Load(FileAccess.GetFileAsString("res://assets/data/bayconfig.dat"));
+            Controls = Controls.Load(Scripts.Dark);
+
+            Audio = new AudioManager { Name = "Audio" };
+            AddChild(Audio);
+
+            Camera = new Camera3D { Name = "MainCamera", Fov = 55f, Near = 0.5f, Far = 5000f, Current = true };
+            AddChild(Camera);
+            Camera.Position = new Vector3(0f, 120f, -80f);
+            Camera.LookAt(new Vector3(0f, 0f, 20f), Vector3.Up);
+
+            var env = new Godot.Environment
+            {
+                BackgroundMode = Godot.Environment.BGMode.Color,
+                BackgroundColor = new Color(0.02f, 0.03f, 0.07f),
+                AmbientLightSource = Godot.Environment.AmbientSource.Color,
+                AmbientLightColor = new Color(0.75f, 0.8f, 0.95f),
+                AmbientLightEnergy = 0.85f,
+                TonemapMode = Godot.Environment.ToneMapper.Filmic,
+            };
+            WorldEnv = new WorldEnvironment { Name = "WorldEnv", Environment = env };
+            AddChild(WorldEnv);
+
+            WorldRoot = new Node3D { Name = "World" };
+            AddChild(WorldRoot);
+            EntityRoot = new Node3D { Name = "Entities" };
+            AddChild(EntityRoot);
+            FxRoot = new Node3D { Name = "Fx" };
+            AddChild(FxRoot);
+
+            Player = new PlayerController { Name = "Player" };
+            EntityRoot.AddChild(Player);
+
+            var uiLayer = new CanvasLayer { Name = "UI", Layer = 10 };
+            AddChild(uiLayer);
+            Hud = new HudLayer { Name = "HUD", Gm = this };
+            MenuUi = new MenuUI { Name = "Menu", Gm = this };
+            BayUi = new RepairBayUI { Name = "RepairBay", Gm = this };
+            uiLayer.AddChild(Hud);
+            uiLayer.AddChild(BayUi);
+            uiLayer.AddChild(MenuUi);
+            foreach (Control c in new Control[] { Hud, BayUi, MenuUi })
+            {
+                c.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.FullRect);
+                c.MouseFilter = Control.MouseFilterEnum.Ignore;
+            }
+
+            Input.MouseMode = Input.MouseModeEnum.Hidden;
+            ResetNewGameDefaults();
+            OpenTitle();
+            if (System.Array.IndexOf(OS.GetCmdlineUserArgs(), "smoke") >= 0)
+            {
+                _smoke = true;
+                _smokeStep = -1;
+                _smokeTimer = 0.35f;
+            }
+        }
+
+        private string DiagText()
+        {
+            var parts = new List<string>();
+            foreach (var kv in _diagDescs) parts.Add(kv.Key + "=" + kv.Value);
+            return string.Join(" ", parts);
+        }
+
+        private string CountDescs()
+        {
+            var d = new Dictionary<string, int>();
+            foreach (var e in Enemies) d[e.Desc] = (d.TryGetValue(e.Desc, out int c) ? c : 0) + 1;
+            var parts = new List<string>();
+            foreach (var kv in d) parts.Add(kv.Key + "=" + kv.Value);
+            return string.Join(" ", parts);
+        }
+
+        /// <summary>Developer smoke test (run with: godot --headless --path DarkOrbitPort -- smoke).</summary>
+        private void UpdateSmoke(float dt)
+        {
+            _smokeTimer -= dt;
+            if (_smokeTimer > 0f) return;
+            switch (_smokeStep)
+            {
+                case -1:
+                    GD.Print($"[Smoke] intro menu title state={State} screen={MenuUi.Screen}");
+                    MenuUi.Open(MenuScreen.Difficulty); _smokeTimer = 0.2f; _smokeStep = -2; break;
+                case -2:
+                    MenuUi.Open(MenuScreen.Load); _smokeTimer = 0.2f; _smokeStep = -3; break;
+                case -3:
+                    MenuUi.Open(MenuScreen.Controls); _smokeTimer = 0.2f; _smokeStep = -4; break;
+                case -4:
+                    StartNewGame(1); _smokeTimer = 0.5f; _smokeStep = 0; break;
+                case 0:
+                    GD.Print($"[Smoke] step0 state={State} level={LevelIndex} map={Map.MapName} enemies={Enemies.Count} pickups={Pickups.Count} resources={Resources.Count} triggers={Triggers.Count} bays={Bays.Count}");
+                    GD.Print("[Smoke] skipped object descs: " + string.Join(", ", DiagText()));
+                    GD.Print("[Smoke] enemy descs: " + string.Join(", ", CountDescs()));
+                    {
+                        var ex0 = new List<string>();
+                        foreach (var t in Triggers)
+                        {
+                            if (t.Action == TriggerZone.ActEndLevel || t.Action == TriggerZone.ActScriptedSeq || t.Action == TriggerZone.ActGiveItem || t.Action == TriggerZone.ActUnlockItem)
+                                ex0.Add($"{t.Name}[a{t.Action} r{t.Range:0} @{t.Pos.X:0},{t.Pos.Z:0} mt={t.MsgTime:0} mi={t.MiscInt}]");
+                        }
+                        GD.Print("[Smoke] level1 special triggers: " + string.Join(" | ", ex0));
+                    }
+                    GD.Print($"[Smoke] player pos={Player.Pos} heading={Player.Heading:0} hull={Player.Hull}/{Player.MaxHull} shield={Player.Shield}/{Player.MaxShield} mana={Player.Mana}/{Player.MaxMana} gunSlots={Player.GunSlots} maxVel={Player.MaxVel}");
+                    _smokeTimer = 0.3f; _smokeStep++; break;
+                case 1:
+                {
+                    EnemyAI target = null;
+                    foreach (var e in Enemies) { if (e.Alive && !e.Hidden) { target = e; break; } }
+                    if (target != null)
+                    {
+                        float hp0 = target.Hp;
+                        target.Hit(target.MaxHp + target.MaxShield + 10f, this);
+                        GD.Print($"[Smoke] killed {target.Desc}: hp0={hp0:0} alive={target.Alive} kills={TotalKills} cargo={Player.Cargo:0.0} fighters={KillsFighter} bonkers={KillsBonker} hiders={KillsHider} turrets={KillsTurret}");
+                    }
+                    Player.HitFor(Player.MaxHull + Player.MaxShield + 50f, this);
+                    GD.Print($"[Smoke] player died={Player.IsDead} deaths={Deaths} countdown={DeathCountdown:0.00}");
+                    _smokeTimer = 0.3f; _smokeStep++; break;
+                }
+                case 2:
+                    Player.Respawn(this);
+                    GD.Print($"[Smoke] respawn dead={Player.IsDead} pos={Player.Pos} hull={Player.Hull}/{Player.MaxHull}");
+                    if (Bays.Count > 0)
+                    {
+                        Player.Cargo = 73f;
+                        DockAtBay(Bays[0]);
+                        GD.Print($"[Smoke] docked state={State} banked={LastBanked} stash={Stash} cargo={Player.Cargo}");
+                    }
+                    else GD.PrintErr("[Smoke] no bay in level 1!");
+                    _smokeTimer = 0.5f; _smokeStep++; break;
+                case 3:
+                {
+                    Stash += 5000;
+                    bool b1 = BuyItem(402); GD.Print($"[Smoke] buy shield 402={b1} owned={IsOwned(402)} stash={Stash} shieldId={Player.ShieldId} maxShield={Player.MaxShield}");
+                    bool b2 = BuyItem(103); GD.Print($"[Smoke] buy locked 103={b2} (expect False)");
+                    Unlock(103);
+                    bool b3 = BuyItem(103); GD.Print($"[Smoke] buy 103 after unlock={b3} owned={IsOwned(103)} primary=[{Player.Primary[0]},{Player.Primary[1]},{Player.Primary[2]},{Player.Primary[3]}] gunSlots={Player.GunSlots}");
+                    bool e1 = EquipPrimary(1, 103); GD.Print($"[Smoke] equip 103 in slot2 with 1-gun hull={e1} (expect False)");
+                    Unlock(602);
+                    bool b4 = BuyItem(602); bool h1 = b4 && EquipHull(602); GD.Print($"[Smoke] buy+equip hull 602={b4}/{h1} hullId={Player.HullId} maxHull={Player.MaxHull} gunSlots={Player.GunSlots}");
+                    bool e2 = EquipPrimary(1, 103); GD.Print($"[Smoke] equip 103 in slot2 now={e2} primary=[{Player.Primary[0]},{Player.Primary[1]}]");
+                    bool b5 = BuyItem(201); GD.Print($"[Smoke] buy ammo 201={b5} ammo0={Player.Secondary[0].Ammo}");
+                    bool b6 = BuyItem(801); GD.Print($"[Smoke] buy cargo 801={b6} cargoBonus={Player.CargoBonus} capacity={Player.CargoCapacity}");
+                    LeaveRepairBay(); GD.Print($"[Smoke] leave bay state={State} pos={Player.Pos}");
+                    _smokeTimer = 0.4f; _smokeStep++; break;
+                }
+                case 4:
+                    Player.Mana = Player.MaxMana;
+                    SpawnPlayerProjectile(Player.Pos + Player.Forward * 3f, Player.Forward, 52f, 20f, 0.9f, 1.2f, Items.Get(103), kind: ProjectileKind.Bolt);
+                    SpawnPlayerProjectile(Player.Pos + Player.Forward * 3f, Player.Forward, 46f, 80f, 0.9f, 2f, Items.Get(202), kind: ProjectileKind.Missile, homing: true);
+                    SpawnPlayerMortar(Player.Pos + Player.Forward * 3f, Player.Pos + Player.Forward * 30f, 120f, Items.Get(206));
+                    SpawnPlayerMine(Player.Pos - Player.Forward * 4f, 150f, Items.Get(207));
+                    FireRail(Player.Pos, Player.Forward, 200f, Items.Get(104));
+                    PlayerAreaBlast(Player.Pos, 30f, 300f, Items.Get(107));
+                    BeamTick(Player.Pos, Player.Forward, 60f, 8f, 30f, new Color(1f, 0.5f, 0.2f), true);
+                    ExplosionFx(Player.Pos + Player.Forward * 10f, 6f, 0.6f);
+                    SpawnBeam(Player.Pos, Player.Pos + Player.Forward * 20f, new Color(0.2f, 0.9f, 1f), 0.2f);
+                    GD.Print($"[Smoke] spawned effects; projectiles={Projectiles.Count} fx={_fx.Count} state={State}");
+                    _smokeTimer = 1.2f; _smokeStep++; break;
+                case 5:
+                {
+                    bool s = SaveGame();
+                    GD.Print($"[Smoke] save={s} exists={SaveSystem.Exists()} state={State} time={GameTime:0.0} projectiles={Projectiles.Count} fx={_fx.Count}");
+                    for (int lvl = 2; lvl <= 5; lvl++)
+                    {
+                        LoadLevel(lvl);
+                        State = GameState.Playing;
+                        GD.Print($"[Smoke] level {lvl} '{Level.Name}' map={Level.MapName} enemies={Enemies.Count} pickups={Pickups.Count} resources={Resources.Count} triggers={Triggers.Count} bays={Bays.Count} boss={(Boss != null ? "yes" : "no")}");
+                        var ex = new List<string>();
+                        foreach (var t in Triggers)
+                        {
+                            if (t.Action == TriggerZone.ActEndLevel || t.Action == TriggerZone.ActScriptedSeq || t.Action == TriggerZone.ActGiveItem || t.Action == TriggerZone.ActUnlockItem)
+                                ex.Add($"{t.Name}[a{t.Action} r{t.Range:0} @{t.Pos.X:0},{t.Pos.Z:0} msg={t.Msg} mt={t.MsgTime:0} mi={t.MiscInt}]");
+                        }
+                        GD.Print("[Smoke]   special triggers: " + string.Join(" | ", ex));
+                    }
+                    int tir = 0, tpi = 0;
+                    foreach (var t in Triggers)
+                    {
+                        if (t.Action == TriggerZone.ActUnlockItem) tir++;
+                        if (t.Action == TriggerZone.ActBriefing) tpi++;
+                    }
+                    GD.Print($"[Smoke] boss level unlockTriggers={tir} briefings={tpi} bossParts={(Boss != null ? Boss.Parts.Count : 0)}");
+                    State = GameState.Playing;
+                    _smokeTimer = 0.8f; _smokeStep++; break;
+                }
+                case 6:
+                    if (Boss != null)
+                    {
+                        foreach (var part in Boss.Parts) { if (part.Alive) Boss.HitPart(part, 999999f, this); }
+                        GD.Print($"[Smoke] boss defeated={Boss.Defeated} BossDefeated={BossDefeated} state={State} stash={Stash} kills={TotalKills}");
+                    }
+                    else GD.PrintErr("[Smoke] boss missing in level 5");
+                    _smokeTimer = 0.6f; _smokeStep++; break;
+                case 7:
+                {
+                    bool l = LoadGame();
+                    GD.Print($"[Smoke] load={l} state={State} level={LevelIndex} difficulty={DifficultyIndex} hullId={Player.HullId} shieldId={Player.ShieldId} primary=[{Player.Primary[0]},{Player.Primary[1]}] stash={Stash} owned={Player.Owned.Count} unlocked={Player.Unlocked.Count} cargo={Player.Cargo:0.0}");
+                    _smokeTimer = 0.5f; _smokeStep++; break;
+                }
+                case 8:
+                    OpenPause();
+                    GD.Print($"[Smoke] pause state={State} screen={MenuUi.Screen}");
+                    _smokeTimer = 0.25f; _smokeStep = 9; break;
+                case 9:
+                    ResumeFromPause();
+                    TriggerVictory();
+                    GD.Print($"[Smoke] victory state={State} screen={MenuUi.Screen} bossDefeated={BossDefeated} saveExists={SaveSystem.Exists()}");
+                    _smokeTimer = 0.25f; _smokeStep = 10; break;
+                case 10:
+                    QuitToTitle();
+                    GD.Print($"[Smoke] title again state={State} screen={MenuUi.Screen}");
+                    _smokeTimer = 0.25f; _smokeStep = 11; break;
+                case 11:
+                    GD.Print($"[Smoke] DONE drawcalls hud={Hud.DrawCount} menu={MenuUi.DrawCount} bay={BayUi.DrawCount}");
+                    _smokeStep++;
+                    GetTree().Quit();
+                    break;
+            }
+        }
+
+        public ShipSlots ShipSlots(int hullId)
+        {
+            return BaySlots != null && BaySlots.TryGetValue(hullId, out var s) ? s : null;
+        }
+
+        public DifficultyDef Difficulty => Scripts.Difficulty(DifficultyIndex);
+
+        // ------------------------------------------------------------------ main loop
+
+        public override void _Process(double delta)
+        {
+            float dt = Mathf.Min((float)delta, 0.05f);
+            Controls.Update();
+            if (Player != null) UpdateMouseWorld();
+            if (_smoke) UpdateSmoke(dt);
+
+            switch (State)
+            {
+                case GameState.Playing:
+                    if (Controls.JustPressed(Controls.Pause))
+                    {
+                        OpenPause();
+                        break;
+                    }
+                    if (Controls.JustPressed(Controls.FullScreen)) ToggleFullScreen();
+                    UpdatePlaying(dt);
+                    break;
+                case GameState.Paused:
+                    if (Controls.JustPressed(Controls.Pause) && MenuUi.IsRootPause) ResumeFromPause();
+                    MenuUi.UpdateMenu(dt);
+                    break;
+                case GameState.Menu:
+                    MenuUi.UpdateMenu(dt);
+                    break;
+                case GameState.RepairBay:
+                    UpdateRepairBayFrame(dt);
+                    break;
+                case GameState.Transition:
+                    UpdateTransition(dt);
+                    break;
+                case GameState.Victory:
+                    MenuUi.UpdateMenu(dt);
+                    break;
+            }
+            if (State != GameState.Menu) UpdateCamera(dt);
+            UpdateFx(dt);
+            if (Hud != null) Hud.QueueRedraw();
+            if (MenuUi != null) MenuUi.QueueRedraw();
+            if (BayUi != null) BayUi.QueueRedraw();
+        }
+
+        private void ToggleFullScreen()
+        {
+            var w = GetWindow();
+            if (w == null) return;
+            bool full = w.Mode == Window.ModeEnum.Fullscreen || w.Mode == Window.ModeEnum.ExclusiveFullscreen;
+            w.Mode = full ? Window.ModeEnum.Windowed : Window.ModeEnum.Fullscreen;
+        }
+
+        private void UpdateMouseWorld()
+        {
+            Vector2 mp = GetViewport().GetMousePosition();
+            Vector3 o = Camera.ProjectRayOrigin(mp);
+            Vector3 d = Camera.ProjectRayNormal(mp);
+            if (MathF.Abs(d.Y) > 0.0001f)
+            {
+                float t = (Player.Pos.Y - o.Y) / d.Y;
+                if (t > 0f)
+                {
+                    Vector3 hit = o + d * t;
+                    if (Map != null)
+                    {
+                        hit.X = Mathf.Clamp(hit.X, 0f, Map.WorldWidth);
+                        hit.Z = Mathf.Clamp(hit.Z, 0f, Map.WorldHeight);
+                    }
+                    MouseWorld = new Vector3(hit.X, Player.Pos.Y, hit.Z);
+                    return;
+                }
+            }
+            MouseWorld = Player.Pos + Player.Forward * 12f;
+        }
+
+        private void UpdatePlaying(float dt)
+        {
+            GameTime += dt;
+            TimePlayed += dt;
+            Shake = Mathf.MoveToward(Shake, 0f, 2.2f * dt);
+            _dockCooldown -= dt;
+            _bossGuardCd -= dt;
+            CargoFullNoticeCd -= dt;
+            ResourceNoticeCd -= dt;
+            CollectFlash = Mathf.Max(0f, CollectFlash - dt * 2f);
+            BayNoticeTimer -= dt;
+            if (BayNoticeTimer <= 0f) BayNotice = "";
+
+            Player.UpdatePlayer(this, dt);
+            if (!Player.IsDead && Map.PlayHeight > 0f) Player.Pos = new Vector3(Player.Pos.X, Map.PlayHeight, Player.Pos.Z);
+
+            for (int i = 0; i < Enemies.Count; i++) Enemies[i].UpdateEnemy(this, dt);
+            if (Boss != null && Boss.Visible) Boss.UpdateBoss(this, dt);
+
+            UpdateProjectiles(dt);
+            UpdatePickups(dt);
+            UpdateResources(dt);
+            UpdateTriggers(dt);
+            UpdateBays(dt);
+            UpdateMessages(dt);
+            UpdateDelayedFx(dt);
+        }
+
+        private void UpdateCamera(float dt)
+        {
+            if (Player == null) return;
+            if (State == GameState.Playing)
+            {
+                float zi = (Controls.IsDown(Controls.ZoomIn) ? 1f : 0f) - (Controls.IsDown(Controls.ZoomOut) ? 1f : 0f);
+                _zoom = Mathf.Clamp(_zoom - zi * 1.1f * dt, 0.62f, 1.75f);
+                if (Controls.JustPressed(Controls.Recenter)) _zoom = 1f;
+            }
+            Vector3 offset = _camBase * _zoom;
+            Vector3 target = Player.Pos + offset;
+            Vector3 look = Player.Pos + Player.Forward * 15f + new Vector3(0f, 2f, 0f);
+            if (_camSnap || State == GameState.Transition)
+            {
+                Camera.Position = target;
+                _camSnap = false;
+            }
+            else
+            {
+                float k = 1f - MathF.Exp(-10f * dt);
+                Camera.Position = Camera.Position.Lerp(target, k);
+            }
+            Vector3 shake = Vector3.Zero;
+            if (Shake > 0.001f)
+            {
+                float t = (float)Time.GetTicksMsec() / 1000f;
+                shake = new Vector3(Mathf.Sin(t * 71f), Mathf.Sin(t * 53f + 1.3f), Mathf.Sin(t * 61f + 2.1f)) * Shake * 1.4f;
+            }
+            Camera.LookAt(look + shake, Vector3.Up);
+            float fov = 55f + (_zoom - 1f) * -8f;
+            Camera.Fov = Mathf.Clamp(fov, 45f, 62f);
+        }
+
+        // ------------------------------------------------------------------ menu / state changes
+
+        public void OpenTitle()
+        {
+            State = GameState.Menu;
+            MenuUi.Open(MenuScreen.Title);
+            BayUi.Close();
+            NameEntryReset();
+            Audio.SetAmbient("sounds/world/outside/wind1");
+        }
+
+        private void NameEntryReset()
+        {
+            _briefingQueue.Clear();
+            BriefingText = "";
+            BriefingTimer = 0f;
+        }
+
+        public void OpenPause()
+        {
+            if (State != GameState.Playing) return;
+            State = GameState.Paused;
+            MenuUi.Open(MenuScreen.Pause);
+            Audio.Play("sounds/bay/beep", 0.5f);
+        }
+
+        public void ResumeFromPause()
+        {
+            if (State != GameState.Paused) return;
+            State = GameState.Playing;
+            MenuUi.Close();
+            Audio.Play("sounds/bay/beep2", 0.5f);
+        }
+
+        public void QuitToTitle()
+        {
+            ClearLevel();
+            MenuUi.Close();
+            BayUi.Close();
+            State = GameState.Menu;
+            OpenTitle();
+        }
+
+        public void QuitGame()
+        {
+            GetTree().Quit();
+        }
+
+        public void ResetNewGameDefaults()
+        {
+            Stash = 0;
+            HullResources = 0f;
+            Flags = 0;
+            KillsFighter = KillsBonker = KillsHider = KillsTurret = 0;
+            Deaths = 0;
+            TotalKills = 0;
+            TimePlayed = 0;
+            BossDefeated = false;
+            LastBanked = 0f;
+            LastRepairCost = 0f;
+            _zoom = 1f;
+            _delayedFx.Clear();
+            Notifications.Clear();
+            _briefingQueue.Clear();
+            BriefingText = "";
+            BriefingTimer = 0f;
+
+            Player.HullId = 601;
+            Player.EngineId = 501;
+            Player.ShieldId = 401;
+            Player.Primary[0] = 101; Player.Primary[1] = 0; Player.Primary[2] = 0; Player.Primary[3] = 0;
+            for (int i = 0; i < 4; i++) Player.PrimaryEnabled[i] = true;
+            Player.Secondary[0].ItemId = 201; Player.Secondary[0].Ammo = 10;
+            Player.Secondary[1].ItemId = 0; Player.Secondary[1].Ammo = 0;
+            Player.Secondary[2].ItemId = 0; Player.Secondary[2].Ammo = 0;
+            Player.SecondaryIdx = 0;
+            Player.Unlocked.Clear();
+            foreach (int id in new[] { 101, 201, 202, 209, 210, 401, 402, 501, 502, 601, 801, 802 }) Player.Unlocked.Add(id);
+            Player.Owned.Clear();
+            foreach (int id in new[] { 101, 201, 401, 501, 601 }) Player.Owned.Add(id);
+            Player.CargoBonus = 0;
+            Player.Cargo = 0f;
+            Player.RecomputeStats(this, true);
+        }
+
+        public void StartNewGame(int difficulty)
+        {
+            ResetNewGameDefaults();
+            DifficultyIndex = Mathf.Clamp(difficulty, 0, 3);
+            MenuUi.Close();
+            LoadLevel(1);
+            State = GameState.Playing;
+            _zoom = 1f;
+            _camSnap = true;
+            SaveGame();
+        }
+
+        public void RestartLevel()
+        {
+            MenuUi.Close();
+            BayUi.Close();
+            LoadLevel(LevelIndex);
+            State = GameState.Playing;
+            _zoom = 1f;
+            _camSnap = true;
+        }
+
+        // ------------------------------------------------------------------ level loading
+
+        public void LoadLevel(int index)
+        {
+            LevelIndex = Mathf.Clamp(index, 1, 5);
+            Level = Scripts.Level(LevelIndex);
+            ClearLevel();
+            Map = MapLoader.Load("res://assets/data/maps/" + Level.MapName + ".dat");
+            _camBase = new Vector3(Level.Cam[0], Level.Cam[1], Level.Cam[2]);
+            if (_camBase.Length() < 5f) _camBase = new Vector3(-27f, 70f, -40f);
+
+            WorldRoot.AddChild(TerrainBuilder.Build(Map));
+            ApplyEnvironment();
+
+            // spawn point
+            SpawnPoint = new Vector3(Map.WorldWidth * 0.5f, Map.PlayHeight, Map.WorldHeight * 0.5f);
+            RespawnHeading = 180f;
+            if (Map.PlayerStart != null)
+            {
+                SpawnPoint = new Vector3(Map.PlayerStart.Position.X, Map.PlayHeight, Map.PlayerStart.Position.Z);
+                if (MathF.Abs(Map.PlayerStart.Rotation.Y) > 0.01f) RespawnHeading = Map.PlayerStart.Rotation.Y;
+            }
+            Player.RespawnPoint = SpawnPoint;
+            Player.RespawnHeading = RespawnHeading;
+
+            // global objects first (repair bay in maze/boss, global triggers)
+            foreach (var o in Map.GlobalObjects) SpawnMapObject(o, true);
+            foreach (var o in Map.Objects) SpawnMapObject(o, false);
+
+            // send trigger destinations are resolved against the spawn point by name; the local
+            // trigger list is complete after spawning.
+
+            if (Level.MapName == "boss" && !BossDefeated)
+            {
+                Boss = new BossController();
+                EntityRoot.AddChild(Boss);
+                float hpMult = Level.HpScaler * Difficulty.HpScaler;
+                float dmgMult = Level.DmgScaler * Difficulty.DmgScaler;
+                Boss.Setup(this, new Vector3(1031f, Map.PlayHeight, 945f), hpMult, dmgMult);
+            }
+            else
+            {
+                Boss = null;
+            }
+
+            Player.ResetForLevel(this);
+            _zoom = 1f;
+            _camSnap = true;
+            _dockCooldown = 1.2f;
+            GameTime = 0f;
+            Shake = 0f;
+            _bossGuardCd = 0f;
+            _delayedFx.Clear();
+
+            string amb = Level.MapName switch
+            {
+                "ice" => "sounds/world/outside/wind1",
+                "hub" => "sounds/world/abandoned/hum1",
+                "maze" => "sounds/world/outside/rock2",
+                "ravines" => "sounds/world/outside/volcano",
+                "boss" => "sounds/world/outside/moan",
+                _ => "sounds/world/outside/wind1",
+            };
+            Audio.SetAmbient(amb);
+            GD.Print($"[DarkOrbit] Loaded level {LevelIndex} '{Level.Name}' map={Level.MapName} enemies={Enemies.Count} pickups={Pickups.Count} resources={Resources.Count} triggers={Triggers.Count} bays={Bays.Count}");
+        }
+
+        private void ClearLevel()
+        {
+            foreach (var e in Enemies) if (IsInstanceValid(e)) e.QueueFree();
+            if (Boss != null && IsInstanceValid(Boss)) Boss.QueueFree();
+            Boss = null;
+            foreach (var p in Projectiles) if (p.Visual != null && IsInstanceValid(p.Visual)) p.Visual.QueueFree();
+            foreach (var f in _fx) if (f.Node != null && IsInstanceValid(f.Node)) f.Node.QueueFree();
+            _fx.Clear();
+            Projectiles.Clear();
+            Enemies.Clear();
+            Pickups.Clear();
+            Resources.Clear();
+            Bays.Clear();
+            Triggers.Clear();
+            _diagDescs.Clear();
+            _delayedFx.Clear();
+            foreach (Node n in WorldRoot.GetChildren())
+            {
+                WorldRoot.RemoveChild(n);
+                n.QueueFree();
+            }
+            foreach (Node n in FxRoot.GetChildren())
+            {
+                FxRoot.RemoveChild(n);
+                n.QueueFree();
+            }
+            if (Player != null) Player.Velocity = Vector3.Zero;
+        }
+
+        private void ApplyEnvironment()
+        {
+            if (WorldEnv?.Environment == null || Map == null) return;
+            var env = WorldEnv.Environment;
+            Color bg;
+            Color fog;
+            float fs = 220f, fe = 520f;
+            switch (Level.MapName)
+            {
+                case "ice": bg = new Color(0.1f, 0.15f, 0.24f); fog = new Color(0.42f, 0.55f, 0.74f); fs = 210f; fe = 560f; break;
+                case "hub": bg = new Color(0.03f, 0.05f, 0.11f); fog = new Color(0.07f, 0.1f, 0.2f); fs = 300f; fe = 760f; break;
+                case "maze": bg = new Color(0.05f, 0.11f, 0.1f); fog = new Color(0.1f, 0.22f, 0.18f); fs = 200f; fe = 520f; break;
+                case "ravines": bg = new Color(0.13f, 0.07f, 0.06f); fog = new Color(0.32f, 0.17f, 0.13f); fs = 210f; fe = 520f; break;
+                case "boss": bg = new Color(0.07f, 0.07f, 0.22f); fog = new Color(0.35f, 0.35f, 0.9f); fs = 140f; fe = 420f; break;
+                default: bg = new Color(0.02f, 0.03f, 0.07f); fog = new Color(0.1f, 0.12f, 0.2f); break;
+            }
+            if (Level.HasFog && Level.MapName == "boss")
+            {
+                fog = Level.FogColor;
+                fs = Mathf.Max(110f, Level.FogStart * 1.2f);
+                fe = Mathf.Max(340f, Level.FogEnd * 1.9f);
+            }
+            env.BackgroundColor = bg;
+            env.FogEnabled = true;
+            env.FogMode = Godot.Environment.FogModeEnum.Depth;
+            env.FogLightColor = fog;
+            env.FogDepthBegin = fs;
+            env.FogDepthEnd = fe;
+            env.FogDensity = 0.85f;
+            env.FogLightEnergy = 0.8f;
+            env.AmbientLightColor = new Color(0.75f, 0.8f, 0.95f).Lerp(fog, 0.35f);
+        }
+
+        public static bool IsEnemyDesc(string desc, out EnemyKind kind, out int tier)
+        {
+            kind = EnemyKind.Fighter;
+            tier = 1;
+            if (string.IsNullOrEmpty(desc)) return false;
+            if (desc == "ISleeper" || desc == "EBossTest1" || desc == "ISapper" || desc == "ICarrier") return false;
+
+            if (desc.StartsWith("ITurret", StringComparison.Ordinal)) kind = EnemyKind.Turret;
+            else if (desc.StartsWith("IFighter", StringComparison.Ordinal) || desc == "superfighter" || desc == "Fighterfusion") kind = EnemyKind.Fighter;
+            else if (desc.StartsWith("IHider", StringComparison.Ordinal) || desc == "L3HiderBoss") kind = EnemyKind.Hider;
+            else if (desc.StartsWith("IBonker", StringComparison.Ordinal) || desc == "MiniBonker" || desc == "L4BonkerBoss") kind = EnemyKind.Bonker;
+            else return false;
+
+            char last = desc[desc.Length - 1];
+            if (last >= '2' && last <= '4') tier = last - '0';
+            else tier = 1;
+            if (desc == "IHiderb") tier = 2;
+            if (desc == "superfighter") tier = 4;
+            if (desc == "Fighterfusion") tier = 3;
+            if (desc == "L4BonkerBoss" || desc == "L3HiderBoss") tier = 4;
+            return true;
+        }
+
+        private void SpawnMapObject(MapObject o, bool isGlobal)
+        {
+            string desc = o.Desc;
+            if (string.IsNullOrEmpty(desc)) return;
+            if (desc == "Player" || desc == "PlayerStart") return;
+
+            if (desc == "RepairBay")
+            {
+                Bays.Add(new RepairBayPad(this, o, isGlobal));
+                return;
+            }
+            if (desc == "Key1" || desc == "Key2" || desc == "Key3" || desc == "Hull2" || desc == "Hull3" || desc == "Hull4" ||
+                desc == "Engine3" || desc == "Engine4" || desc == "Power1" || desc == "Power2" || desc == "Techno1" ||
+                desc == "Canister" || desc == "FusionDrop" || desc == "explosives" || desc == "abandonedprocessor")
+            {
+                Pickups.Add(new Pickup(this, o));
+                return;
+            }
+            if (desc == "gResource" || desc == "bigResource" || desc == "DroppedRes")
+            {
+                Resources.Add(new GroundResourceNode(this, o));
+                return;
+            }
+            if (IsEnemyDesc(desc, out var kind, out int tier))
+            {
+                var def = Scripts.Obj(desc);
+                if (def == null) return;
+                float hpMult = Level.HpScaler * Difficulty.HpScaler;
+                float dmgMult = Level.DmgScaler * Difficulty.DmgScaler;
+                float resMult = Level.ResScaler * Difficulty.ResScaler;
+                var e = new EnemyAI { Name = "Enemy_" + desc };
+                EntityRoot.AddChild(e);
+                e.Setup(this, o, def, kind, tier, hpMult, dmgMult, resMult);
+                Enemies.Add(e);
+                return;
+            }
+            if (o.Has("action"))
+            {
+                if (desc == "ISleeper") return;
+                Triggers.Add(new TriggerZone(o));
+                return;
+            }
+            if (desc == "spire" || desc == "movingspire" || desc == "bluemovingspire")
+            {
+                string tex = desc == "bluemovingspire" ? "models/spireblue" : "models/spire";
+                string model = desc == "bluemovingspire" ? "models/spireblue.wt" : "models/spire.wt";
+                var mi = Assets.ModelNode(model, tex, new Color(0.7f, 0.75f, 0.85f), 72f, false);
+                if (mi != null)
+                {
+                    var node = new Node3D { Name = "Spire" };
+                    WorldRoot.AddChild(node);
+                    float gy = Mathf.Max(Map.Ground(o.Position.X, o.Position.Z), 0f);
+                    node.Position = new Vector3(o.Position.X, gy + 18f, o.Position.Z);
+                    node.RotationDegrees = new Vector3(0f, o.Rotation.Y, 0f);
+                    node.AddChild(mi);
+                }
+                return;
+            }
+            // remaining objects (doors, icons, fake walls, sleepers) are decorative/unsupported and skipped
+            if (_diagDescs != null) _diagDescs[desc] = (_diagDescs.TryGetValue(desc, out int dc) ? dc : 0) + 1;
+        }
+
+        private Dictionary<string, int> _diagDescs = new Dictionary<string, int>();
+
+        // ------------------------------------------------------------------ level transitions
+
+        public void EndLevelTransition(string triggerName)
+        {
+            string n = (triggerName ?? "").ToLowerInvariant();
+            int target = -1;
+            if (n.Contains("hubteleport")) target = 2;
+            else if (n.Contains("iceteleport")) target = 1;
+            else if (n.Contains("teleport4")) target = 3;
+            else if (n.Contains("teleport3")) target = 4;
+            else if (n.Contains("electroteleport")) target = 5;
+            else if (n.Contains("tendlevel")) target = 2;
+            if (target < 0)
+            {
+                Notify("The way is locked.");
+                return;
+            }
+            StartLevelTransition(target);
+        }
+
+        public void StartLevelTransition(int target)
+        {
+            if (target == LevelIndex && target != 1 && target != 2) return;
+            int from = LevelIndex;
+            string img = from + "to" + target;
+            if (from == 2 && target == 1) img = "1to1";
+            else if (from == 3 && target == 2) img = "3";
+            else if (from == 4 && target == 2) img = "4";
+            else if (from == 5) img = "5";
+            _loadImage = img;
+            _pendingLevel = target;
+            _pendingLevelTimer = 2.4f;
+            _transitionStage = 0;
+            State = GameState.Transition;
+            Audio.Play("sounds/effects/swosh", 0.6f, 0.05f);
+            Audio.Play("sounds/effects/teleport3", 0.5f, 0.05f);
+        }
+
+        private void UpdateTransition(float dt)
+        {
+            _pendingLevelTimer -= dt;
+            if (_transitionStage == 0 && _pendingLevelTimer <= 1.2f)
+            {
+                _transitionStage = 1;
+                int from = LevelIndex;
+                LoadLevel(_pendingLevel);
+                GD.Print($"[DarkOrbit] Transition {from} -> {LevelIndex}");
+            }
+            if (_pendingLevelTimer <= 0f)
+            {
+                State = GameState.Playing;
+                _camSnap = true;
+            }
+        }
+
+        public void TriggerVictory()
+        {
+            if (State == GameState.Victory) return;
+            BossDefeated = true;
+            State = GameState.Victory;
+            Audio.Play("sounds/effects/powerboost", 0.7f, 0.05f);
+            MenuUi.Open(MenuScreen.Victory);
+            SaveGameInternal(true);
+        }
+
+        // ------------------------------------------------------------------ combat helpers
+
+        public void Notify(string text)
+        {
+            if (string.IsNullOrEmpty(text)) return;
+            Notifications.Add((text, GameTime));
+            while (Notifications.Count > 4) Notifications.RemoveAt(0);
+        }
+
+        public void ShowBriefing(string text, float seconds)
+        {
+            if (string.IsNullOrEmpty(text)) return;
+            if (BriefingTimer > 0.4f)
+            {
+                _briefingQueue.Enqueue((text, seconds));
+            }
+            else
+            {
+                BriefingText = text;
+                BriefingTimer = Mathf.Max(1f, seconds);
+            }
+        }
+
+        private void UpdateMessages(float dt)
+        {
+            if (BriefingTimer > 0f)
+            {
+                BriefingTimer -= dt;
+            }
+            else if (_briefingQueue.Count > 0)
+            {
+                var nxt = _briefingQueue.Dequeue();
+                BriefingText = nxt.Text;
+                BriefingTimer = Mathf.Max(1f, nxt.Time);
+            }
+            while (Notifications.Count > 0 && GameTime - Notifications[0].Time > 5f) Notifications.RemoveAt(0);
+        }
+
+        public void Unlock(int itemId)
+        {
+            var item = Items.Get(itemId);
+            if (item == null) return;
+            if (Player.Unlocked.Add(itemId))
+            {
+                Notify("Unlocked in the Repair Bay: " + item.Name);
+                Audio.Play("sounds/bay/beep2", 0.6f, 0.04f);
+            }
+        }
+
+        public Vector3? TargetPos(object target)
+        {
+            if (target is EnemyAI e && e.Targetable) return new Vector3(e.Pos.X, e.Pos.Y, e.Pos.Z);
+            if (target is BossController.Part p && p.Alive && Boss != null && !Boss.Defeated) return p.WorldPos;
+            return null;
+        }
+
+        private object FindHomingTarget(Vector3 origin, Vector3 dir)
+        {
+            float best = float.MaxValue;
+            object res = null;
+            float dirAng = Mathf.RadToDeg(MathF.Atan2(dir.X, dir.Z));
+            foreach (var e in Enemies)
+            {
+                if (!e.Targetable) continue;
+                float dx = e.Pos.X - origin.X, dz = e.Pos.Z - origin.Z;
+                float dist = MathF.Sqrt(dx * dx + dz * dz);
+                if (dist < 4f || dist > 160f) continue;
+                float ang = MathF.Abs(EnemyAI.DeltaAngle(dirAng, EnemyAI.HeadingTo(origin, e.Pos)));
+                if (ang > 65f) continue;
+                float score = ang + dist * 0.25f;
+                if (score < best) { best = score; res = e; }
+            }
+            if (Boss != null && !Boss.Defeated)
+            {
+                foreach (var p in Boss.Parts)
+                {
+                    if (!p.Alive) continue;
+                    Vector3 wp = p.WorldPos;
+                    float dx = wp.X - origin.X, dz = wp.Z - origin.Z;
+                    float dist = MathF.Sqrt(dx * dx + dz * dz);
+                    if (dist < 10f || dist > 180f) continue;
+                    float ang = MathF.Abs(EnemyAI.DeltaAngle(dirAng, EnemyAI.HeadingTo(origin, wp)));
+                    if (ang > 75f) continue;
+                    float score = ang + dist * 0.25f - 25f;
+                    if (score < best) { best = score; res = p; }
+                }
+            }
+            return res;
+        }
+
+        public Projectile SpawnPlayerProjectile(Vector3 from, Vector3 dir, float speed, float damage, float radius, float life, ItemDef weapon,
+            float splashRadius = 0f, float splashDamage = 0f, ProjectileKind kind = ProjectileKind.Bolt, bool homing = false, float turnRate = 120f, float spinSpeed = 0f)
+        {
+            dir.Y = 0f;
+            if (dir.LengthSquared() < 0.0001f) dir = Player.Forward;
+            dir = dir.Normalized();
+            var p = new Projectile
+            {
+                Kind = kind, FromPlayer = true, Pos = from, Dir = dir, Speed = speed, Damage = damage, Radius = radius, Life = life,
+                Weapon = weapon, SplashRadius = splashRadius, SplashDamage = splashDamage, Homing = homing, TurnRate = turnRate, SpinSpeed = spinSpeed,
+            };
+            if (kind == ProjectileKind.Nuke || splashRadius > 0f) p.Armed = true;
+            if (homing) p.Target = FindHomingTarget(from, dir);
+            BuildProjectileVisual(p, true);
+            Projectiles.Add(p);
+            return p;
+        }
+
+        public void SpawnEnemyProjectile(Vector3 from, Vector3 dir, float speed, float damage, ItemDef weapon, float radius, float life)
+        {
+            dir.Y = 0f;
+            if (dir.LengthSquared() < 0.0001f) return;
+            dir = dir.Normalized();
+            var p = new Projectile
+            {
+                Kind = ProjectileKind.EnemyBolt, FromPlayer = false, Pos = from, Dir = dir, Speed = speed, Damage = damage, Radius = radius, Life = life, Weapon = weapon,
+            };
+            BuildProjectileVisual(p, false);
+            Projectiles.Add(p);
+        }
+
+        public void SpawnPlayerMortar(Vector3 from, Vector3 aim, float damage, ItemDef weapon)
+        {
+            aim.Y = Player.Pos.Y;
+            Vector3 d = aim - from;
+            d.Y = 0f;
+            float dist = d.Length();
+            var p = new Projectile
+            {
+                Kind = ProjectileKind.Mortar, FromPlayer = true, Pos = from, Start = from, Aim = aim, Damage = damage, Weapon = weapon,
+                Flight = Mathf.Clamp(dist / 55f, 0.35f, 1.5f), Life = 99f, ArcHeight = Mathf.Clamp(dist * 0.32f, 5f, 26f), Radius = 0.9f, Dir = Vector3.Back,
+            };
+            BuildProjectileVisual(p, true);
+            Projectiles.Add(p);
+        }
+
+        public void SpawnPlayerMine(Vector3 pos, float damage, ItemDef weapon)
+        {
+            pos.Y = Player.Pos.Y;
+            var p = new Projectile
+            {
+                Kind = ProjectileKind.Mine, FromPlayer = true, Pos = pos, Start = pos, Damage = damage, Weapon = weapon, Speed = 0f, Life = 28f,
+                Radius = 1.4f, Armed = false, ArmTime = 0.7f, Dir = Vector3.Back,
+            };
+            BuildProjectileVisual(p, true);
+            Projectiles.Add(p);
+        }
+
+        public void KillProjectile(Projectile p)
+        {
+            if (p == null) return;
+            p.Dead = true;
+            if (p.Visual != null && IsInstanceValid(p.Visual)) p.Visual.Visible = false;
+        }
+
+        private static Color ItemColor(ItemDef item, Color fallback)
+        {
+            if (item == null) return fallback;
+            if (item.R <= 0 && item.G <= 0 && item.B <= 0) return fallback;
+            return new Color(item.R / 255f, item.G / 255f, item.B / 255f);
+        }
+
+        private void BuildProjectileVisual(Projectile p, bool player)
+        {
+            Color col = ItemColor(p.Weapon, player ? new Color(1f, 0.9f, 0.5f) : new Color(1f, 0.4f, 0.25f));
+            Texture2D shot = p.Weapon != null ? Assets.ShotTexture(p.Weapon) : null;
+            var root = new Node3D { Name = "Proj" };
+            FxRoot.AddChild(root);
+            p.Visual = root;
+            root.Position = p.Pos;
+
+            if (p.Kind == ProjectileKind.Mine)
+            {
+                var mBody = Models.Mat(null, new Color(0.35f, 0.35f, 0.4f), 0.4f);
+                Models.Sphere(root, 1.4f, Vector3.Zero, mBody);
+                for (int i = 0; i < 6; i++)
+                {
+                    float a = i * 60f * Mathf.Pi / 180f;
+                    Models.Cone(root, 0.35f, 1.2f, new Vector3(Mathf.Cos(a) * 1.4f, 0, Mathf.Sin(a) * 1.4f), mBody, new Vector3(0, 0, 0));
+                }
+                Models.Sphere(root, 0.75f, new Vector3(0f, 1.15f, 0f), Models.Flat(new Color(1f, 0.2f, 0.15f)));
+                return;
+            }
+            if (p.Kind == ProjectileKind.Mortar)
+            {
+                Models.Sphere(root, 0.9f, Vector3.Zero, Models.Flat(new Color(0.3f, 0.3f, 0.35f)));
+                Models.Sphere(root, 0.45f, new Vector3(0, 0.7f, 0), Models.Flat(new Color(1f, 0.5f, 0.15f)));
+                return;
+            }
+            if (p.Kind == ProjectileKind.Missile)
+            {
+                var body = Models.Mat(null, player ? new Color(0.85f, 0.88f, 0.95f) : new Color(0.8f, 0.4f, 0.3f), 0.35f);
+                Models.Cyl(root, 0.28f, 0.34f, 2.4f, Vector3.Zero, body, new Vector3(90f, 0f, 0f));
+                Models.Cone(root, 0.3f, 0.9f, new Vector3(0f, 0f, 1.6f), Models.Flat(col), new Vector3(90f, 0f, 0f));
+                Models.Sphere(root, 0.38f, new Vector3(0f, 0f, -1.25f), Models.Flat(new Color(1f, 0.65f, 0.25f)));
+                return;
+            }
+
+            // glowing coloured sprite: prefer the original merged shot texture, else soft glowing spheres
+            float size = Mathf.Max(1.6f, p.Radius * 3.2f);
+            if (shot != null)
+            {
+                var mat = Models.Mat(shot, new Color(col.R, col.G, col.B, 1f), 1f, true, true, true, true, true);
+                mat.BlendMode = BaseMaterial3D.BlendModeEnum.Add;
+                mat.EmissionEnabled = true;
+                mat.Emission = col;
+                mat.EmissionEnergyMultiplier = 1.5f;
+                var quad = Models.Part(root, new QuadMesh { Size = new Vector2(1f, 1f) }, Vector3.Zero, mat, null, new Vector3(size * 1.5f, size * 1.5f, 1f));
+                quad.Name = "Shot";
+            }
+            var core = Models.Sphere(root, 0.5f, Vector3.Zero, Models.Flat(col));
+            core.Scale = new Vector3(p.Radius * 1.15f, p.Radius * 0.8f, p.Radius * 1.9f);
+            core.Name = "Core";
+            var haloMat = Models.Mat(null, new Color(col.R, col.G, col.B, 0.28f), 1f, true, true, false, false, false);
+            haloMat.ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded;
+            var halo = Models.Sphere(root, 0.5f, Vector3.Zero, haloMat);
+            halo.Scale = new Vector3(p.Radius * 2.2f, p.Radius * 1.2f, p.Radius * 2.8f);
+            halo.Name = "Halo";
+        }
+
+        private void UpdateProjectiles(float dt)
+        {
+            for (int i = Projectiles.Count - 1; i >= 0; i--)
+            {
+                var p = Projectiles[i];
+                if (p.Dead)
+                {
+                    if (p.Visual != null && IsInstanceValid(p.Visual)) p.Visual.QueueFree();
+                    Projectiles.RemoveAt(i);
+                    continue;
+                }
+                p.Age += dt;
+                if (p.Life < 900f && p.Age >= p.Life)
+                {
+                    if (p.Kind == ProjectileKind.Mortar) ExplodeProjectile(p, p.Aim, true);
+                    else if (p.Kind == ProjectileKind.Nuke) ExplodeProjectile(p, p.Pos, false);
+                    else KillProjectile(p);
+                    continue;
+                }
+
+                switch (p.Kind)
+                {
+                    case ProjectileKind.Mortar:
+                    {
+                        if (p.Age >= p.Flight)
+                        {
+                            ExplodeProjectile(p, p.Aim, true);
+                            break;
+                        }
+                        float t = Mathf.Clamp(p.Age / p.Flight, 0f, 1f);
+                        Vector3 pos = p.Start.Lerp(p.Aim, t);
+                        pos.Y += p.ArcHeight * 4f * t * (1f - t) + (p.Start.Y - p.Aim.Y) * 0f;
+                        p.Pos = new Vector3(pos.X, Mathf.Max(Player.Pos.Y, pos.Y), pos.Z);
+                        break;
+                    }
+                    case ProjectileKind.Mine:
+                        if (!p.Armed && p.Age >= p.ArmTime) p.Armed = true;
+                        if (p.Armed) CheckMineTrigger(p);
+                        break;
+                    default:
+                        if (p.Homing)
+                        {
+                            var tp = TargetPos(p.Target);
+                            if (tp.HasValue)
+                            {
+                                Vector3 want = tp.Value - p.Pos;
+                                want.Y = 0f;
+                                if (want.LengthSquared() > 0.5f)
+                                {
+                                    float curAng = Mathf.RadToDeg(MathF.Atan2(p.Dir.X, p.Dir.Z));
+                                    float wantAng = EnemyAI.HeadingTo(p.Pos, tp.Value);
+                                    float na = curAng + Mathf.Clamp(EnemyAI.DeltaAngle(curAng, wantAng), -p.TurnRate * dt, p.TurnRate * dt);
+                                    float r = Mathf.DegToRad(na);
+                                    p.Dir = new Vector3(Mathf.Sin(r), 0f, Mathf.Cos(r));
+                                }
+                            }
+                            else
+                            {
+                                p.Target = FindHomingTarget(p.Pos, p.Dir);
+                            }
+                        }
+                        if (p.Speed > 0f)
+                        {
+                            p.Pos += p.Dir * p.Speed * dt;
+                            if (p.FromPlayer) PlayerProjectileHit(p);
+                            else EnemyProjectileHit(p);
+                        }
+                        break;
+                }
+
+                if (p.Visual != null && IsInstanceValid(p.Visual))
+                {
+                    if (p.Dead)
+                    {
+                        p.Visual.QueueFree();
+                        Projectiles.RemoveAt(i);
+                        continue;
+                    }
+                    p.Visual.Position = p.Pos;
+                    if (p.Kind == ProjectileKind.Mortar)
+                    {
+                        // tumble
+                        p.Visual.RotateX(dt * 6f);
+                    }
+                    else if (p.Kind != ProjectileKind.Mine)
+                    {
+                        float ang = Mathf.RadToDeg(MathF.Atan2(p.Dir.X, p.Dir.Z));
+                        p.Visual.Rotation = new Vector3(0f, Mathf.DegToRad(ang), 0f);
+                        if (p.SpinSpeed != 0f) p.Visual.RotateObjectLocal(Vector3.Up, p.SpinSpeed * dt * Mathf.DegToRad(1f));
+                    }
+                    else
+                    {
+                        p.Visual.RotateY(dt * 2f);
+                        float pulse = 0.6f + 0.4f * Mathf.Sin(p.Age * 9f);
+                        p.Visual.Scale = p.Armed ? new Vector3(pulse, pulse, pulse) : Vector3.One;
+                    }
+                }
+                if (p.Dead)
+                {
+                    if (p.Visual != null && IsInstanceValid(p.Visual)) p.Visual.QueueFree();
+                    Projectiles.RemoveAt(i);
+                }
+            }
+            // remove dead entries that were skipped above
+            Projectiles.RemoveAll(x => x.Dead);
+        }
+
+        private void CheckMineTrigger(Projectile p)
+        {
+            foreach (var e in Enemies)
+            {
+                if (!e.Targetable) continue;
+                float dx = e.Pos.X - p.Pos.X, dz = e.Pos.Z - p.Pos.Z;
+                float r = 8f + e.Radius;
+                if (dx * dx + dz * dz <= r * r)
+                {
+                    ExplodeProjectile(p, p.Pos, false);
+                    return;
+                }
+            }
+            if (Boss != null && !Boss.Defeated)
+            {
+                var part = Boss.HitTest(p.Pos, 6f);
+                if (part != null)
+                {
+                    ExplodeProjectile(p, p.Pos, false);
+                }
+            }
+        }
+
+        private void PlayerProjectileHit(Projectile p)
+        {
+            if (Map.TerrainBlocks(p.Pos.X, p.Pos.Z, Map.PlayHeight))
+            {
+                if (p.Kind == ProjectileKind.Nuke || p.SplashRadius > 0f) ExplodeProjectile(p, p.Pos, false);
+                else
+                {
+                    ExplosionFx(p.Pos, 1.6f, 0.25f);
+                    KillProjectile(p);
+                }
+                return;
+            }
+            if (p.Pos.X < 0f || p.Pos.X > Map.WorldWidth || p.Pos.Z < 0f || p.Pos.Z > Map.WorldHeight)
+            {
+                KillProjectile(p);
+                return;
+            }
+
+            bool splash = p.Kind == ProjectileKind.Nuke || p.SplashRadius > 0f;
+            foreach (var e in Enemies)
+            {
+                if (!e.Targetable) continue;
+                if (p.Piercing && p.HitEnemies.Contains(e)) continue;
+                float dx = p.Pos.X - e.Pos.X, dz = p.Pos.Z - e.Pos.Z;
+                float r = p.Radius + e.Radius;
+                if (dx * dx + dz * dz > r * r) continue;
+                p.HitEnemies.Add(e);
+                e.Hit(p.Damage, this);
+                if (splash)
+                {
+                    ExplodeProjectile(p, p.Pos, false);
+                    return;
+                }
+                ExplosionFx(p.Pos, 2f, 0.25f);
+                if (!p.Piercing)
+                {
+                    KillProjectile(p);
+                    return;
+                }
+            }
+
+            if (Boss != null && !Boss.Defeated)
+            {
+                var part = Boss.HitTest(p.Pos, p.Radius);
+                if (part != null && !(p.Piercing && p.HitParts.Contains(part)))
+                {
+                    p.HitParts.Add(part);
+                    Boss.HitPart(part, p.Damage, this);
+                    ExplosionFx(p.Pos, 2.4f, 0.3f);
+                    if (splash)
+                    {
+                        ExplodeProjectile(p, p.Pos, false);
+                        return;
+                    }
+                    if (!p.Piercing)
+                    {
+                        KillProjectile(p);
+                        return;
+                    }
+                }
+            }
+        }
+
+        private void EnemyProjectileHit(Projectile p)
+        {
+            if (p.Pos.X < 0f || p.Pos.X > Map.WorldWidth || p.Pos.Z < 0f || p.Pos.Z > Map.WorldHeight || Map.TerrainBlocks(p.Pos.X, p.Pos.Z, Map.PlayHeight))
+            {
+                ExplosionFx(p.Pos, 1.4f, 0.22f);
+                KillProjectile(p);
+                return;
+            }
+            if (Player.IsDead) return;
+            float dx = p.Pos.X - Player.Pos.X, dz = p.Pos.Z - Player.Pos.Z;
+            float r = p.Radius + 2.3f;
+            if (dx * dx + dz * dz <= r * r)
+            {
+                Player.HitFor(p.Damage, this);
+                ExplosionFx(p.Pos, 2.2f, 0.28f);
+                KillProjectile(p);
+            }
+        }
+
+        public void ExplodeProjectile(Projectile p, Vector3 pos, bool mortar)
+        {
+            if (p.Dead) return;
+            float radius = Mathf.Max(p.SplashRadius, mortar ? 17f : 8f);
+            float centerDmg = mortar ? p.Damage : p.Damage;
+            float edgeDmg = p.SplashDamage > 0f && !mortar ? p.SplashDamage : p.Damage * 0.5f;
+            SplashAt(pos, radius, centerDmg, edgeDmg);
+            ExplosionFx(pos, Mathf.Max(6f, radius * 0.85f), 0.75f);
+            Audio.PlayRandom("sounds/effects/explosion3", "sounds/effects/explosion2", 0.6f);
+            Shake = Mathf.Max(Shake, mortar ? 0.4f : 0.8f);
+            KillProjectile(p);
+        }
+
+        public void SplashAt(Vector3 pos, float radius, float centerDmg, float edgeDmg)
+        {
+            foreach (var e in Enemies)
+            {
+                if (!e.Targetable) continue;
+                float dx = e.Pos.X - pos.X, dz = e.Pos.Z - pos.Z;
+                float d = MathF.Sqrt(dx * dx + dz * dz);
+                if (d > radius + e.Radius * 0.5f) continue;
+                float dmg = d <= radius * 0.5f ? centerDmg : Mathf.Lerp(centerDmg, edgeDmg, Mathf.Clamp((d - radius * 0.5f) / Mathf.Max(0.1f, radius * 0.5f), 0f, 1f));
+                e.Hit(dmg, this);
+            }
+            if (Boss != null && !Boss.Defeated)
+            {
+                foreach (var part in Boss.Parts)
+                {
+                    if (!part.Alive) continue;
+                    Vector3 wp = part.WorldPos;
+                    float dx = wp.X - pos.X, dz = wp.Z - pos.Z;
+                    float d = MathF.Sqrt(dx * dx + dz * dz);
+                    if (d > radius + part.Radius) continue;
+                    float dmg = Mathf.Clamp((d - part.Radius) / radius, 0f, 1f) <= 0.5f ? centerDmg : Mathf.Lerp(centerDmg, edgeDmg, Mathf.Clamp(((d - part.Radius) - radius * 0.5f) / Mathf.Max(0.1f, radius * 0.5f), 0f, 1f));
+                    Boss.HitPart(part, dmg, this);
+                }
+            }
+        }
+
+        private float LimitByTerrain(Vector3 from, Vector3 dir, float range)
+        {
+            for (float d = 2f; d <= range; d += 2f)
+            {
+                float x = from.X + dir.X * d, z = from.Z + dir.Z * d;
+                if (x < 0f || x > Map.WorldWidth || z < 0f || z > Map.WorldHeight || Map.TerrainBlocks(x, z, Map.PlayHeight)) return Mathf.Max(0f, d - 1f);
+            }
+            return range;
+        }
+
+        public void FireRail(Vector3 from, Vector3 dir, float damage, ItemDef item)
+        {
+            float range = LimitByTerrain(from, dir, 135f);
+            Vector3 end = from + dir * range;
+            bool hitAny = false;
+            foreach (var e in Enemies)
+            {
+                if (!e.Targetable) continue;
+                Vector3 to = e.Pos - from;
+                float t = to.X * dir.X + to.Z * dir.Z;
+                if (t < 0f || t > range) continue;
+                Vector3 closest = from + dir * t;
+                float dx = e.Pos.X - closest.X, dz = e.Pos.Z - closest.Z;
+                float r = e.Radius + 1.8f;
+                if (dx * dx + dz * dz <= r * r)
+                {
+                    e.Hit(damage, this);
+                    ExplosionFx(e.Pos, 3f, 0.35f);
+                    hitAny = true;
+                }
+            }
+            if (Boss != null && !Boss.Defeated)
+            {
+                for (float t = 2f; t <= range; t += 3f)
+                {
+                    var part = Boss.HitTest(from + dir * t, 2f);
+                    if (part != null)
+                    {
+                        Boss.HitPart(part, damage, this);
+                        ExplosionFx(from + dir * t, 4f, 0.4f);
+                        hitAny = true;
+                        break;
+                    }
+                }
+            }
+            SpawnBeam(from, end, new Color(0.65f, 0.9f, 1f), 0.28f, 0.55f);
+            SpawnBeam(from, end, new Color(1f, 1f, 1f), 0.22f, 0.22f);
+            Shake = Mathf.Max(Shake, hitAny ? 0.5f : 0.25f);
+        }
+
+        public bool BeamTick(Vector3 from, Vector3 dir, float range, float coneDeg, float damage, Color color, bool pierce)
+        {
+            float maxRange = LimitByTerrain(from, dir, range);
+            bool hitAny = false;
+            Vector3 end = from + dir * maxRange;
+
+            if (pierce)
+            {
+                float nearest = maxRange;
+                foreach (var e in Enemies)
+                {
+                    if (!e.Targetable) continue;
+                    Vector3 to = e.Pos - from;
+                    float t = to.X * dir.X + to.Z * dir.Z;
+                    if (t < 0f || t > maxRange) continue;
+                    Vector3 closest = from + dir * t;
+                    float dx = e.Pos.X - closest.X, dz = e.Pos.Z - closest.Z;
+                    float r = e.Radius + 1.5f;
+                    if (dx * dx + dz * dz <= r * r)
+                    {
+                        e.Hit(damage, this);
+                        hitAny = true;
+                        nearest = Mathf.Min(nearest, t);
+                    }
+                }
+                if (Boss != null && !Boss.Defeated)
+                {
+                    for (float t = 2f; t <= maxRange; t += 3f)
+                    {
+                        var part = Boss.HitTest(from + dir * t, 1.5f);
+                        if (part != null)
+                        {
+                            Boss.HitPart(part, damage, this);
+                            hitAny = true;
+                            nearest = Mathf.Min(nearest, t);
+                            break;
+                        }
+                    }
+                }
+                end = from + dir * Mathf.Max(4f, nearest);
+            }
+            else
+            {
+                float cosCone = MathF.Cos(Mathf.DegToRad(coneDeg));
+                float bestT = float.MaxValue;
+                object best = null;
+                Vector3 bestPos = Vector3.Zero;
+                foreach (var e in Enemies)
+                {
+                    if (!e.Targetable) continue;
+                    Vector3 to = e.Pos - from;
+                    float dist = MathF.Sqrt(to.X * to.X + to.Z * to.Z);
+                    if (dist < 1f || dist > maxRange) continue;
+                    float dot = (to.X * dir.X + to.Z * dir.Z) / dist;
+                    if (dot < cosCone && dist > e.Radius + 4f) continue;
+                    float t = to.X * dir.X + to.Z * dir.Z;
+                    if (t < bestT) { bestT = t; best = e; bestPos = e.Pos; }
+                }
+                if (Boss != null && !Boss.Defeated)
+                {
+                    foreach (var part in Boss.Parts)
+                    {
+                        if (!part.Alive) continue;
+                        Vector3 wp = part.WorldPos;
+                        Vector3 to = wp - from;
+                        float dist = MathF.Sqrt(to.X * to.X + to.Z * to.Z);
+                        if (dist < 1f || dist > maxRange) continue;
+                        float dot = (to.X * dir.X + to.Z * dir.Z) / dist;
+                        if (dot < cosCone && dist > part.Radius + 6f) continue;
+                        float t = to.X * dir.X + to.Z * dir.Z;
+                        if (t < bestT) { bestT = t; best = part; bestPos = wp; }
+                    }
+                }
+                if (best != null)
+                {
+                    end = bestPos;
+                    hitAny = true;
+                    if (best is EnemyAI en) en.Hit(damage, this);
+                    else if (best is BossController.Part bp) Boss.HitPart(bp, damage, this);
+                    if (GD.Randf() < 0.3f) ExplosionFx(bestPos, 1.4f, 0.18f);
+                }
+            }
+            SpawnBeam(from, end, color, 0.075f, 0.4f);
+            return hitAny;
+        }
+
+        public void PlayerAreaBlast(Vector3 pos, float radius, float damage, ItemDef item)
+        {
+            SplashAt(pos, radius, damage, damage * 0.6f);
+            SpawnRing(pos, radius, new Color(1f, 0.45f, 1f), 0.5f);
+            ExplosionFx(pos, radius * 0.55f, 0.55f);
+        }
+
+        // ------------------------------------------------------------------ pickups / resources / triggers / bays
+
+        private void UpdatePickups(float dt)
+        {
+            foreach (var p in Pickups)
+            {
+                if (p.Collected) continue;
+                p.Update(this, dt);
+                if (Player.IsDead) continue;
+                float dx = Player.Pos.X - p.Pos.X, dz = Player.Pos.Z - p.Pos.Z;
+                if (dx * dx + dz * dz < 7.5f * 7.5f)
+                {
+                    CollectPickup(p);
+                }
+            }
+        }
+
+        private void CollectPickup(Pickup p)
+        {
+            p.Collected = true;
+            if (p.Node != null) p.Node.Visible = false;
+            ExplosionFx(p.Pos, 3.4f, 0.45f);
+            CollectFlash = 1f;
+            Audio.Play("sounds/bay/beep2", 0.55f, 0.05f);
+            switch (p.Desc)
+            {
+                case "Key1": Flags |= 1; Notify("Key card Alpha collected."); break;
+                case "Key2": Flags |= 2; Notify("Key card Beta collected."); break;
+                case "Key3": Flags |= 4; Notify("Key card Gamma collected."); break;
+                case "Hull2": Unlock(602); break;
+                case "Hull3": Unlock(603); break;
+                case "Hull4": Unlock(604); break;
+                case "Engine3": Unlock(503); break;
+                case "Engine4": Unlock(504); break;
+                case "FusionDrop": Unlock(102); break;
+                case "Power1": Player.Mana = Mathf.Min(Player.MaxMana, Player.Mana + 200f); Notify("Power cell absorbed (+200 energy)."); break;
+                case "Power2": Player.Mana = Mathf.Min(Player.MaxMana, Player.Mana + 250f); Notify("Power cell absorbed (+250 energy)."); break;
+                case "Techno1": Stash += 150; Notify("Alien techno artifact collected (+150 Malidium)."); break;
+                case "Canister": Stash += 250; Notify("Malidium canister collected (+250 Malidium)."); break;
+                case "explosives": Stash += 150; Notify("Explosives cache collected (+150 Malidium)."); break;
+                case "abandonedprocessor": Stash += 500; Notify("Abandoned processor recovered (+500 Malidium)."); break;
+                default: Notify("Pickup collected: " + p.Desc); break;
+            }
+            ExplosionFx2(p.Pos);
+        }
+
+        private void ExplosionFx2(Vector3 pos)
+        {
+            SpawnRing(pos, 9f, new Color(1f, 0.9f, 0.4f), 0.4f);
+        }
+
+        private void UpdateResources(float dt)
+        {
+            _resourceSoundCd -= dt;
+            foreach (var r in Resources)
+            {
+                if (r.Amount <= 0f) continue;
+                r.Update(this, dt);
+                if (Player.IsDead) continue;
+                float dx = Player.Pos.X - r.Pos.X, dz = Player.Pos.Z - r.Pos.Z;
+                float rr = r.Radius + 6f;
+                if (dx * dx + dz * dz > rr * rr) continue;
+                float take = Mathf.Min(r.Amount, 26f * dt);
+                float room = Player.CargoCapacity - Player.Cargo;
+                if (room <= 0.01f)
+                {
+                    if (CargoFullNoticeCd <= 0f)
+                    {
+                        CargoFullNoticeCd = 4f;
+                        Notify("Cargo hold full. Dock at a Repair Bay to bank your Malidium.");
+                    }
+                    continue;
+                }
+                take = Mathf.Min(take, room);
+                r.Amount -= take;
+                Player.Cargo += take;
+                if (_resourceSoundCd <= 0f)
+                {
+                    _resourceSoundCd = 0.85f;
+                    Audio.Play("sounds/world/abandoned/drip", 0.2f, 0.2f);
+                }
+            }
+        }
+
+        private void UpdateTriggers(float dt)
+        {
+            foreach (var t in Triggers)
+            {
+                if (t.Fired || !t.Enabled) continue;
+                if (Player.IsDead) continue;
+                float dx = Player.Pos.X - t.Pos.X, dz = Player.Pos.Z - t.Pos.Z;
+                float minR = t.Action == TriggerZone.ActEndLevel || t.Action == TriggerZone.ActScriptedSeq ? 11f : 6f;
+                float r = Mathf.Max(minR, t.Range);
+                if (dx * dx + dz * dz > r * r) continue;
+                FireTrigger(t);
+            }
+        }
+
+        private void FireTrigger(TriggerZone t)
+        {
+            bool ignoreFlags = t.Action == TriggerZone.ActEndLevel || t.Action == TriggerZone.ActScriptedSeq;
+            if (!ignoreFlags)
+            {
+                if (t.ReqFlags != 0 && (Flags & t.ReqFlags) != t.ReqFlags) return;
+                if ((Flags & t.ExclFlags) != 0) return;
+            }
+            if (t.Action == TriggerZone.ActScriptedSeq)
+            {
+                if (Boss != null && !Boss.Defeated)
+                {
+                    if (_bossGuardCd <= 0f)
+                    {
+                        _bossGuardCd = 4f;
+                        Notify("The IceBug still guards the launch pads. Destroy it first!");
+                    }
+                    return;
+                }
+                if (t.UseOnce) t.Fired = true;
+                TriggerVictory();
+                return;
+            }
+            if (t.UseOnce) t.Fired = true;
+            Flags |= t.GiveFlags;
+            switch (t.Action)
+            {
+                case TriggerZone.ActEndLevel:
+                    EndLevelTransition(t.Name);
+                    break;
+                case TriggerZone.ActBriefing:
+                {
+                    string text = Scripts.Msg(t.Msg);
+                    if (string.IsNullOrEmpty(text)) text = t.Msg;
+                    ShowBriefing(text, t.MsgTime > 0f ? t.MsgTime : 5f);
+                    break;
+                }
+                case TriggerZone.ActBindSpawn:
+                {
+                    Vector3 rp = t.Pos;
+                    if (MathF.Abs(t.VecX) > 0.01f || MathF.Abs(t.VecZ) > 0.01f) rp = new Vector3(t.VecX, Map.PlayHeight, t.VecZ);
+                    SpawnPoint = new Vector3(rp.X, Map.PlayHeight, rp.Z);
+                    RespawnHeading = Player.Heading;
+                    Player.RespawnPoint = SpawnPoint;
+                    Player.RespawnHeading = RespawnHeading;
+                    Notify("Spawn point updated.");
+                    break;
+                }
+                case TriggerZone.ActUnlockItem:
+                {
+                    int itemId = (int)MathF.Round(t.MsgTime);
+                    Unlock(itemId);
+                    break;
+                }
+                case TriggerZone.ActGiveItem:
+                    GiveItem(t.MiscInt);
+                    break;
+                case TriggerZone.ActGiveFlags:
+                    break;
+                case TriggerZone.ActUberTrigger:
+                    foreach (var other in Triggers)
+                    {
+                        if (other != t && other.Src != null && other.Src.Id == t.UberLink) other.Enabled = true;
+                    }
+                    break;
+                // door/camera/audio triggers are skipped in this port
+            }
+        }
+
+        public void GiveItem(int itemId)
+        {
+            var item = Items.Get(itemId);
+            if (item == null) return;
+            Unlock(itemId);
+            if (item.IsPrimary)
+            {
+                for (int i = 0; i < 4; i++)
+                {
+                    if (Player.Primary[i] == 0 && PlayerController.IsAllowedSlot(i, Player.GunSlots))
+                    {
+                        Player.Primary[i] = itemId;
+                        Player.PrimaryEnabled[i] = true;
+                        Player.Owned.Add(itemId);
+                        Player.RebuildMounts(this);
+                        Notify("Received: " + item.Name + " (installed in slot " + (i + 1) + ").");
+                        return;
+                    }
+                }
+            }
+            if (item.IsSecondary)
+            {
+                for (int i = 0; i < 3; i++)
+                {
+                    if (Player.Secondary[i].ItemId == itemId)
+                    {
+                        Player.Secondary[i].Ammo += 10;
+                        Player.Owned.Add(itemId);
+                        Notify("Received: " + item.Name + " (+10 rounds).");
+                        return;
+                    }
+                }
+                for (int i = 0; i < 3; i++)
+                {
+                    if (Player.Secondary[i].ItemId == 0)
+                    {
+                        Player.Secondary[i].ItemId = itemId;
+                        Player.Secondary[i].Ammo = 10;
+                        Player.SecondaryIdx = i;
+                        Player.Owned.Add(itemId);
+                        Notify("Received: " + item.Name + " (10 rounds).");
+                        return;
+                    }
+                }
+            }
+            Player.Owned.Add(itemId);
+            Notify("Received: " + item.Name + ".");
+        }
+
+        private void UpdateBays(float dt)
+        {
+            if (_dockCooldown > 0f || Player.IsDead) return;
+            foreach (var bay in Bays)
+            {
+                float dx = Player.Pos.X - bay.Pos.X, dz = Player.Pos.Z - bay.Pos.Z;
+                if (dx * dx + dz * dz <= bay.Radius * bay.Radius)
+                {
+                    DockAtBay(bay);
+                    break;
+                }
+            }
+        }
+
+        private void DockAtBay(RepairBayPad bay)
+        {
+            _currentBay = bay;
+            State = GameState.RepairBay;
+            Player.CurSpeed = 0f;
+            Player.Velocity = Vector3.Zero;
+            Player.Bank = 0f;
+            LastBanked = Mathf.Floor(Player.Cargo);
+            Stash += (int)LastBanked;
+            Player.Cargo = 0f;
+
+            float missingHull = Mathf.Max(0f, Player.MaxHull - Player.Hull);
+            float missingShield = Mathf.Max(0f, Player.MaxShield - Player.Shield);
+            LastRepairCost = 0f; // repairs are free at the bay, like the original station dock
+            Player.RecomputeStats(this, true);
+            Player.Pos = new Vector3(bay.Pos.X, Map.PlayHeight, bay.Pos.Z + 0.01f);
+            Player.Heading = bay.BayRotation;
+            BayNotice = "";
+            BayNoticeTimer = 0f;
+            BayUi.Open();
+            Audio.Play("sounds/base/startup", 0.6f, 0.03f);
+            Audio.Play("sounds/bay/menu", 0.5f);
+            GD.Print($"[DarkOrbit] Docked. banked={LastBanked} stash={Stash} hull={Player.Hull}/{Player.MaxHull} shield={Player.Shield}/{Player.MaxShield}");
+        }
+
+        private void UpdateRepairBayFrame(float dt)
+        {
+            GameTime += dt;
+            TimePlayed += dt;
+            BayNoticeTimer -= dt;
+            if (BayNoticeTimer <= 0f) BayNotice = "";
+            Player.UpdateVisuals(this, 0f);
+            BayUi.UpdateBay(dt);
+        }
+
+        public void BaySay(string text, float seconds = 3f)
+        {
+            BayNotice = text;
+            BayNoticeTimer = seconds;
+        }
+
+        public void LeaveRepairBay()
+        {
+            if (State != GameState.RepairBay) return;
+            var bay = _currentBay;
+            State = GameState.Playing;
+            BayUi.Close();
+            NameEntryReset();
+            if (bay != null)
+            {
+                float r = Mathf.DegToRad(bay.BayRotation);
+                Vector3 fwd = new Vector3(Mathf.Sin(r), 0f, Mathf.Cos(r));
+                Vector3 outPos = bay.Pos + fwd * (bay.Radius + 10f);
+                outPos.X = Mathf.Clamp(outPos.X, 8f, Map.WorldWidth - 8f);
+                outPos.Z = Mathf.Clamp(outPos.Z, 8f, Map.WorldHeight - 8f);
+                Player.Pos = new Vector3(outPos.X, Map.PlayHeight, outPos.Z);
+                Player.Heading = bay.BayRotation;
+                Player.CurSpeed = 0f;
+                Player.Velocity = Vector3.Zero;
+            }
+            _dockCooldown = 2.5f;
+            _camSnap = true;
+            Audio.Play("sounds/base/hydraulic", 0.6f, 0.03f);
+            SaveGame();
+        }
+
+        // ------------------------------------------------------------------ shop
+
+        public int PriceOf(ItemDef item)
+        {
+            return item == null ? 0 : Mathf.RoundToInt(item.Cost);
+        }
+
+        public bool IsOwned(int itemId) => Player.Owned.Contains(itemId);
+
+        public bool CanBuy(int itemId)
+        {
+            var item = Items.Get(itemId);
+            if (item == null) return false;
+            if (!Player.Unlocked.Contains(itemId)) return false;
+            if (item.IsSecondary)
+            {
+                return IsOwned(itemId) ? Stash >= PriceOf(item) : Stash >= PriceOf(item);
+            }
+            if (IsOwned(itemId)) return false;
+            return Stash >= PriceOf(item);
+        }
+
+        public bool BuyItem(int itemId)
+        {
+            var item = Items.Get(itemId);
+            if (item == null || !Player.Unlocked.Contains(itemId)) return false;
+            int price = PriceOf(item);
+            if (item.IsSecondary)
+            {
+                if (Stash < price) { Audio.Play("sounds/bay/menudown", 0.5f); BaySay("Not enough Malidium."); return false; }
+                Stash -= price;
+                if (IsOwned(itemId))
+                {
+                    for (int i = 0; i < 3; i++)
+                    {
+                        if (Player.Secondary[i].ItemId == itemId)
+                        {
+                            Player.Secondary[i].Ammo += 10;
+                            Player.SecondaryIdx = i;
+                            Audio.Play("sounds/bay/menuup", 0.55f);
+                            BaySay("Loaded 10 rounds of " + item.Name + ".");
+                            return true;
+                        }
+                    }
+                }
+                Player.Owned.Add(itemId);
+                int slot = -1;
+                for (int i = 0; i < 3; i++) if (Player.Secondary[i].ItemId == 0) { slot = i; break; }
+                if (slot < 0) slot = Player.SecondaryIdx;
+                Player.Secondary[slot].ItemId = itemId;
+                Player.Secondary[slot].Ammo = 10;
+                Player.SecondaryIdx = slot;
+                Audio.Play("sounds/bay/menuup", 0.55f);
+                BaySay("Bought " + item.Name + " (10 rounds).");
+                return true;
+            }
+            if (IsOwned(itemId)) return false;
+            if (Stash < price) { Audio.Play("sounds/bay/menudown", 0.5f); BaySay("Not enough Malidium."); return false; }
+            Stash -= price;
+            Player.Owned.Add(itemId);
+            if (item.IsCargo)
+            {
+                Player.CargoBonus += Mathf.RoundToInt(item.Res > 0f ? item.Res : 50f);
+            }
+            else if (item.IsPrimary)
+            {
+                for (int i = 0; i < 4; i++)
+                {
+                    if (Player.Primary[i] == 0 && PlayerController.IsAllowedSlot(i, Player.GunSlots))
+                    {
+                        Player.Primary[i] = itemId;
+                        Player.PrimaryEnabled[i] = true;
+                        break;
+                    }
+                }
+                Player.RebuildMounts(this);
+            }
+            else if (item.IsShield)
+            {
+                Player.ShieldId = itemId;
+                Player.RecomputeStats(this, false);
+            }
+            else if (item.IsEngine)
+            {
+                Player.EngineId = itemId;
+                Player.RecomputeStats(this, false);
+            }
+            else if (item.IsHull)
+            {
+                Player.HullId = itemId;
+                Player.RecomputeStats(this, false);
+                Player.RebuildVisuals(this);
+            }
+            Audio.Play("sounds/bay/menuup", 0.55f);
+            BaySay("Bought " + item.Name + ".");
+            return true;
+        }
+
+        public bool EquipPrimary(int slot, int itemId)
+        {
+            if (slot < 0 || slot > 3) return false;
+            var item = Items.Get(itemId);
+            if (item == null || !item.IsPrimary || !IsOwned(itemId)) return false;
+            if (!PlayerController.IsAllowedSlot(slot, Player.GunSlots)) { Audio.Play("sounds/bay/menudown", 0.5f); BaySay("This hull has no mount for slot " + (slot + 1) + "."); return false; }
+            Player.Primary[slot] = itemId;
+            Player.PrimaryEnabled[slot] = true;
+            Player.RebuildMounts(this);
+            Audio.Play("sounds/bay/beep3", 0.5f);
+            BaySay(item.Name + " installed in slot " + (slot + 1) + ".");
+            return true;
+        }
+
+        public bool UnequipPrimary(int slot)
+        {
+            if (slot < 0 || slot > 3) return false;
+            if (slot == 0) { Audio.Play("sounds/bay/menudown", 0.5f); BaySay("Slot 1 cannot be empty."); return false; }
+            Player.Primary[slot] = 0;
+            Player.RebuildMounts(this);
+            Audio.Play("sounds/bay/beep", 0.5f);
+            return true;
+        }
+
+        public bool EquipSecondary(int idx, int itemId)
+        {
+            if (idx < 0 || idx > 2) return false;
+            var item = Items.Get(itemId);
+            if (item == null || !item.IsSecondary || !IsOwned(itemId)) return false;
+            for (int i = 0; i < 3; i++)
+            {
+                if (i != idx && Player.Secondary[i].ItemId == itemId)
+                {
+                    // swap the loaded launcher into the requested slot
+                    var tmp = Player.Secondary[idx];
+                    Player.Secondary[idx] = Player.Secondary[i];
+                    Player.Secondary[i] = tmp;
+                    Player.SecondaryIdx = idx;
+                    Audio.Play("sounds/bay/beep3", 0.5f);
+                    BaySay(item.Name + " moved to secondary slot " + (idx + 1) + ".");
+                    return true;
+                }
+            }
+            Player.Secondary[idx] = new SecondarySlotData { ItemId = itemId, Ammo = 0 };
+            Player.SecondaryIdx = idx;
+            Audio.Play("sounds/bay/beep3", 0.5f);
+            BaySay(item.Name + " loaded in secondary slot " + (idx + 1) + ".");
+            return true;
+        }
+
+        public bool EquipShield(int itemId)
+        {
+            var item = Items.Get(itemId);
+            if (item == null || !item.IsShield || !IsOwned(itemId)) return false;
+            if (itemId == 400) { Audio.Play("sounds/bay/menudown", 0.5f); BaySay("The empty shield mount cannot be installed."); return false; }
+            Player.ShieldId = itemId;
+            Player.RecomputeStats(this, false);
+            Audio.Play("sounds/bay/beep3", 0.5f);
+            BaySay(item.Name + " installed.");
+            return true;
+        }
+
+        public bool EquipEngine(int itemId)
+        {
+            var item = Items.Get(itemId);
+            if (item == null || !item.IsEngine || !IsOwned(itemId)) return false;
+            Player.EngineId = itemId;
+            Player.RecomputeStats(this, false);
+            Audio.Play("sounds/bay/beep3", 0.5f);
+            BaySay(item.Name + " installed.");
+            return true;
+        }
+
+        public bool EquipHull(int itemId)
+        {
+            var item = Items.Get(itemId);
+            if (item == null || !item.IsHull || !IsOwned(itemId)) return false;
+            Player.HullId = itemId;
+            Player.RecomputeStats(this, false);
+            Player.RebuildVisuals(this);
+            Audio.Play("sounds/bay/beep3", 0.5f);
+            BaySay(item.Name + " installed.");
+            return true;
+        }
+
+        // ------------------------------------------------------------------ fx
+
+        public void ExplosionFx(Vector3 pos, float size, float life = 0.7f)
+        {
+            string texName = size >= 9f ? "art/effects/exp3_image" : size >= 4.5f ? "art/effects/exp2_image" : "art/effects/exp1_image";
+            Texture2D tex = Assets.Texture(texName);
+            var mat = Models.Mat(tex, new Color(1f, 1f, 1f, 1f), 1f, true, true, true, true, false);
+            mat.BlendMode = BaseMaterial3D.BlendModeEnum.Add;
+            var node = new Node3D { Name = "Explosion", Position = pos + new Vector3(0f, 1.2f, 0f) };
+            FxRoot.AddChild(node);
+            var quad = Models.Part(node, new QuadMesh { Size = new Vector2(1f, 1f) }, Vector3.Zero, mat);
+            quad.Name = "Quad";
+            float baseScale = size * 2.2f;
+            node.Scale = Vector3.One * baseScale * 0.4f;
+            _fx.Add(new FxItem { Node = node, Mat = mat, Age = 0f, Life = Mathf.Max(0.12f, life), BaseScale = baseScale, Grow = 0.6f, Color = Colors.White, Alpha = 1f, Explosion = true });
+        }
+
+        public void SpawnBeam(Vector3 a, Vector3 b, Color color, float life = 0.08f, float thickness = 0.42f)
+        {
+            Vector3 d = b - a;
+            float len = d.Length();
+            if (len < 0.1f) return;
+            var mat = Models.Flat(new Color(color.R, color.G, color.B, 0.9f), true, true);
+            mat.BlendMode = BaseMaterial3D.BlendModeEnum.Add;
+            var mi = new MeshInstance3D { Name = "Beam", Mesh = new BoxMesh { Size = new Vector3(thickness, thickness, 1f) }, MaterialOverride = mat };
+            FxRoot.AddChild(mi);
+            mi.Scale = new Vector3(1f, 1f, len);
+            mi.LookAtFromPosition((a + b) * 0.5f, b, Vector3.Up);
+            _fx.Add(new FxItem { Node = mi, Mat = mat, Age = 0f, Life = Mathf.Max(0.03f, life), BaseScale = len, Color = color, Alpha = 0.9f, FadeOnly = true });
+        }
+
+        public void SpawnRing(Vector3 pos, float radius, Color color, float life)
+        {
+            var mat = Models.Flat(new Color(color.R, color.G, color.B, 0.7f), true, true);
+            mat.BlendMode = BaseMaterial3D.BlendModeEnum.Add;
+            var node = new Node3D { Name = "Ring", Position = pos + new Vector3(0f, 0.6f, 0f) };
+            FxRoot.AddChild(node);
+            Models.Part(node, new CylinderMesh { TopRadius = 1f, BottomRadius = 1f, Height = 0.06f, RadialSegments = 24, Rings = 1 }, Vector3.Zero, mat);
+            node.Scale = new Vector3(2f, 1f, 2f);
+            _fx.Add(new FxItem { Node = node, Mat = mat, Age = 0f, Life = Mathf.Max(0.1f, life), Color = color, Alpha = 0.7f, Ring = true, RingRadius = radius });
+        }
+
+        private void UpdateFx(float dt)
+        {
+            for (int i = _fx.Count - 1; i >= 0; i--)
+            {
+                var f = _fx[i];
+                if (f.Node == null || !IsInstanceValid(f.Node))
+                {
+                    _fx.RemoveAt(i);
+                    continue;
+                }
+                f.Age += dt;
+                float t = f.Age / f.Life;
+                if (t >= 1f)
+                {
+                    f.Node.QueueFree();
+                    _fx.RemoveAt(i);
+                    continue;
+                }
+                if (f.Ring)
+                {
+                    float s = Mathf.Lerp(2f, f.RingRadius, Mathf.Sqrt(t));
+                    f.Node.Scale = new Vector3(s, 1f, s);
+                }
+                else if (f.Explosion)
+                {
+                    float s = f.BaseScale * (0.45f + f.Grow * Mathf.Min(1f, t * 1.7f));
+                    f.Node.Scale = new Vector3(s, s, s);
+                }
+                if (f.Mat != null)
+                {
+                    float a;
+                    if (f.Explosion) a = (t < 0.12f ? t / 0.12f : 1f) * (1f - t) * 0.95f;
+                    else a = f.Alpha * (1f - t);
+                    f.Mat.AlbedoColor = new Color(f.Color.R, f.Color.G, f.Color.B, Mathf.Clamp(a, 0f, 1f));
+                }
+            }
+        }
+
+        private void UpdateDelayedFx(float dt)
+        {
+            for (int i = _delayedFx.Count - 1; i >= 0; i--)
+            {
+                var d = _delayedFx[i];
+                if (GameTime >= d.Time)
+                {
+                    ExplosionFx(d.Pos, d.Size, 0.8f);
+                    Audio.PlayRandom("sounds/effects/explosion1", "sounds/effects/explosion4", 0.55f);
+                    _delayedFx.RemoveAt(i);
+                }
+            }
+        }
+
+        public void QueueExplosion(Vector3 pos, float size, float delay)
+        {
+            _delayedFx.Add((GameTime + Mathf.Max(0.01f, delay), pos, size));
+        }
+
+        // ------------------------------------------------------------------ kill / death callbacks
+
+        public void OnEnemyKilled(EnemyAI e)
+        {
+            switch (e.KillCategory)
+            {
+                case 0: KillsFighter++; break;
+                case 1: KillsBonker++; break;
+                case 2: KillsHider++; break;
+                default: KillsTurret++; break;
+            }
+            TotalKills++;
+            float room = Player.CargoCapacity - Player.Cargo;
+            if (room > 0.01f)
+            {
+                float gain = Mathf.Min(room, e.DropResources);
+                Player.Cargo += gain;
+            }
+            float size = e.IsBossVariant ? 16f : Mathf.Clamp(e.Radius * 2.1f, 4.5f, 11f);
+            ExplosionFx(e.Pos, size, 0.75f);
+            ExplosionFx(e.Pos + new Vector3((GD.Randf() - 0.5f) * e.Radius, 0.5f, (GD.Randf() - 0.5f) * e.Radius), size * 0.6f, 0.55f);
+            if (e.IsBossVariant)
+            {
+                for (int k = 0; k < 5; k++)
+                    QueueExplosion(e.Pos + new Vector3((GD.Randf() - 0.5f) * 16f, 0f, (GD.Randf() - 0.5f) * 16f), 8f + GD.Randf() * 6f, 0.15f + k * 0.16f);
+                Shake = Mathf.Max(Shake, 1.2f);
+            }
+            else
+            {
+                Shake = Mathf.Max(Shake, 0.22f + e.Radius * 0.015f);
+            }
+            if (e.Def != null)
+            {
+                foreach (var kv in e.Def.Drops)
+                {
+                    if (kv.Key == "DroppedRes") continue;
+                    if (GD.Randf() < kv.Value) ApplyPowerup(kv.Key);
+                }
+            }
+            string s1 = e.Def != null ? e.Def.Sound("die") : null;
+            string s2 = e.Def != null ? e.Def.Sound("death") : null;
+            if (!string.IsNullOrEmpty(s1) || !string.IsNullOrEmpty(s2)) Audio.PlayRandom(s1, s2, 0.5f);
+            Audio.PlayRandom("sounds/effects/explosion" + (1 + (int)(GD.Randf() * 4f)), "", 0.45f);
+        }
+
+        /// <summary>Applies an enemy drop item (HealthPower1..3, EnergyPower1..3, ShieldPower1..3, FusionDrop, Techno2...).</summary>
+        public void ApplyPowerup(string name)
+        {
+            if (string.IsNullOrEmpty(name) || Player == null) return;
+            float amt = name.EndsWith("1") ? 1f : name.EndsWith("2") ? 2f : 3f;
+            if (name.StartsWith("HealthPower"))
+            {
+                float heal = amt == 1f ? 35f : amt == 2f ? 70f : 120f;
+                Player.Hull = Mathf.Min(Player.MaxHull, Player.Hull + heal);
+                Notify("Hull power-up (+" + heal.ToString("0") + " hull).");
+            }
+            else if (name.StartsWith("EnergyPower"))
+            {
+                float e = amt == 1f ? 100f : amt == 2f ? 200f : 400f;
+                Player.Mana = Mathf.Min(Player.MaxMana, Player.Mana + e);
+                Notify("Energy power-up (+" + e.ToString("0") + " energy).");
+            }
+            else if (name.StartsWith("ShieldPower"))
+            {
+                float sh = amt == 1f ? 30f : amt == 2f ? 60f : 120f;
+                Player.Shield = Mathf.Min(Player.MaxShield, Player.Shield + sh);
+                Notify("Shield power-up (+" + sh.ToString("0") + " shield).");
+            }
+            else if (name == "FusionDrop")
+            {
+                Unlock(102);
+                Notify("Fusion beam blueprint recovered!");
+            }
+            else if (name.StartsWith("Techno"))
+            {
+                Stash += 150;
+                Notify("Techno artifact recovered (+150 Malidium).");
+            }
+            else
+            {
+                return;
+            }
+            ExplosionFx(Player.Pos, 2.4f, 0.4f);
+            Audio.Play("sounds/effects/powerboost", 0.35f, 0.08f);
+        }
+
+        public void SpawnMinion(string desc, Vector3 pos, float hpMult, float dmgMult)
+        {
+            var def = Scripts.Obj(desc);
+            if (def == null || !IsEnemyDesc(desc, out var kind, out int tier)) return;
+            var fake = new MapObject { Name = desc, Position = new Vector3(pos.X, Map.PlayHeight, pos.Z), Rotation = new Vector3(0f, Player.Heading + 180f, 0f) };
+            fake.Data["itemDescriptor"] = desc;
+            float resMult = Level.ResScaler * Difficulty.ResScaler;
+            var e = new EnemyAI { Name = "Enemy_" + desc };
+            EntityRoot.AddChild(e);
+            e.Setup(this, fake, def, kind, tier, hpMult, dmgMult, resMult);
+            Enemies.Add(e);
+        }
+
+        public void OnBossDefeated()
+        {
+            BossDefeated = true;
+            TotalKills++;
+            Stash += 1000;
+            Vector3 bp = Boss != null ? Boss.Pos : Player.Pos;
+            for (int k = 0; k < 10; k++)
+                QueueExplosion(bp + new Vector3((GD.Randf() - 0.5f) * 44f, 0f, (GD.Randf() - 0.5f) * 44f), 12f + GD.Randf() * 10f, 0.12f * k);
+            Shake = 1.6f;
+            Audio.Play("sounds/nme/boss/death", 0.9f, 0.04f);
+            Audio.Play("sounds/effects/explosion2", 0.8f, 0.06f);
+            ShowBriefing("The IceBug is destroyed! The IceBug's hoard (+1000 Malidium) is yours. Fly to the polar launch pads and escape!", 7f);
+            Notify("IceBug destroyed!");
+            QueueExplosion(Player.Pos, 8f, 0.3f);
+        }
+
+        public void OnPlayerDied()
+        {
+            Deaths++;
+            ExplosionFx(Player.Pos, 15f, 1.2f);
+            for (int k = 0; k < 4; k++)
+                QueueExplosion(Player.Pos + new Vector3((GD.Randf() - 0.5f) * 9f, 0f, (GD.Randf() - 0.5f) * 9f), 6f + GD.Randf() * 4f, 0.1f + 0.14f * k);
+            Audio.Play("sounds/effects/explosion2", 0.85f, 0.05f);
+            Audio.Play("sounds/collision/hit4", 0.7f, 0.06f);
+            Shake = 1.3f;
+        }
+
+        // ------------------------------------------------------------------ save / load
+
+        private void WriteProgress(SaveData d)
+        {
+            d.Difficulty = DifficultyIndex;
+            d.LevelIndex = LevelIndex;
+            d.Stash = Stash;
+            d.HullResources = HullResources;
+            d.Flags = Flags;
+            d.KillsFighter = KillsFighter;
+            d.KillsBonker = KillsBonker;
+            d.KillsHider = KillsHider;
+            d.KillsTurret = KillsTurret;
+            d.Deaths = Deaths;
+            d.TotalKills = TotalKills;
+            d.TimePlayed = TimePlayed;
+            d.BossDefeated = BossDefeated;
+        }
+
+        private void ReadProgress(SaveData d, bool loadPlayer)
+        {
+            DifficultyIndex = Mathf.Clamp(d.Difficulty, 0, 3);
+            Stash = d.Stash;
+            HullResources = d.HullResources;
+            Flags = d.Flags;
+            KillsFighter = d.KillsFighter;
+            KillsBonker = d.KillsBonker;
+            KillsHider = d.KillsHider;
+            KillsTurret = d.KillsTurret;
+            Deaths = d.Deaths;
+            TotalKills = d.TotalKills;
+            TimePlayed = d.TimePlayed;
+            BossDefeated = d.BossDefeated;
+        }
+
+        private bool SaveGameInternal(bool victory)
+        {
+            if (Level == null || Map == null) return false;
+            var d = new SaveData();
+            WriteProgress(d);
+            Player.WriteSave(d);
+            bool ok = SaveSystem.Save(d);
+            GD.Print($"[DarkOrbit] Save {(ok ? "OK" : "FAILED")} -> {SaveSystem.SavePath} level={d.LevelIndex} stash={d.Stash} kills={d.TotalKills}");
+            return ok;
+        }
+
+        public bool SaveGame()
+        {
+            if (State == GameState.RepairBay || State == GameState.Paused || State == GameState.Playing)
+            {
+                return SaveGameInternal(false);
+            }
+            return false;
+        }
+
+        public bool SaveFromPause()
+        {
+            var d = new SaveData();
+            WriteProgress(d);
+            Player.WriteSave(d);
+            bool ok = SaveSystem.Save(d);
+            GD.Print($"[DarkOrbit] Save {(ok ? "OK" : "FAILED")} (pause) -> {SaveSystem.SavePath}");
+            return ok;
+        }
+
+        public bool LoadGame()
+        {
+            var d = SaveSystem.Load();
+            if (d == null) return false;
+            ResetNewGameDefaults();
+            ReadProgress(d, true);
+            MenuUi.Close();
+            BayUi.Close();
+            NameEntryReset();
+            LoadLevel(Mathf.Clamp(d.LevelIndex, 1, 5));
+            Player.ApplySave(d, this);
+            State = GameState.Playing;
+            _zoom = 1f;
+            _camSnap = true;
+            _dockCooldown = 1.5f;
+            ShowBriefing("Welcome back, pilot. Level: " + Level.Name, 3.5f);
+            GD.Print($"[DarkOrbit] Loaded save: level={LevelIndex} difficulty={DifficultyIndex} stash={Stash} hull={Player.Hull}/{Player.MaxHull}");
+            return true;
+        }
+    }
+}

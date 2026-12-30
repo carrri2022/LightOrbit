@@ -1,0 +1,1036 @@
+{
+ "abandonedprocessor.wt": {
+  "boundsMax": [
+   158.3529052734375,
+   404.27899169921875,
+   161.55079650878906
+  ],
+  "boundsMin": [
+   -216.767333984375,
+   -173.01246643066406,
+   -108.70198059082031
+  ],
+  "faces": 348,
+  "obj": "models/abandonedprocessor.obj",
+  "textures": [],
+  "verts": 871
+ },
+ "bosssteeldoor.wt": {
+  "boundsMax": [
+   238.81689453125,
+   28.835918426513672,
+   6.028306484222412
+  ],
+  "boundsMin": [
+   -26.460498809814453,
+   -0.11133967339992523,
+   -177.3539581298828
+  ],
+  "faces": 628,
+  "obj": "models/bosssteeldoor.obj",
+  "textures": [],
+  "verts": 579
+ },
+ "crystal.wt": {
+  "boundsMax": [
+   1.950443983078003,
+   2.382389783859253,
+   2.0211594104766846
+  ],
+  "boundsMin": [
+   -2.2478580474853516,
+   -1.3872617483139038,
+   -1.6690175533294678
+  ],
+  "faces": 78,
+  "obj": "models/crystal.obj",
+  "textures": [],
+  "verts": 174
+ },
+ "debris1.wt": {
+  "boundsMax": [
+   0.483087420463562,
+   0.20886337757110596,
+   0.5769786238670349
+  ],
+  "boundsMin": [
+   -0.6281391382217407,
+   -0.19618697464466095,
+   -0.6719839572906494
+  ],
+  "faces": 48,
+  "obj": "models/debris1.obj",
+  "textures": [],
+  "verts": 26
+ },
+ "debris2.wt": {
+  "boundsMax": [
+   0.7495678067207336,
+   0.24968616664409637,
+   0.7545298933982849
+  ],
+  "boundsMin": [
+   -0.7943485975265503,
+   -0.3787311315536499,
+   -0.6719838976860046
+  ],
+  "faces": 48,
+  "obj": "models/debris2.obj",
+  "textures": [],
+  "verts": 26
+ },
+ "debris3.wt": {
+  "boundsMax": [
+   0.14429843425750732,
+   0.09370920062065125,
+   0.12178383767604828
+  ],
+  "boundsMin": [
+   -0.1428561806678772,
+   -0.05057105794548988,
+   -0.14552900195121765
+  ],
+  "faces": 48,
+  "obj": "models/debris3.obj",
+  "textures": [],
+  "verts": 26
+ },
+ "effects/explosives.wt": {
+  "boundsMax": [
+   13.634330749511719,
+   8.046477317810059,
+   7.025660037994385
+  ],
+  "boundsMin": [
+   -14.069149017333984,
+   -7.706065654754639,
+   -3.2595791816711426
+  ],
+  "faces": 358,
+  "obj": "models/effects/explosives.obj",
+  "textures": [],
+  "verts": 711
+ },
+ "effects/spark_model.wt": {
+  "boundsMax": [
+   2.045638084411621,
+   2.0456383228302,
+   7.961758613586426
+  ],
+  "boundsMin": [
+   -2.045638084411621,
+   -2.0456383228302,
+   -8.067078590393066
+  ],
+  "faces": 8,
+  "obj": "models/effects/spark_model.obj",
+  "textures": [],
+  "verts": 16
+ },
+ "effects/vulcan_flame.wt": {
+  "boundsMax": [
+   -0.003564361250028014,
+   0.5000002980232239,
+   0.5000001192092896
+  ],
+  "boundsMin": [
+   -4.003566741943359,
+   -0.5,
+   -0.5000002384185791
+  ],
+  "faces": 16,
+  "obj": "models/effects/vulcan_flame.obj",
+  "textures": [],
+  "verts": 36
+ },
+ "fakewall.wt": {
+  "boundsMax": [
+   4.2504048347473145,
+   34.76400375366211,
+   22.27774429321289
+  ],
+  "boundsMin": [
+   -72.4774169921875,
+   -21.662649154663086,
+   -19.97919464111328
+  ],
+  "faces": 162,
+  "obj": "models/fakewall.obj",
+  "textures": [],
+  "verts": 390
+ },
+ "groundresource.wt": {
+  "boundsMax": [
+   3.5685062408447266,
+   1.8814845085144043,
+   3.689725399017334
+  ],
+  "boundsMin": [
+   -4.014737129211426,
+   -0.17059719562530518,
+   -3.662113666534424
+  ],
+  "faces": 312,
+  "obj": "models/groundresource.obj",
+  "textures": [],
+  "verts": 615
+ },
+ "icon_pbcross.wt": {
+  "boundsMax": [
+   2.9848501682281494,
+   2.922211170196533,
+   2.8959121704101562
+  ],
+  "boundsMin": [
+   -2.8069746494293213,
+   -2.8696129322052,
+   -2.8959121704101562
+  ],
+  "faces": 120,
+  "obj": "models/icon_pbcross.obj",
+  "textures": [],
+  "verts": 191
+ },
+ "icon_pbdot.wt": {
+  "boundsMax": [
+   2.9848501682281494,
+   2.922211170196533,
+   2.8959121704101562
+  ],
+  "boundsMin": [
+   -2.8069746494293213,
+   -2.8696129322052,
+   -2.8959121704101562
+  ],
+  "faces": 120,
+  "obj": "models/icon_pbdot.obj",
+  "textures": [],
+  "verts": 191
+ },
+ "icon_pbsemi.wt": {
+  "boundsMax": [
+   2.9848501682281494,
+   2.922211170196533,
+   2.8959121704101562
+  ],
+  "boundsMin": [
+   -2.8069746494293213,
+   -2.8696129322052,
+   -2.8959121704101562
+  ],
+  "faces": 120,
+  "obj": "models/icon_pbsemi.obj",
+  "textures": [],
+  "verts": 191
+ },
+ "lightarrow.wt": {
+  "boundsMax": [
+   1.2604267597198486,
+   0.9978842735290527,
+   -7.76402473449707
+  ],
+  "boundsMin": [
+   -1.26546311378479,
+   -0.9978837966918945,
+   -11.989577293395996
+  ],
+  "faces": 292,
+  "obj": "models/lightarrow.obj",
+  "textures": [],
+  "verts": 153
+ },
+ "pbcross.wt": {
+  "boundsMax": [
+   4.428322792053223,
+   3.9921650886535645,
+   0.5763006806373596
+  ],
+  "boundsMin": [
+   -4.420363426208496,
+   -3.9954657554626465,
+   -3.1319468021392822
+  ],
+  "faces": 12,
+  "obj": "models/pbcross.obj",
+  "textures": [],
+  "verts": 32
+ },
+ "pbcross2.wt": {
+  "boundsMax": [
+   4.428322792053223,
+   3.9921650886535645,
+   0.5763006806373596
+  ],
+  "boundsMin": [
+   -4.420363426208496,
+   -3.9954657554626465,
+   -3.1319468021392822
+  ],
+  "faces": 12,
+  "obj": "models/pbcross2.obj",
+  "textures": [],
+  "verts": 32
+ },
+ "pbdot.wt": {
+  "boundsMax": [
+   4.428322792053223,
+   3.9921650886535645,
+   0.5763006806373596
+  ],
+  "boundsMin": [
+   -4.420363426208496,
+   -3.9954657554626465,
+   -3.1319468021392822
+  ],
+  "faces": 12,
+  "obj": "models/pbdot.obj",
+  "textures": [],
+  "verts": 32
+ },
+ "pbdot2.wt": {
+  "boundsMax": [
+   4.428322792053223,
+   3.9921650886535645,
+   0.5763006806373596
+  ],
+  "boundsMin": [
+   -4.420363426208496,
+   -3.9954657554626465,
+   -3.1319468021392822
+  ],
+  "faces": 12,
+  "obj": "models/pbdot2.obj",
+  "textures": [],
+  "verts": 32
+ },
+ "pbsemi.wt": {
+  "boundsMax": [
+   4.428322792053223,
+   3.9921650886535645,
+   0.5763006806373596
+  ],
+  "boundsMin": [
+   -4.420363426208496,
+   -3.9954657554626465,
+   -3.1319468021392822
+  ],
+  "faces": 12,
+  "obj": "models/pbsemi.obj",
+  "textures": [],
+  "verts": 32
+ },
+ "pbsemi2.wt": {
+  "boundsMax": [
+   4.428322792053223,
+   3.9921650886535645,
+   0.5763006806373596
+  ],
+  "boundsMin": [
+   -4.420363426208496,
+   -3.9954657554626465,
+   -3.1319468021392822
+  ],
+  "faces": 12,
+  "obj": "models/pbsemi2.obj",
+  "textures": [],
+  "verts": 32
+ },
+ "pickupitems/aliencrystal.wt": {
+  "boundsMax": [
+   4.077189922332764,
+   7.658961296081543,
+   4.48897647857666
+  ],
+  "boundsMin": [
+   -4.3495306968688965,
+   -5.860031604766846,
+   -3.0748889446258545
+  ],
+  "faces": 74,
+  "obj": "models/pickupitems/aliencrystal.obj",
+  "textures": [],
+  "verts": 158
+ },
+ "pickupitems/alienfocusxtl.wt": {
+  "boundsMax": [
+   10.934362411499023,
+   5.474087238311768,
+   5.72762393951416
+  ],
+  "boundsMin": [
+   -10.452178955078125,
+   -5.171413898468018,
+   -5.748064994812012
+  ],
+  "faces": 88,
+  "obj": "models/pickupitems/alienfocusxtl.obj",
+  "textures": [],
+  "verts": 176
+ },
+ "pickupitems/canister.wt": {
+  "boundsMax": [
+   2.477440357208252,
+   2.678030252456665,
+   4.273176670074463
+  ],
+  "boundsMin": [
+   -2.4788923263549805,
+   -2.678413152694702,
+   -4.238905906677246
+  ],
+  "faces": 120,
+  "obj": "models/pickupitems/canister.obj",
+  "textures": [],
+  "verts": 206
+ },
+ "pickupitems/engine3pickup.wt": {
+  "boundsMax": [
+   0.944739043712616,
+   0.47407248616218567,
+   3.617917060852051
+  ],
+  "boundsMin": [
+   -1.109640121459961,
+   -1.6731642484664917,
+   0.6678640842437744
+  ],
+  "faces": 120,
+  "obj": "models/pickupitems/engine3pickup.obj",
+  "textures": [],
+  "verts": 207
+ },
+ "pickupitems/engine4pickup.wt": {
+  "boundsMax": [
+   4.103795051574707,
+   3.212934732437134,
+   4.360291481018066
+  ],
+  "boundsMin": [
+   -4.210107803344727,
+   -4.435971260070801,
+   -5.324267864227295
+  ],
+  "faces": 120,
+  "obj": "models/pickupitems/engine4pickup.obj",
+  "textures": [],
+  "verts": 273
+ },
+ "pickupitems/hellcannonpickup.wt": {
+  "boundsMax": [
+   0.11681277304887772,
+   0.20256467163562775,
+   -0.0510188527405262
+  ],
+  "boundsMin": [
+   -0.11692456156015396,
+   -0.20456017553806305,
+   -1.2891021966934204
+  ],
+  "faces": 72,
+  "obj": "models/pickupitems/hellcannonpickup.obj",
+  "textures": [],
+  "verts": 118
+ },
+ "pickupitems/key.wt": {
+  "boundsMax": [
+   3.736630916595459,
+   1.8534176349639893,
+   1.1703495979309082
+  ],
+  "boundsMin": [
+   -3.9046030044555664,
+   -1.4104605913162231,
+   -1.416617512702942
+  ],
+  "faces": 28,
+  "obj": "models/pickupitems/key.obj",
+  "textures": [],
+  "verts": 44
+ },
+ "pickupitems/power1.wt": {
+  "boundsMax": [
+   3.290377140045166,
+   3.3010125160217285,
+   4.96183443069458
+  ],
+  "boundsMin": [
+   -3.27746319770813,
+   -3.284729480743408,
+   -4.681107521057129
+  ],
+  "faces": 84,
+  "obj": "models/pickupitems/power1.obj",
+  "textures": [
+   "c:\\work\\gunstar\\powerups\\power1.bmp"
+  ],
+  "verts": 210
+ },
+ "pickupitems/power2.wt": {
+  "boundsMax": [
+   2.7138144969940186,
+   2.08347487449646,
+   2.8396127223968506
+  ],
+  "boundsMin": [
+   -2.6874496936798096,
+   -2.4464049339294434,
+   -2.8396127223968506
+  ],
+  "faces": 360,
+  "obj": "models/pickupitems/power2.obj",
+  "textures": [
+   "C:/WORK/GUNSTAR/pickupitems/power/POWER2.bmp"
+  ],
+  "verts": 948
+ },
+ "pickupitems/ship2pickup.wt": {
+  "boundsMax": [
+   449.1474914550781,
+   574.51513671875,
+   183.44407653808594
+  ],
+  "boundsMin": [
+   -366.24127197265625,
+   -613.1996459960938,
+   -228.4895477294922
+  ],
+  "faces": 716,
+  "obj": "models/pickupitems/ship2pickup.obj",
+  "textures": [],
+  "verts": 1281
+ },
+ "pickupitems/ship3pickup.wt": {
+  "boundsMax": [
+   4.796943187713623,
+   2.2993247509002686,
+   3.6954598426818848
+  ],
+  "boundsMin": [
+   -4.9484992027282715,
+   -0.7559877634048462,
+   -3.6081135272979736
+  ],
+  "faces": 294,
+  "obj": "models/pickupitems/ship3pickup.obj",
+  "textures": [],
+  "verts": 539
+ },
+ "pickupitems/ship4pickup.wt": {
+  "boundsMax": [
+   5.468889236450195,
+   3.052936553955078,
+   6.447075843811035
+  ],
+  "boundsMin": [
+   -5.468972206115723,
+   -5.730650424957275,
+   -6.049374580383301
+  ],
+  "faces": 327,
+  "obj": "models/pickupitems/ship4pickup.obj",
+  "textures": [],
+  "verts": 677
+ },
+ "pickupitems/techno.wt": {
+  "boundsMax": [
+   4.387163162231445,
+   5.664691925048828,
+   3.972289562225342
+  ],
+  "boundsMin": [
+   -4.683328151702881,
+   -5.114461421966553,
+   -3.928640604019165
+  ],
+  "faces": 198,
+  "obj": "models/pickupitems/techno.obj",
+  "textures": [],
+  "verts": 403
+ },
+ "pickupitems/techno2.wt": {
+  "boundsMax": [
+   4.61435079574585,
+   4.448791027069092,
+   3.351734161376953
+  ],
+  "boundsMin": [
+   -4.309786796569824,
+   -4.019503593444824,
+   -4.559136867523193
+  ],
+  "faces": 294,
+  "obj": "models/pickupitems/techno2.obj",
+  "textures": [
+   "C:/WORK/GUNSTAR/pickupitems/techno/TECHNO2.bmp"
+  ],
+  "verts": 705
+ },
+ "powerups/enginepowerup.wt": {
+  "boundsMax": [
+   1.315761923789978,
+   1.3974305391311646,
+   1.273047685623169
+  ],
+  "boundsMin": [
+   -1.3091111183166504,
+   -1.3653640747070312,
+   -1.2362825870513916
+  ],
+  "faces": 188,
+  "obj": "models/powerups/enginepowerup.obj",
+  "textures": [],
+  "verts": 176
+ },
+ "powerups/healthpowerup.wt": {
+  "boundsMax": [
+   1.315761923789978,
+   1.3974305391311646,
+   0.3037884831428528
+  ],
+  "boundsMin": [
+   -1.30911123752594,
+   -1.3653641939163208,
+   -0.3116054832935333
+  ],
+  "faces": 124,
+  "obj": "models/powerups/healthpowerup.obj",
+  "textures": [
+   "c:\\work\\gunstar\\tileeditor_art\\powerups\\powerups.bmp"
+  ],
+  "verts": 64
+ },
+ "powerups/shieldpowerup.wt": {
+  "boundsMax": [
+   1.315761685371399,
+   1.397430419921875,
+   0.6181941032409668
+  ],
+  "boundsMin": [
+   -1.3091109991073608,
+   -1.3653639554977417,
+   -0.6181941032409668
+  ],
+  "faces": 260,
+  "obj": "models/powerups/shieldpowerup.obj",
+  "textures": [],
+  "verts": 188
+ },
+ "rockspire0.wt": {
+  "boundsMax": [
+   12.956546783447266,
+   11.6097412109375,
+   10.758172035217285
+  ],
+  "boundsMin": [
+   -9.942031860351562,
+   -0.9447412490844727,
+   -10.758056640625
+  ],
+  "faces": 51,
+  "obj": "models/rockspire0.obj",
+  "textures": [],
+  "verts": 30
+ },
+ "rockspire1.wt": {
+  "boundsMax": [
+   1.6361174583435059,
+   4.404629707336426,
+   1.250867247581482
+  ],
+  "boundsMin": [
+   -1.9144595861434937,
+   -0.8061432838439941,
+   -1.279239296913147
+  ],
+  "faces": 48,
+  "obj": "models/rockspire1.obj",
+  "textures": [],
+  "verts": 26
+ },
+ "rockspire2.wt": {
+  "boundsMax": [
+   1.6290287971496582,
+   9.542623519897461,
+   1.250867247581482
+  ],
+  "boundsMin": [
+   -1.0856703519821167,
+   -0.688092052936554,
+   -1.2792390584945679
+  ],
+  "faces": 64,
+  "obj": "models/rockspire2.obj",
+  "textures": [],
+  "verts": 34
+ },
+ "rockspire3.wt": {
+  "boundsMax": [
+   1.379176139831543,
+   6.256433963775635,
+   0.7445399761199951
+  ],
+  "boundsMin": [
+   -1.3874951601028442,
+   -0.40957823395729065,
+   -2.014981746673584
+  ],
+  "faces": 76,
+  "obj": "models/rockspire3.obj",
+  "textures": [],
+  "verts": 40
+ },
+ "ships/weapons/beamlaser.wt": {
+  "boundsMax": [
+   0.18513336777687073,
+   0.06709057092666626,
+   0.3031632602214813
+  ],
+  "boundsMin": [
+   -0.24333250522613525,
+   -3.288224220275879,
+   -0.21689242124557495
+  ],
+  "faces": 132,
+  "obj": "models/ships/weapons/beamlaser.obj",
+  "textures": [],
+  "verts": 273
+ },
+ "ships/weapons/defender.wt": {
+  "boundsMax": [
+   12.746883392333984,
+   7.837075233459473,
+   5.902132987976074
+  ],
+  "boundsMin": [
+   -9.543266296386719,
+   -1.5302222967147827,
+   -5.602750301361084
+  ],
+  "faces": 286,
+  "obj": "models/ships/weapons/defender.obj",
+  "textures": [],
+  "verts": 237
+ },
+ "ships/weapons/drunken.wt": {
+  "boundsMax": [
+   0.2008666843175888,
+   0.16607549786567688,
+   0.5395587682723999
+  ],
+  "boundsMin": [
+   -0.1500391811132431,
+   -0.18247836828231812,
+   -0.7566629648208618
+  ],
+  "faces": 170,
+  "obj": "models/ships/weapons/drunken.obj",
+  "textures": [],
+  "verts": 363
+ },
+ "ships/weapons/lightninggun.wt": {
+  "boundsMax": [
+   0.6192506551742554,
+   0.028093278408050537,
+   0.6984683871269226
+  ],
+  "boundsMin": [
+   -0.790482223033905,
+   -2.9053499698638916,
+   -0.684197187423706
+  ],
+  "faces": 234,
+  "obj": "models/ships/weapons/lightninggun.obj",
+  "textures": [],
+  "verts": 249
+ },
+ "ships/weapons/m5.wt": {
+  "boundsMax": [
+   0.6667690277099609,
+   0.32895928621292114,
+   3.912426233291626
+  ],
+  "boundsMin": [
+   -0.6653356552124023,
+   -0.23600256443023682,
+   -0.8216702342033386
+  ],
+  "faces": 98,
+  "obj": "models/ships/weapons/m5.obj",
+  "textures": [],
+  "verts": 218
+ },
+ "ships/weapons/massdriver.wt": {
+  "boundsMax": [
+   0.36108165979385376,
+   0.6643931865692139,
+   -0.0020100658293813467
+  ],
+  "boundsMin": [
+   -0.3552812933921814,
+   -0.6035700440406799,
+   -2.1424460411071777
+  ],
+  "faces": 120,
+  "obj": "models/ships/weapons/massdriver.obj",
+  "textures": [],
+  "verts": 226
+ },
+ "ships/weapons/mine.wt": {
+  "boundsMax": [
+   0.7060599327087402,
+   0.6032872200012207,
+   0.8750148415565491
+  ],
+  "boundsMin": [
+   -0.7013475298881531,
+   -0.6514493227005005,
+   -0.9011940360069275
+  ],
+  "faces": 204,
+  "obj": "models/ships/weapons/mine.obj",
+  "textures": [],
+  "verts": 310
+ },
+ "ships/weapons/mortar.wt": {
+  "boundsMax": [
+   0.36199551820755005,
+   0.257961630821228,
+   1.8090741634368896
+  ],
+  "boundsMin": [
+   -0.37329837679862976,
+   -0.4246048927307129,
+   -0.0369410365819931
+  ],
+  "faces": 42,
+  "obj": "models/ships/weapons/mortar.obj",
+  "textures": [],
+  "verts": 98
+ },
+ "ships/weapons/nuke.wt": {
+  "boundsMax": [
+   2.532214403152466,
+   9.6375150680542,
+   2.483633518218994
+  ],
+  "boundsMin": [
+   -2.3718793392181396,
+   -8.01113224029541,
+   -2.4204607009887695
+  ],
+  "faces": 166,
+  "obj": "models/ships/weapons/nuke.obj",
+  "textures": [],
+  "verts": 271
+ },
+ "ships/weapons/plasmoid.wt": {
+  "boundsMax": [
+   0.4906412661075592,
+   -0.0019817946013063192,
+   0.3734422028064728
+  ],
+  "boundsMin": [
+   -0.45302364230155945,
+   -2.616279363632202,
+   -0.38327595591545105
+  ],
+  "faces": 98,
+  "obj": "models/ships/weapons/plasmoid.obj",
+  "textures": [],
+  "verts": 158
+ },
+ "ships/weapons/pulselaser.wt": {
+  "boundsMax": [
+   0.3999532163143158,
+   -0.010471580550074577,
+   0.31549909710884094
+  ],
+  "boundsMin": [
+   -0.4049026668071747,
+   -2.3728456497192383,
+   -0.30261650681495667
+  ],
+  "faces": 120,
+  "obj": "models/ships/weapons/pulselaser.obj",
+  "textures": [],
+  "verts": 172
+ },
+ "ships/weapons/stinger.wt": {
+  "boundsMax": [
+   9.789953231811523,
+   127.36882019042969,
+   16.950021743774414
+  ],
+  "boundsMin": [
+   -19.92519760131836,
+   -103.91826629638672,
+   -17.554046630859375
+  ],
+  "faces": 60,
+  "obj": "models/ships/weapons/stinger.obj",
+  "textures": [],
+  "verts": 95
+ },
+ "ships/weapons/swarmer.wt": {
+  "boundsMax": [
+   0.16842620074748993,
+   0.20646615326404572,
+   0.6446951627731323
+  ],
+  "boundsMin": [
+   -0.16520188748836517,
+   -0.10963132977485657,
+   -0.6757904291152954
+  ],
+  "faces": 60,
+  "obj": "models/ships/weapons/swarmer.obj",
+  "textures": [],
+  "verts": 95
+ },
+ "ships/weapons/ultraball.wt": {
+  "boundsMax": [
+   0.4150199890136719,
+   0.008155226707458496,
+   0.4361778199672699
+  ],
+  "boundsMin": [
+   -0.4208557903766632,
+   -1.3227763175964355,
+   -0.4427139163017273
+  ],
+  "faces": 216,
+  "obj": "models/ships/weapons/ultraball.obj",
+  "textures": [],
+  "verts": 316
+ },
+ "ships/weapons/ultraballbullet.wt": {
+  "boundsMax": [
+   5.1449809074401855,
+   5.1449809074401855,
+   5.1449809074401855
+  ],
+  "boundsMin": [
+   -5.1449809074401855,
+   -5.144980430603027,
+   -5.1449809074401855
+  ],
+  "faces": 120,
+  "obj": "models/ships/weapons/ultraballbullet.obj",
+  "textures": [],
+  "verts": 62
+ },
+ "ships/weapons/vulcan.wt": {
+  "boundsMax": [
+   0.1731170117855072,
+   -0.04362992197275162,
+   0.15068119764328003
+  ],
+  "boundsMin": [
+   -0.1748661994934082,
+   -1.101820945739746,
+   -0.15068112313747406
+  ],
+  "faces": 72,
+  "obj": "models/ships/weapons/vulcan.obj",
+  "textures": [],
+  "verts": 118
+ },
+ "sphere.wt": {
+  "boundsMax": [
+   2.3727996349334717,
+   2.6989686489105225,
+   2.5751585960388184
+  ],
+  "boundsMin": [
+   -2.508375644683838,
+   -2.108050584793091,
+   -2.457777976989746
+  ],
+  "faces": 54,
+  "obj": "models/sphere.obj",
+  "textures": [],
+  "verts": 29
+ },
+ "spire.wt": {
+  "boundsMax": [
+   7.159408092498779,
+   79.21945190429688,
+   9.800074577331543
+  ],
+  "boundsMin": [
+   -7.725915431976318,
+   -0.7774850130081177,
+   -4.92344331741333
+  ],
+  "faces": 148,
+  "obj": "models/spire.obj",
+  "textures": [
+   "C:\\WORK\\GUNSTAR\\tileeditor_art\\spire\\spire.bmp"
+  ],
+  "verts": 366
+ },
+ "spireblue.wt": {
+  "boundsMax": [
+   22.026330947875977,
+   68.43415069580078,
+   9.800074577331543
+  ],
+  "boundsMin": [
+   -29.002094268798828,
+   -1.1218427419662476,
+   -4.92344331741333
+  ],
+  "faces": 148,
+  "obj": "models/spireblue.obj",
+  "textures": [],
+  "verts": 437
+ },
+ "steeldoor.wt": {
+  "boundsMax": [
+   60.47669219970703,
+   20.427757263183594,
+   0.2483615279197693
+  ],
+  "boundsMin": [
+   -60.50564956665039,
+   -21.35344123840332,
+   -64.31935119628906
+  ],
+  "faces": 54,
+  "obj": "models/steeldoor.obj",
+  "textures": [],
+  "verts": 86
+ },
+ "steeldoorisr.wt": {
+  "boundsMax": [
+   27.12605857849121,
+   28.835918426513672,
+   6.0283074378967285
+  ],
+  "boundsMin": [
+   -27.126117706298828,
+   -0.11133822053670883,
+   -4.131998538970947
+  ],
+  "faces": 42,
+  "obj": "models/steeldoorisr.obj",
+  "textures": [],
+  "verts": 61
+ },
+ "steeldoorst.wt": {
+  "boundsMax": [
+   27.12605857849121,
+   28.835918426513672,
+   6.0283074378967285
+  ],
+  "boundsMin": [
+   -27.126117706298828,
+   -0.11133822053670883,
+   -4.131998538970947
+  ],
+  "faces": 42,
+  "obj": "models/steeldoorst.obj",
+  "textures": [],
+  "verts": 61
+ }
+}
