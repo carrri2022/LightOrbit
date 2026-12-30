@@ -324,13 +324,18 @@ namespace DarkOrbitPort.Core
                 string obj = part.ContainsKey("obj") ? part["obj"].AsString() : null;
                 string tex = part.ContainsKey("texture") ? part["texture"].AsString() : null;
                 string material = part.ContainsKey("material") ? part["material"].AsString() : "";
-                // BaseAlpha's BaseAlpha2/Catwalk sub-mesh is the giant outer hangar
-                // enclosure.  Omit it so the open-top cutaway station (floors, WallT
-                // walls, crates, gdoor, yellow pits and cyan platforms) stays visible
-                // at all times without painting a huge wall across the canyon.
-                if (sceneName.Equals("basealpha", StringComparison.OrdinalIgnoreCase) &&
-                    material.Equals("BaseAlpha2", StringComparison.OrdinalIgnoreCase))
-                    continue;
+                // Giant outer enclosure shells paint huge flat wall planes across the
+                // snow canyon while the open-top interior already carries the floor,
+                // walls, crates, doors, particles and platforms.  BaseAlpha uses the
+                // BaseAlpha2/Catwalk shell; ModBay and ModTransporter* use their huge
+                // Default/Catwalk room shell.  Omit those outer shells only.
+                bool outerShellPart =
+                    (sceneName.Equals("basealpha", StringComparison.OrdinalIgnoreCase) &&
+                     material.Equals("BaseAlpha2", StringComparison.OrdinalIgnoreCase)) ||
+                    (material.Equals("Catwalk", StringComparison.OrdinalIgnoreCase) &&
+                     (sceneName.Equals("modbay", StringComparison.OrdinalIgnoreCase) ||
+                      sceneName.StartsWith("modtransporter", StringComparison.OrdinalIgnoreCase)));
+                if (outerShellPart) continue;
                 // ModBay and ModTransporter keep their structural Catwalk shells
                 // (roof/canopy, arches, back walls) always visible.  Gate/tower/spawn
                 // interior shells stay hidden outside so they do not paint across

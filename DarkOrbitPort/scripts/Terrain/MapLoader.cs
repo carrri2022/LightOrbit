@@ -121,6 +121,38 @@ namespace DarkOrbitPort.Terrain
             return h <= -9000f ? 0f : h;
         }
 
+        /// <summary>Highest terrain height in a disc around (x,z), or -9999 when no terrain is visible there.</summary>
+        public float MaxTerrainAround(float x, float z, float radius, float step = 5f)
+        {
+            float best = -9999f;
+            int n = Math.Max(1, Mathf.CeilToInt(radius / step));
+            for (int ix = -n; ix <= n; ix++)
+            {
+                float dx = ix * step;
+                for (int iz = -n; iz <= n; iz++)
+                {
+                    float dz = iz * step;
+                    if (dx * dx + dz * dz > radius * radius) continue;
+                    float h = GetHeight(x + dx, z + dz);
+                    if (h > best) best = h;
+                }
+            }
+            return best;
+        }
+
+        /// <summary>
+        /// Raises a map object just enough that its local floor (localFloorY) sits at least
+        /// `clearance` above the highest terrain in its footprint, without lowering objects
+        /// that are already placed high enough by the map author.
+        /// </summary>
+        public float StructureY(MapObject o, float footprintRadius, float localFloorY, float clearance = 1f)
+        {
+            float y = o.Position.Y;
+            float ground = MaxTerrainAround(o.Position.X, o.Position.Z, footprintRadius);
+            if (ground > -9000f) y = MathF.Max(y, ground + clearance - localFloorY);
+            return y;
+        }
+
         /// <summary>True when terrain rises to the flight plane and blocks ships (port of the player death check).</summary>
         public bool TerrainBlocks(float x, float z, float altitude)
         {

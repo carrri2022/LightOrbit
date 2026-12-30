@@ -361,9 +361,10 @@ namespace DarkOrbitPort.UI
             }
             if (_mmSrc == null || _mmImg == null) return;
             if (Gm.LevelIndex == 2) return;
-            float ww = Mathf.Max(1f, Gm.Map.WorldWidth), wh = Mathf.Max(1f, Gm.Map.WorldHeight);
-            int px = Mathf.Clamp((int)(pos.X / ww * MapW), 0, MapW - 1);
-            int py = Mathf.Clamp((int)((1f - pos.Z / wh) * MapH), 0, MapH - 1);
+            // Original hud.exposeMapArea uses MAPWIDTH * TILESIZE for both axes.
+            float mapSize = Mathf.Max(1f, Gm.Map.MapWidth * Gm.Map.TileSize);
+            int px = Mathf.Clamp((int)(pos.X / mapSize * MapW), 0, MapW - 1);
+            int py = Mathf.Clamp((int)((1f - pos.Z / mapSize) * MapH), 0, MapH - 1);
             if (px == _mmPx && py == _mmPy) return;
             _mmPx = px;
             _mmPy = py;
@@ -399,14 +400,15 @@ namespace DarkOrbitPort.UI
                 DrawRect(new Rect2(mx * k, my * k, MapW * k, MapH * k), new Color(0f, 0f, 0f, 1f), true);
             }
 
-            // pulsing green player marker (original player_bmp, colour pulses 100..255)
+            // pulsing green player marker (original 4x4 player_bmp drawn at 1,1 with
+            // a 2x2 fill, placed at i-1/i2-1 => covers px..px+1, matching hud.java)
             if (Gm.Player != null && Gm.Map != null)
             {
-                float ww = Mathf.Max(1f, Gm.Map.WorldWidth), wh = Mathf.Max(1f, Gm.Map.WorldHeight);
-                float px = Mathf.Clamp(Gm.Player.Pos.X / ww * MapW, 0f, MapW - 1f);
-                float py = Mathf.Clamp((1f - Gm.Player.Pos.Z / wh) * MapH, 0f, MapH - 1f);
+                float mapSize = Mathf.Max(1f, Gm.Map.MapWidth * Gm.Map.TileSize);
+                float px = Mathf.Clamp(Gm.Player.Pos.X / mapSize * MapW, 0f, MapW - 1f);
+                float py = Mathf.Clamp((1f - Gm.Player.Pos.Z / mapSize) * MapH, 0f, MapH - 1f);
                 int pulse = 100 + (int)(Mathf.Abs(Mathf.Sin(Gm.GameTime * 4f)) * 155f);
-                DrawRect(new Rect2((mx + px - 2f) * k, (my + py - 2f) * k, 4f * k, 4f * k), new Color(0f, pulse / 255f, 0f, 1f), true);
+                DrawRect(new Rect2((mx + px) * k, (my + py) * k, 2f * k, 2f * k), new Color(0f, pulse / 255f, 0f, 1f), true);
             }
         }
 

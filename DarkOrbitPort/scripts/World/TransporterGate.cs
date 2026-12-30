@@ -12,10 +12,10 @@ namespace DarkOrbitPort.World
     /// </summary>
     public sealed partial class TransporterGate : Node3D
     {
-        public TransporterGate(GameManager gm, MapObject o)
+        public TransporterGate(GameManager gm, MapObject o, float elevatedY)
         {
             Name = "TransporterGate_" + (o.Desc ?? "ModTransporter");
-            Position = o.Position;
+            Position = new Vector3(o.Position.X, elevatedY, o.Position.Z);
             RotationDegrees = o.Rotation;
 
             string sceneName = (o.Desc ?? "") switch

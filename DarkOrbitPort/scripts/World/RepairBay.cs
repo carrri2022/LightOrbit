@@ -48,7 +48,9 @@ namespace DarkOrbitPort.World
             // When a ModBay shell object is near this repair bay (boss, maze, ravines),
             // snap the octagonal landing pad flush on the ModBay.wssc pad plane
             // (local y=-10 at the scene origin) and centre it under the three arms.
-            Vector3 padLocal = Vector3.Zero;
+            // Default slight lift: on ice the BaseAlpha pad surface is at world y=20
+            // while the landing pad top was at 19.07; +0.95 puts its top flush at 20.
+            Vector3 padLocal = new Vector3(0f, 0.95f, 0f);
             Vector3 padRotDeg = Vector3.Zero;
             if (gm.Map != null)
             {
@@ -65,8 +67,11 @@ namespace DarkOrbitPort.World
                 foreach (var mo in gm.Map.Objects) ConsiderMb(mo);
                 if (bestMb != null)
                 {
+                    // Use the same terrain-elevated ModBay Y as the visual shell so the
+                    // pad sits flush on the ModBay.wssc pad plane (local y=-10).
+                    float mbY = gm.Map.StructureY(bestMb, 32f, -12f, 1f);
                     // Landing pad top surface is y=1.06879 in the decoded wsgo mesh.
-                    Vector3 padPlane = new Vector3(bestMb.Position.X, bestMb.Position.Y - 10f, bestMb.Position.Z);
+                    Vector3 padPlane = new Vector3(bestMb.Position.X, mbY - 10f, bestMb.Position.Z);
                     Vector3 target = new Vector3(padPlane.X, padPlane.Y - 1.06879f, padPlane.Z);
                     padLocal = Node.ToLocal(target);
                     padRotDeg = new Vector3(0f, bestMb.Rotation.Y - Src.Rotation.Y, 0f);
