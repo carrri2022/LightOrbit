@@ -63,6 +63,7 @@ namespace DarkOrbitPort.Terrain
         public int TilesWide, TilesHigh, VertsWide, VertsHigh;
         public float FaceWidth, MaxHeight, MinHeight, PlayHeight, WorldWidth, WorldHeight;
         public string MapName = "", TileSet = "";
+        public string SourceName = "";
         public readonly List<BrushDef> Brushes = new List<BrushDef>();
         public readonly List<string> Textures = new List<string>();
         public readonly List<string> Parts = new List<string>();
@@ -225,7 +226,11 @@ namespace DarkOrbitPort.Terrain
         {
             byte[] bytes = Godot.FileAccess.GetFileAsBytes(resPath);
             if (bytes == null || bytes.Length == 0) throw new InvalidOperationException("map not found: " + resPath);
-            return Parse(bytes);
+            var loaded = Parse(bytes);
+            int slash = resPath.LastIndexOf('/');
+            string file = slash >= 0 ? resPath.Substring(slash + 1) : resPath;
+            loaded.SourceName = file.EndsWith(".dat", StringComparison.OrdinalIgnoreCase) ? file.Substring(0, file.Length - 4) : file;
+            return loaded;
         }
 
         public static MapData Parse(byte[] data)

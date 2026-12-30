@@ -31,6 +31,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import wld3  # noqa: E402
 import pwt  # noqa: E402
 import font_medium  # noqa: E402
+import terrain_bake  # noqa: E402
 
 from PIL import Image  # noqa: E402
 
@@ -362,6 +363,9 @@ def main() -> int:
     merge_alpha_textures(out_dir, stats)
     apply_color_keys(out_dir, stats)
     font_medium.write_cfg(os.path.join(out_dir, "data", "cfg", "medium.cfg"))
+    tstats = terrain_bake.bake_all(out_dir, quiet=True)
+    stats["terrain_sheets"] = sum(t["sheets"] for t in tstats)
+    stats["terrain_tiles"] = sum(t["unique"] for t in tstats)
 
     with open(os.path.join(out_dir, "models", "manifest.json"), "w", encoding="utf-8") as fh:
         json.dump(models_manifest, fh, indent=1, sort_keys=True)

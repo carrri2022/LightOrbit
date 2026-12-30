@@ -782,24 +782,38 @@ namespace DarkOrbitPort.Core
                 Triggers.Add(new TriggerZone(o));
                 return;
             }
-            if (desc == "spire" || desc == "movingspire" || desc == "bluemovingspire")
-            {
-                string tex = desc == "bluemovingspire" ? "models/spireblue" : "models/spire";
-                string model = desc == "bluemovingspire" ? "models/spireblue.wt" : "models/spire.wt";
-                var mi = Assets.ModelNode(model, tex, new Color(0.7f, 0.75f, 0.85f), 72f, false);
-                if (mi != null)
-                {
-                    var node = new Node3D { Name = "Spire" };
-                    WorldRoot.AddChild(node);
-                    float gy = Mathf.Max(Map.Ground(o.Position.X, o.Position.Z), 0f);
-                    node.Position = new Vector3(o.Position.X, gy + 18f, o.Position.Z);
-                    node.RotationDegrees = new Vector3(0f, o.Rotation.Y, 0f);
-                    node.AddChild(mi);
-                }
-                return;
-            }
-            // remaining objects (doors, icons, fake walls, sleepers) are decorative/unsupported and skipped
+            // Original static props saved as PWT models: spires, doors, fake walls, power
+            // buttons, wrecks... Placed at the exact map position / rotation / true scale.
+            if (SpawnStaticModelProp(o, desc)) return;
+            // remaining objects are .wssc building scenes (need WT Studio geometry) and skipped
             if (_diagDescs != null) _diagDescs[desc] = (_diagDescs.TryGetValue(desc, out int dc) ? dc : 0) + 1;
+        }
+
+        private bool SpawnStaticModelProp(MapObject o, string desc)
+        {
+            if (string.IsNullOrEmpty(o.Mesh)) return false;
+            string mesh = o.Mesh.Replace('\\', '/');
+            if (!mesh.EndsWith(".wt", StringComparison.OrdinalIgnoreCase)) return false;
+            string rel = Assets.StripExt(Assets.StripModelPrefix(mesh));
+            // Light helpers and trigger markers use sphere.wt / lightarrow.wt placeholder meshes.
+            if (rel.Equals("models/sphere", StringComparison.OrdinalIgnoreCase) ||
+                rel.Equals("models/lightarrow", StringComparison.OrdinalIgnoreCase)) return false;
+            var meshObj = Assets.ObjMesh(rel);
+            if (meshObj == null) return false;
+            Texture2D tex = null;
+            if (o.Textures.Length > 0 && o.Textures[0] >= 0 && o.Textures[0] < Map.Textures.Count)
+                tex = Assets.TextureFromDataPath(Map.Textures[o.Textures[0]]);
+            var mat = Models.Mat(tex, Colors.White, 0.85f);
+            mat.CullMode = BaseMaterial3D.CullModeEnum.Disabled;
+            var node = new Node3D { Name = "Prop_" + desc };
+            WorldRoot.AddChild(node);
+            node.Position = o.Position;
+            node.RotationDegrees = o.Rotation;
+            if (MathF.Abs(o.Scaling.X) + MathF.Abs(o.Scaling.Y) + MathF.Abs(o.Scaling.Z) > 0.01f &&
+                (MathF.Abs(o.Scaling.X - 1f) + MathF.Abs(o.Scaling.Y - 1f) + MathF.Abs(o.Scaling.Z - 1f)) > 0.01f)
+                node.Scale = o.Scaling;
+            node.AddChild(new MeshInstance3D { Mesh = meshObj, MaterialOverride = mat, Name = rel });
+            return true;
         }
 
         private Dictionary<string, int> _diagDescs = new Dictionary<string, int>();

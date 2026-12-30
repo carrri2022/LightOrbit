@@ -83,13 +83,23 @@ namespace DarkOrbitPort.Entities
             Texture2D texHead = Assets.Texture("models/EBossHead_256");
             Texture2D texClaw = Assets.Texture("models/EBossSpawnTubesAndClaws_256");
             Texture2D texSac = Assets.Texture("models/EBossEggSac_256");
-            var mMain = Models.Mat(texMain, new Color(0.85f, 0.8f, 1f), 0.55f);
-            var mDark = Models.Mat(texClaw, new Color(0.55f, 0.45f, 0.7f), 0.6f);
-            var mHead = Models.Mat(texHead, new Color(0.95f, 0.85f, 1f), 0.55f);
+            // The EBoss skins are 2x2 sheets of armour panels: map each part to one plate so
+            // the creature reads as armoured chitin instead of a scrambled sheet.
+            var mMain = Models.Mat(texMain, new Color(0.9f, 0.9f, 1f), 0.55f);
+            mMain.Uv1Scale = new Vector3(0.48f, 0.48f, 1f);
+            mMain.Uv1Offset = new Vector3(0.01f, 0.01f, 0f);
+            var mDark = Models.Mat(texMain, new Color(0.78f, 0.66f, 0.72f), 0.6f);
+            mDark.Uv1Scale = new Vector3(0.46f, 0.46f, 1f);
+            mDark.Uv1Offset = new Vector3(0.01f, 0.51f, 0f);
+            var mHead = Models.Mat(texHead, new Color(0.95f, 0.92f, 1f), 0.55f);
+            mHead.Uv1Scale = new Vector3(0.48f, 0.48f, 1f);
+            mHead.Uv1Offset = new Vector3(0.51f, 0.51f, 0f);
             var mSac = Models.Mat(texSac, new Color(1f, 0.75f, 0.85f), 0.5f, false, false, false, false, false, new Color(0.6f, 0.15f, 0.35f));
             var mEye = Models.Flat(new Color(1f, 0.15f, 0.1f), true);
             var mGlow = Models.Flat(new Color(0.7f, 0.4f, 1f), true);
             var mClaw = Models.Mat(texClaw, new Color(0.9f, 0.82f, 1f), 0.5f);
+            mClaw.Uv1Scale = new Vector3(0.48f, 0.48f, 1f);
+            mClaw.Uv1Offset = new Vector3(0.51f, 0.01f, 0f);
 
             // main body (abdomen)
             _main = AddPart("Body", 0, 1400f, 17f, new Vector3(0f, 0f, -6f), true);

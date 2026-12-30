@@ -144,8 +144,10 @@ DarkOrbitPort/
 ├── DarkOrbitPort.csproj       # Godot.NET.Sdk 4.3.0, net8.0
 ├── assets/
 │   ├── data/                  # items.dat bayconfig.dat maps/*.dat cfg/*.cfg
+│   │                          # + baked terrain_<map>.json tile maps
 │   ├── models/                # 64 .wt models as OBJ + MTL + manifest.json
 │   ├── textures/              # 369 original textures (PNG/JPG) + merged RGBA shots
+│   │   └── terrain/           # baked 512x512 terrain tile atlases (8x8 tiles)
 │   └── audio/                 # 102 WAV sounds decoded from .wwv
 ├── scenes/main/Main.tscn      # root scene (see scenes/README.md)
 └── scripts/
@@ -170,6 +172,7 @@ Assets are loaded directly at runtime with `FileAccess` / `Image` /
 | `tools/wld3.py` | Decoder for the WLD3 XOR-obfuscated WildTangent container format |
 | `tools/pwt.py` | Decoder for PWT `.wt` model files and Wavefront OBJ exporter |
 | `tools/map_parser.py` | Decoder for `maps/*.wdat` (DAT101A terrain) with world-space object positions |
+| `tools/terrain_bake.py` | Reproduces the original `TileTree.getTile` brush blend and bakes 8x8 tile atlases per map |
 | `tools/cfgscript.py` | Python parser for the Dark Orbit config scripts |
 | `tools/font_medium.py` | Built-in "medium" font glyph table (from `TFONT.java`), written as `medium.cfg` |
 | `tools/build_assets.py` | Batch conversion of the 2001 setup archive into `DarkOrbitPort/assets` |
@@ -182,18 +185,26 @@ python3 tools/build_assets.py            # reads Wildtangent_Dark_Orbit_1.0_Setu
 
 Output of the last run: 369 textures, 102 audio files, 64 models, 13 configs
 (plus the generated `medium.cfg`), 9 data/map files, 13 merged RGBA
-effect/projectile sprites, 77 colour-keyed UI textures, 0 failures.
+effect/projectile sprites, 77 colour-keyed UI textures, terrain tile atlases
+(15 sheets, 767 tiles) and 6 `terrain_<map>.json` files, 0 failures.
 
 Notes on formats:
 
 - `.wt` models use the PWT bitfield format; all 64 models parse with
   `consumed == total`.
 - `.wsad` / `.wssc` / `.wsgo` / `.wsmo` animated actor/buildings containers are
-  not supported, so player hulls, enemies, the boss and projectiles use
-  hand-built procedural meshes with the original `models/*.jpg` skins. Static
-  `.wt` models are rendered directly: pickups (keys, canisters, power cells,
-  ship/engine blueprints), spires, the ground resource patch and the repair bay
-  parts.
+  not supported, so enemies, the boss, projectiles, buildings (`.wssc` scenes)
+  and the hub station use hand-built procedural meshes with the original
+  `models/*.jpg` skins. Static `.wt` models are rendered directly at true
+  scale from the map data: spires, steel doors, fake walls, power buttons and
+  icons, pickups (keys, canisters, power cells, ship/engine blueprints, the
+  abandoned processor wreck), the ground resource pile / crystal models, the
+  hull 602-604 ship pickup meshes and the repair bay parts.
+- Terrain is baked with the original renderer algorithm: each 64x64 map cell
+  is blended from its four corner brushes with the 4x4 alpha masks (lowest
+  brush first, `(src*a + out*(256-a))/256`), packed into 8x8-tile 512x512
+  atlases and drawn in one mesh per sheet with raw vertex colours. Maps with
+  all patches hidden (the hub) get a station floor plane instead.
 - Paired effect/weapon textures (`*_image` + `*_alpha`, `*_color` + `*_alpha`)
   are merged into RGBA PNGs.
 - UI art is colour-keyed exactly like the original engine: magenta `#FF00FF`
@@ -228,13 +239,18 @@ Notes on formats:
 - **No visual review of the UI was possible in the build environment** (no GPU
   or display). All drawing code executes cleanly in the headless smoke test, but
   layout and look should be checked on a real machine.
-- Actor models (`.wsad` etc.) are not decoded: player hulls, enemies, the boss
-  and projectiles are procedural approximations textured with the original
-  skins (pickups and spires still use converted `.wt` models).
-- Terrain uses per-brush textures with vertex colours; the original multi-layer
-  brush blending and `UberImage` tile blending are not implemented.
-- Doors, switches, camera triggers, moving platforms and `ISleeper` props are
-  decorative and skipped; spires are drawn as static scenery without collision.
+- Actor models (`.wsad` / `.wsgo` / `.wsmo`, embedded in `.wssc` scenes) are
+  not decoded: enemies (fighter, bonker, hider, turret), the boss, projectiles,
+  the `.wssc` buildings on the ice map and the hub station are still
+  procedural approximations textured with the original skins. Player hulls
+  602-604 use the original ship pickup `.wt` meshes; hull 601 is procedural.
+- Static props, spires, doors, fake walls, power buttons, icons and pickups are
+  drawn from the original `.wt` meshes at their map position, rotation and
+  true scale (no collision on decor props).
+- The hub map hides every terrain patch in the original data, so it is shown
+  as a flat station floor; the original hub is a `.wssc` scene.
+- Triggers, switches, camera triggers, moving platforms and `ISleeper` props are
+  gameplay/decorative objects without a rendered model.
 - Level gating is relaxed: every end-level teleport can be used at any time so
   the whole campaign is always traversable. Unlock triggers still need their
   original flags when the script defines them.
@@ -244,7 +260,7 @@ Notes on formats:
   Repair Bay screen and the menus (title, difficulty, pause, load, controls,
   victory) are still custom-drawn layouts; they use the original item icons and
   textures, not the full original `art/inv/composite.wpg` bay interface.
-  The world models for ships, enemies and the boss are still procedural (see
+  Enemy, boss, projectile and `.wssc` building models are still procedural (see
   above).
 
 ---

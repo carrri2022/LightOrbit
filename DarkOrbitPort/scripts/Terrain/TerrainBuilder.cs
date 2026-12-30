@@ -5,96 +5,132 @@ using DarkOrbitPort.Core;
 
 namespace DarkOrbitPort.Terrain
 {
-    /// <summary>Builds the Godot terrain mesh from a decoded map (heights, per-tile brush textures, vertex colours).</summary>
+    /// <summary>
+    /// Builds the Godot terrain from a decoded map. Uses the baked original tile atlases
+    /// (tools/terrain_bake.py, a port of TTILESET/TileTree/TMAPDEF): each map cell shows
+    /// one 64x64 brush tile, blended from its four corner brushes with the original alpha
+    /// masks. The mesh uses smooth normals and per-vertex colours like formPatch().
+    /// </summary>
     public static class TerrainBuilder
     {
+        // Sheet layout shared with tools/terrain_bake.py (8x8 tiles of 64 px on a 512 px sheet).
+        private const int AtlasCols = 8;
+        private const int AtlasTiles = AtlasCols * AtlasCols;
+        private const float UvInset = 0.5f;     // TTILESET.AddTile half pixel inset
+
         public static Node3D Build(MapData map)
         {
             var root = new Node3D { Name = "Terrain" };
-            if (!map.HasTerrainTiles)
+            if (!BuildBaked(map, root))
             {
-                root.AddChild(BuildFlatFloor(map));
-                return root;
+                // Fallback for maps without baked tiles: the original hub hides every terrain
+                // patch (its station is the Hub.wssc scene), so draw a flat station floor.
+                root.AddChild(BuildStationFloor(map));
             }
+            return root;
+        }
 
-            int tw = map.TilesWide, th = map.TilesHigh, vw = map.VertsWide;
-            float fw = map.FaceWidth;
-            float hscale = MapData.HScale(map.MaxHeight, map.MinHeight);
+        // ------------------------------------------------------------------ baked original tiles
 
-            Vector3 V(int idx, int fx, int fz)
-            {
-                float y = (map.Heights[idx] / hscale) + map.MinHeight;
-                return new Vector3(fx * fw, y, fz * fw);
-            }
+        private struct CellInfo
+        {
+            public int Fx, Fz, Sheet, Slot;
+        }
 
-            Color C(int idx)
-            {
-                int c = map.VertexColors[idx];
-                if (c == 0) return Colors.White;
-                float r = ((c >> 16) & 0xFF) / 255f;
-                float g = ((c >> 8) & 0xFF) / 255f;
-                float b = (c & 0xFF) / 255f;
-                if (r < 0.01f && g < 0.01f && b < 0.01f) return Colors.White;
-                return new Color(r, g, b);
-            }
+        private static bool BuildBaked(MapData map, Node3D root)
+        {
+            string key = string.IsNullOrEmpty(map.SourceName) ? map.MapName.ToLowerInvariant() : map.SourceName;
+            string path = "res://assets/data/maps/terrain_" + key + ".json";
+            if (!Godot.FileAccess.FileExists(path)) return false;
+            Variant parsed = Json.ParseString(Godot.FileAccess.GetFileAsString(path));
+            if (parsed.VariantType != Variant.Type.Dictionary) return false;
+            var doc = parsed.AsGodotDictionary();
+            int tw = map.TilesWide, th = map.TilesHigh, vw = map.VertsWide, vh = map.VertsHigh;
+            if (!doc.ContainsKey("cells")) return false;
+            var cellsVar = doc["cells"].AsGodotArray();
+            if (cellsVar.Count < tw * th) return false;
+            int sheets = doc.ContainsKey("sheets") ? (int)doc["sheets"].AsDouble() : 1;
+            if (sheets <= 0) return false;
+            float tilePx = doc.ContainsKey("tile") ? (float)doc["tile"].AsDouble() : 64f;
+            if (tilePx <= 0f) tilePx = 64f;
+            float atlasSize = AtlasCols * tilePx;
 
-            var byBrush = new Dictionary<int, List<int>>();
+            var cells = new List<CellInfo>[sheets];
+            for (int i = 0; i < sheets; i++) cells[i] = new List<CellInfo>();
             for (int fz = 0; fz < th; fz++)
             {
                 for (int fx = 0; fx < tw; fx++)
                 {
-                    int tid = fx + fz * tw;
-                    ushort b = map.Tiles[tid];
-                    if (b == 0xFFFF || b == 0xFFFE) continue;
-                    if (!byBrush.TryGetValue(b, out var list))
-                    {
-                        list = new List<int>();
-                        byBrush[b] = list;
-                    }
-                    list.Add(tid);
+                    int code = (int)cellsVar[fx + fz * tw].AsDouble();
+                    if (code < 0) continue;
+                    int sheet = code / AtlasTiles;
+                    if (sheet < 0 || sheet >= sheets) continue;
+                    cells[sheet].Add(new CellInfo { Fx = fx, Fz = fz, Sheet = sheet, Slot = code % AtlasTiles });
                 }
             }
 
-            foreach (var kv in byBrush)
+            float fw = map.FaceWidth;
+            float hscale = MapData.HScale(map.MaxHeight, map.MinHeight);
+            float yMin = map.MinHeight;
+
+            float H(int gx, int gz)
             {
-                var verts = new List<Vector3>();
-                var norms = new List<Vector3>();
-                var uvs = new List<Vector2>();
-                var cols = new List<Color>();
-                var indices = new List<int>();
-                float uvScale = 1f / 96f;
+                gx = Math.Clamp(gx, 0, vw - 1);
+                gz = Math.Clamp(gz, 0, vh - 1);
+                return yMin + map.Heights[gx + gz * vw] / hscale;
+            }
 
-                void AddTri(Vector3 a, Vector3 b, Vector3 c, Color ca, Color cb, Color cc)
-                {
-                    var n = (b - a).Cross(c - a);
-                    if (n.LengthSquared() < 1e-12f) n = Vector3.Up;
-                    n = n.Normalized();
-                    int start = verts.Count;
-                    verts.Add(a); verts.Add(b); verts.Add(c);
-                    norms.Add(n); norms.Add(n); norms.Add(n);
-                    uvs.Add(new Vector2(a.X * uvScale, a.Z * uvScale));
-                    uvs.Add(new Vector2(b.X * uvScale, b.Z * uvScale));
-                    uvs.Add(new Vector2(c.X * uvScale, c.Z * uvScale));
-                    cols.Add(ca); cols.Add(cb); cols.Add(cc);
-                    indices.Add(start); indices.Add(start + 1); indices.Add(start + 2);
-                }
+            // Smooth normal from the height field (TMAPDEF.formPatch uses updateNormals + averaged patch edges).
+            Vector3 NormalAt(int gx, int gz)
+            {
+                int x0 = Math.Max(0, gx - 1), x1 = Math.Min(vw - 1, gx + 1);
+                int z0 = Math.Max(0, gz - 1), z1 = Math.Min(vh - 1, gz + 1);
+                float dx = (H(x1, gz) - H(x0, gz)) / Math.Max(1, x1 - x0) / fw;
+                float dz = (H(gx, z1) - H(gx, z0)) / Math.Max(1, z1 - z0) / fw;
+                return new Vector3(-dx, 1f, -dz).Normalized();
+            }
 
-                foreach (int tid in kv.Value)
+            Color C(int gx, int gz)
+            {
+                int c = map.VertexColors[gx + gz * vw];
+                return new Color(((c >> 0) & 0xFF) / 255f, ((c >> 8) & 0xFF) / 255f, ((c >> 16) & 0xFF) / 255f, 1f);
+            }
+
+            for (int s = 0; s < sheets; s++)
+            {
+                if (cells[s].Count == 0) continue;
+                Texture2D tex = Assets.Texture("terrain/" + key + "_" + s);
+                if (tex == null) continue;
+                var verts = new List<Vector3>(cells[s].Count * 4);
+                var norms = new List<Vector3>(cells[s].Count * 4);
+                var uvs = new List<Vector2>(cells[s].Count * 4);
+                var cols = new List<Color>(cells[s].Count * 4);
+                var idx = new List<int>(cells[s].Count * 6);
+
+                foreach (var c in cells[s])
                 {
-                    int fx = tid % tw;
-                    int fz = tid / tw;
-                    int vBL = fx + fz * vw;
-                    int vBR = vBL + 1;
-                    int vTL = vBL + vw;
-                    int vTR = vTL + 1;
-                    Vector3 bl = V(vBL, fx, fz);
-                    Vector3 br = V(vBR, fx + 1, fz);
-                    Vector3 tl = V(vTL, fx, fz + 1);
-                    Vector3 tr = V(vTR, fx + 1, fz + 1);
-                    Color cbl = C(vBL), cbr = C(vBR), ctl = C(vTL), ctr = C(vTR);
-                    // Diagonal runs from top-left to bottom-right (matches TMAPDEF.GetHeight).
-                    AddTri(tl, tr, br, ctl, ctr, cbr);
-                    AddTri(tl, br, bl, ctl, cbr, cbl);
+                    int fx = c.Fx, fz = c.Fz;
+                    // Tile image: left = west (-X), top = south (+Z) (matches TileTree mask quadrants).
+                    float u0 = ((c.Slot % AtlasCols) * tilePx + UvInset) / atlasSize;
+                    float v0 = ((c.Slot / AtlasCols) * tilePx + UvInset) / atlasSize;
+                    float u1 = u0 + (tilePx - 1f) / atlasSize;
+                    float v1 = v0 + (tilePx - 1f) / atlasSize;
+
+                    Vector3 nw = new Vector3(fx * fw, H(fx, fz), fz * fw);
+                    Vector3 ne = new Vector3((fx + 1) * fw, H(fx + 1, fz), fz * fw);
+                    Vector3 sw = new Vector3(fx * fw, H(fx, fz + 1), (fz + 1) * fw);
+                    Vector3 se = new Vector3((fx + 1) * fw, H(fx + 1, fz + 1), (fz + 1) * fw);
+                    int b = verts.Count;
+                    verts.Add(nw); verts.Add(ne); verts.Add(sw); verts.Add(se);
+                    norms.Add(NormalAt(fx, fz)); norms.Add(NormalAt(fx + 1, fz));
+                    norms.Add(NormalAt(fx, fz + 1)); norms.Add(NormalAt(fx + 1, fz + 1));
+                    uvs.Add(new Vector2(u0, v1)); uvs.Add(new Vector2(u1, v1));
+                    uvs.Add(new Vector2(u0, v0)); uvs.Add(new Vector2(u1, v0));
+                    cols.Add(C(fx, fz)); cols.Add(C(fx + 1, fz));
+                    cols.Add(C(fx, fz + 1)); cols.Add(C(fx + 1, fz + 1));
+                    // Diagonal top-left -> bottom-right like TMAPDEF.GetHeight.
+                    idx.Add(b + 2); idx.Add(b + 3); idx.Add(b + 1);
+                    idx.Add(b + 2); idx.Add(b + 1); idx.Add(b + 0);
                 }
 
                 var arrays = new Godot.Collections.Array();
@@ -103,30 +139,28 @@ namespace DarkOrbitPort.Terrain
                 arrays[(int)Godot.Mesh.ArrayType.Normal] = norms.ToArray();
                 arrays[(int)Godot.Mesh.ArrayType.TexUV] = uvs.ToArray();
                 arrays[(int)Godot.Mesh.ArrayType.Color] = cols.ToArray();
-                arrays[(int)Godot.Mesh.ArrayType.Index] = indices.ToArray();
+                arrays[(int)Godot.Mesh.ArrayType.Index] = idx.ToArray();
                 var mesh = new ArrayMesh();
                 mesh.AddSurfaceFromArrays(Godot.Mesh.PrimitiveType.Triangles, arrays);
 
-                BrushDef brush = map.Brushes.Find(b => b.Id == kv.Key);
-                Texture2D tex = null;
-                if (brush != null) tex = Assets.Texture(brush.TexRel);
-                var mat = Models.Mat(tex, tex != null ? new Color(0.95f, 0.95f, 0.95f) : new Color(0.42f, 0.44f, 0.48f), 1f);
-                mat.VertexColorUseAsAlbedo = tex != null;
+                var mat = Models.Mat(tex, Colors.White, 1f, unshaded: true);
+                mat.VertexColorUseAsAlbedo = true;
                 mat.CullMode = BaseMaterial3D.CullModeEnum.Disabled;
                 mat.TextureFilter = BaseMaterial3D.TextureFilterEnum.LinearWithMipmaps;
-                mat.Metallic = 0.0f;
+                mat.Metallic = 0f;
+                mat.TextureRepeat = false;
                 var mi = new MeshInstance3D
                 {
-                    Name = "Terrain_" + (brush != null ? System.IO.Path.GetFileName(brush.TexRel) : kv.Key.ToString()),
+                    Name = "Terrain_" + key + "_" + s,
                     Mesh = mesh,
                     MaterialOverride = mat,
                 };
                 root.AddChild(mi);
             }
-            return root;
+            return true;
         }
 
-        private static Node3D BuildFlatFloor(MapData map)
+        private static Node3D BuildStationFloor(MapData map)
         {
             var root = new Node3D { Name = "StationFloor" };
             var plane = new PlaneMesh { Size = new Vector2(map.WorldWidth, map.WorldHeight), SubdivideWidth = 1, SubdivideDepth = 1 };

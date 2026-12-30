@@ -239,6 +239,29 @@ namespace DarkOrbitPort.Core
             return mesh;
         }
 
+        public static bool TryMeshBounds(string modelRelNoExt, out Vector3 min, out Vector3 max)
+        {
+            min = max = Vector3.Zero;
+            if (string.IsNullOrEmpty(modelRelNoExt)) return false;
+            string key = modelRelNoExt.Replace('\\', '/');
+            if (!_meshBounds.ContainsKey(key)) ObjMesh(key);
+            if (_meshBounds.TryGetValue(key, out var b))
+            {
+                min = b.Min;
+                max = b.Max;
+                return true;
+            }
+            return false;
+        }
+
+        /// <summary>True when a converted original PWT model exists in assets/models.</summary>
+        public static bool HasModel(string modelRelNoExt)
+        {
+            if (string.IsNullOrEmpty(modelRelNoExt)) return false;
+            string key = StripExt(StripModelPrefix(modelRelNoExt));
+            return FileAccess.FileExists("res://assets/models/" + key + ".obj");
+        }
+
         private static int ParseIdx(string s, int count)
         {
             if (!int.TryParse(s, NumberStyles.Integer, CultureInfo.InvariantCulture, out int v)) return 0;

@@ -193,47 +193,81 @@ namespace DarkOrbitPort.Entities
             switch (Kind)
             {
                 case EnemyKind.Fighter:
-                    Models.Ellipsoid(_vis, new Vector3(1.7f, 0.7f, 2.8f) * s, Vector3.Zero, mBody);
-                    Models.Box(_vis, new Vector3(6.4f, 0.22f, 1.7f) * s, new Vector3(0f, 0f, -0.9f) * s, mBody, new Vector3(0f, 0f, 8f));
-                    Models.Box(_vis, new Vector3(0.3f, 1.3f, 1.6f) * s, new Vector3(-1.8f, 0.5f, -1.8f) * s, mDark);
-                    Models.Box(_vis, new Vector3(0.3f, 1.3f, 1.6f) * s, new Vector3(1.8f, 0.5f, -1.8f) * s, mDark);
-                    Models.Sphere(_vis, 0.55f * s, new Vector3(0f, 0.45f, 1.0f) * s, mDark);
-                    Models.Sphere(_vis, 0.28f * s, new Vector3(-0.7f, 0.25f, 2.2f) * s, mEye);
-                    Models.Sphere(_vis, 0.28f * s, new Vector3(0.7f, 0.25f, 2.2f) * s, mEye);
-                    Models.Ellipsoid(_vis, new Vector3(0.8f, 0.35f, 0.6f) * s, new Vector3(0f, 0f, -2.9f) * s, mGlow);
-                    break;
-                case EnemyKind.Bonker:
-                    Models.Ellipsoid(_vis, new Vector3(2.3f, 1.3f, 3.1f) * s, Vector3.Zero, mBody);
-                    Models.Cone(_vis, 1.1f * s, 3.6f * s, new Vector3(-1.1f, 0f, 3.4f) * s, mDark, new Vector3(90f, 0f, 12f));
-                    Models.Cone(_vis, 1.1f * s, 3.6f * s, new Vector3(1.1f, 0f, 3.4f) * s, mDark, new Vector3(90f, 0f, -12f));
-                    Models.Cone(_vis, 0.7f * s, 2.4f * s, new Vector3(-0.9f, 0.9f, 1.6f) * s, mDark, new Vector3(60f, 0f, 20f));
-                    Models.Cone(_vis, 0.7f * s, 2.4f * s, new Vector3(0.9f, 0.9f, 1.6f) * s, mDark, new Vector3(60f, 0f, -20f));
-                    Models.Sphere(_vis, 0.4f * s, new Vector3(-0.9f, 0.9f, 2.2f) * s, mEye);
-                    Models.Sphere(_vis, 0.4f * s, new Vector3(0.9f, 0.9f, 2.2f) * s, mEye);
-                    Models.Box(_vis, new Vector3(0.4f, 0.5f, 1.6f) * s, new Vector3(-2.2f, -0.6f, 0.6f) * s, mDark);
-                    Models.Box(_vis, new Vector3(0.4f, 0.5f, 1.6f) * s, new Vector3(2.2f, -0.6f, 0.6f) * s, mDark);
-                    Models.Ellipsoid(_vis, new Vector3(1.0f, 0.5f, 0.6f) * s, new Vector3(0f, 0f, -3.1f) * s, mGlow);
-                    break;
-                case EnemyKind.Hider:
-                    Models.Sphere(_vis, 2.3f * s, Vector3.Zero, mBody);
-                    for (int i = 0; i < 5; i++)
+                {
+                    // Bloodwasp: wasp-like interceptor with swept blade wings, twin cannons and thrusters
+                    Models.Ellipsoid(_vis, new Vector3(1.5f, 0.62f, 2.6f) * s, Vector3.Zero, mBody);
+                    Models.Ellipsoid(_vis, new Vector3(0.95f, 0.5f, 1.2f) * s, new Vector3(0f, 0.25f, 0.9f) * s, mDark);
+                    for (int side = -1; side <= 1; side += 2)
                     {
-                        float a = i * 72f * Mathf.Pi / 180f;
-                        Models.Cone(_vis, 0.45f * s, 3.2f * s, new Vector3(Mathf.Sin(a) * 2.0f, -0.6f, Mathf.Cos(a) * 2.0f) * s, mDark,
-                            new Vector3(Mathf.Cos(a) * 70f + 50f, 0f, -Mathf.Sin(a) * 70f));
+                        Models.Box(_vis, new Vector3(3.6f, 0.16f, 1.35f) * s, new Vector3(side * 2.2f, 0f, -0.7f) * s, mBody, new Vector3(0f, side * 26f, side * -7f));
+                        Models.Box(_vis, new Vector3(0.28f, 0.55f, 1.7f) * s, new Vector3(side * 3.1f, 0.28f, -1.6f) * s, mDark, new Vector3(0f, side * 12f, side * -12f));
+                        Models.Cyl(_vis, 0.36f, 0.44f, 1.6f, new Vector3(side * 1.05f, 0.05f, -2.15f) * s, mDark, new Vector3(90f, 0f, 0f));
+                        Models.Cyl(_vis, 0.14f, 0.14f, 2.2f, new Vector3(side * 2.9f, -0.05f, 1.0f) * s, mDark, new Vector3(90f, 0f, 0f));
+                        Models.Sphere(_vis, 0.5f * s, new Vector3(side * 0.72f, 0.55f, 0.75f) * s, mDark);
+                        Models.Sphere(_vis, 0.3f * s, new Vector3(side * 0.92f, 0.48f, 1.35f) * s, mEye);
+                        Models.Ellipsoid(_vis, new Vector3(0.5f, 0.22f, 0.4f) * s, new Vector3(side * 1.05f, 0.05f, -3.0f) * s, mGlow);
                     }
-                    Models.Sphere(_vis, 0.9f * s, new Vector3(0f, 1.8f, 0.9f) * s, mEye);
-                    Models.Sphere(_vis, 0.45f * s, new Vector3(0f, 2.45f, 1.4f) * s, Models.Flat(new Color(1f, 0.95f, 0.8f), true));
-                    Models.Ellipsoid(_vis, new Vector3(1.1f, 0.5f, 0.9f) * s, new Vector3(0f, -1.6f, -0.4f) * s, mGlow);
+                    Models.Cone(_vis, 0.34f * s, 1.4f * s, new Vector3(0f, -0.1f, 2.6f) * s, mDark, new Vector3(90f, 0f, 0f));
                     break;
+                }
+                case EnemyKind.Bonker:
+                {
+                    // Bruiser: three-segment beetle shell with six legs and heavy mandibles
+                    Models.Ellipsoid(_vis, new Vector3(2.3f, 1.25f, 3.0f) * s, Vector3.Zero, mBody);
+                    Models.Ellipsoid(_vis, new Vector3(1.95f, 1.0f, 1.7f) * s, new Vector3(0f, 0.35f, 1.7f) * s, mBody);
+                    Models.Ellipsoid(_vis, new Vector3(1.5f, 0.8f, 1.25f) * s, new Vector3(0f, 0.15f, -2.2f) * s, mDark);
+                    for (int side = -1; side <= 1; side += 2)
+                    {
+                        for (int leg = 0; leg < 3; leg++)
+                        {
+                            Models.Box(_vis, new Vector3(0.32f, 0.34f, 1.9f) * s, new Vector3(side * 2.25f, -0.45f, (-1.2f + leg * 1.2f)) * s, mDark, new Vector3(0f, side * (24f - leg * 26f), side * -18f));
+                        }
+                        Models.Cone(_vis, 0.8f * s, 3.2f * s, new Vector3(side * 0.95f, 0.1f, 3.6f) * s, mDark, new Vector3(90f, 0f, side * 16f));
+                        Models.Cone(_vis, 0.5f * s, 1.9f * s, new Vector3(side * 1.0f, 0.75f, 2.6f) * s, mDark, new Vector3(72f, 0f, side * 26f));
+                        Models.Sphere(_vis, 0.36f * s, new Vector3(side * 0.75f, 0.75f, 2.3f) * s, mEye);
+                        Models.Box(_vis, new Vector3(1.1f, 0.16f, 1.5f) * s, new Vector3(side * 1.65f, 0.9f, 0.2f) * s, mBody, new Vector3(0f, side * 14f, side * 34f));
+                    }
+                    Models.Ellipsoid(_vis, new Vector3(0.9f, 0.45f, 0.55f) * s, new Vector3(0f, 0f, -3.35f) * s, mGlow);
+                    break;
+                }
+                case EnemyKind.Hider:
+                {
+                    // Demonseed: low spider-like ambusher with a domed carapace and six legs
+                    Models.Ellipsoid(_vis, new Vector3(2.1f, 1.2f, 2.4f) * s, new Vector3(0f, 0.3f, 0f) * s, mBody);
+                    Models.Ellipsoid(_vis, new Vector3(1.35f, 0.75f, 1.1f) * s, new Vector3(0f, 1.15f, 0.25f) * s, mDark);
+                    for (int side = -1; side <= 1; side += 2)
+                    {
+                        for (int leg = 0; leg < 3; leg++)
+                        {
+                            float yaw = side * (40f + leg * 40f);
+                            float a = Mathf.DegToRad(yaw);
+                            float sx = Mathf.Sin(a), cz = Mathf.Cos(a);
+                            Vector3 knee = new Vector3(sx * 2.2f, 0.25f, cz * 2.2f + leg * 0.25f) * s;
+                            Vector3 foot = new Vector3(sx * 3.8f, -1.25f, cz * 3.8f + leg * 0.25f) * s;
+                            Models.Box(_vis, new Vector3(0.3f, 0.3f, 1.6f) * s, knee, mDark, new Vector3(-38f, yaw, 0f));
+                            Models.Box(_vis, new Vector3(0.22f, 0.22f, 1.7f) * s, foot, mDark, new Vector3(-18f, yaw, 0f));
+                        }
+                        Models.Cone(_vis, 0.5f * s, 1.7f * s, new Vector3(side * 0.75f, 0.45f, 2.2f) * s, mDark, new Vector3(90f, 0f, side * 22f));
+                    }
+                    Models.Sphere(_vis, 0.55f * s, new Vector3(0f, 1.45f, 1.45f) * s, mEye);
+                    Models.Sphere(_vis, 0.28f * s, new Vector3(0f, 1.62f, 1.92f) * s, Models.Flat(new Color(1f, 0.95f, 0.8f), true));
+                    Models.Ellipsoid(_vis, new Vector3(1.0f, 0.45f, 0.8f) * s, new Vector3(0f, -1.35f, -0.3f) * s, mGlow);
+                    break;
+                }
                 default: // Turret
-                    Models.Cyl(_vis, 3.2f * s, 3.8f * s, 1.8f * s, new Vector3(0f, -1.0f * s, 0f), mDark);
-                    Models.Sphere(_vis, 2.2f * s, new Vector3(0f, 0.4f * s, 0f), mBody);
-                    Models.Cyl(_vis, 0.42f * s, 0.5f * s, 4.2f * s, new Vector3(-0.9f * s, 0.5f * s, 3.0f * s), mDark, new Vector3(90f, 0f, 0f));
-                    Models.Cyl(_vis, 0.42f * s, 0.5f * s, 4.2f * s, new Vector3(0.9f * s, 0.5f * s, 3.0f * s), mDark, new Vector3(90f, 0f, 0f));
-                    Models.Sphere(_vis, 0.4f * s, new Vector3(0f, 1.5f * s, 1.6f * s), mEye);
-                    Models.Ellipsoid(_vis, new Vector3(0.9f, 0.3f, 0.9f) * s, new Vector3(0f, 2.1f * s, 0f), mGlow);
+                {
+                    Models.Cyl(_vis, 3.0f * s, 3.5f * s, 1.1f * s, new Vector3(0f, -0.9f * s, 0f), mDark);
+                    Models.Cyl(_vis, 2.1f * s, 2.6f * s, 1.1f * s, new Vector3(0f, 0.1f * s, 0f), mBody);
+                    Models.Ellipsoid(_vis, new Vector3(1.75f, 1.35f, 2.0f) * s, new Vector3(0f, 1.15f * s, 0.25f * s), mBody);
+                    for (int side = -1; side <= 1; side += 2)
+                    {
+                        Models.Cyl(_vis, 0.36f * s, 0.46f * s, 4.6f * s, new Vector3(side * 0.82f, 1.15f * s, 3.1f * s), mDark, new Vector3(90f, 0f, 0f));
+                        Models.Box(_vis, new Vector3(0.9f, 0.8f, 1.8f) * s, new Vector3(side * 1.9f, 0.35f, 0.2f) * s, mDark, new Vector3(0f, 0f, side * 18f));
+                    }
+                    Models.Sphere(_vis, 0.5f * s, new Vector3(0f, 2.15f * s, 1.35f * s), mEye);
+                    Models.Ellipsoid(_vis, new Vector3(0.95f, 0.3f, 0.95f) * s, new Vector3(0f, 2.75f * s, 0f), mGlow);
                     break;
+                }
             }
 
             _barWidth = Mathf.Max(4.5f, Radius * 1.25f);

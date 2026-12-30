@@ -41,6 +41,7 @@ namespace DarkOrbitPort.Data
         public int Mask;
         public float Radius = 2f;
         public string Model;
+        public Vector3 Scale = Vector3.One;
         public readonly Dictionary<string, float> Vals = new Dictionary<string, float>();
         public readonly Dictionary<string, string> Sounds = new Dictionary<string, string>();
         public readonly Dictionary<string, float> Drops = new Dictionary<string, float>();
@@ -145,6 +146,9 @@ namespace DarkOrbitPort.Data
                         Radius = sec.Num("Radius", 2f),
                         Model = sec.Str("Model"),
                     };
+                    var scaleSec = sec.Sec("Scale");
+                    if (scaleSec != null)
+                        od.Scale = new Vector3(scaleSec.Num("X", 1f), scaleSec.Num("Y", 1f), scaleSec.Num("Z", 1f));
                     var script = sec.Sec("Script");
                     if (script != null)
                     {

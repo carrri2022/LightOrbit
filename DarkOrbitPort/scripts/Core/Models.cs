@@ -74,16 +74,21 @@ namespace DarkOrbitPort.Core
             return Part(parent, mesh, pos, mat, rotDeg);
         }
 
-        /// <summary>Procedural player ship model (the original ship meshes are .wsad actor files).</summary>
+        /// <summary>
+        /// Player ship model. Hulls 2-4 use the original PWT hull meshes that ship as the
+        /// blueprint pickups (ship2/3/4pickup.wt) with their original wsbm skins; the starter
+        /// hull has no PWT mesh in the archive and keeps a procedural stand-in.
+        /// </summary>
         public static Node3D PlayerShipVisual(int hullId, out MeshInstance3D engineGlow, out MeshInstance3D shieldBubble)
         {
-            Texture2D skin = Assets.Texture(hullId switch
+            string skinRel = hullId switch
             {
                 602 => "models/s2texture3",
                 603 => "models/s3finaltexture2",
                 604 => "models/s4finaltexture2",
                 _ => "models/s1finaltexture",
-            });
+            };
+            Texture2D skin = Assets.Texture(skinRel);
             Color accent = hullId switch
             {
                 602 => new Color(0.95f, 0.45f, 0.2f),
@@ -97,48 +102,87 @@ namespace DarkOrbitPort.Core
             var mAccent = Flat(accent, false);
             var mMetal = Flat(new Color(0.5f, 0.55f, 0.62f), false);
 
-            switch (hullId)
+            string hullObj = hullId switch
             {
-                case 602:
-                    Box(root, new Vector3(2.0f, 0.7f, 5.4f), new Vector3(0, 0, 0.1f), mBody);
-                    Box(root, new Vector3(6.4f, 0.18f, 1.9f), new Vector3(0, -0.05f, -0.7f), mBody);
-                    Box(root, new Vector3(1.2f, 0.5f, 2.2f), new Vector3(0, 0.35f, 1.0f), mAccent);
-                    Box(root, new Vector3(0.35f, 0.35f, 3.6f), new Vector3(-2.2f, 0, 1.2f), mDark);
-                    Box(root, new Vector3(0.35f, 0.35f, 3.6f), new Vector3(2.2f, 0, 1.2f), mDark);
-                    Cyl(root, 0.38f, 0.38f, 1.5f, new Vector3(-0.9f, 0.1f, -2.9f), mMetal, new Vector3(90, 0, 0));
-                    Cyl(root, 0.38f, 0.38f, 1.5f, new Vector3(0.9f, 0.1f, -2.9f), mMetal, new Vector3(90, 0, 0));
-                    engineGlow = Ellipsoid(root, new Vector3(0.75f, 0.35f, 0.5f), new Vector3(0, 0.1f, -3.75f), Flat(new Color(1f, 0.65f, 0.2f)));
-                    break;
-                case 603:
-                    Ellipsoid(root, new Vector3(1.0f, 0.55f, 3.9f), Vector3.Zero, mBody);
-                    Box(root, new Vector3(5.0f, 0.14f, 1.3f), new Vector3(0, 0.05f, -1.3f), mBody);
-                    Sphere(root, 0.5f, new Vector3(0, 0.42f, 0.6f), mAccent);
-                    Box(root, new Vector3(0.16f, 1.0f, 1.8f), new Vector3(0, 0.6f, -2.6f), mAccent);
-                    Cyl(root, 0.3f, 0.3f, 1.4f, new Vector3(-0.65f, 0, -3.3f), mMetal, new Vector3(90, 0, 0));
-                    Cyl(root, 0.3f, 0.3f, 1.4f, new Vector3(0.65f, 0, -3.3f), mMetal, new Vector3(90, 0, 0));
-                    engineGlow = Ellipsoid(root, new Vector3(0.55f, 0.3f, 0.5f), new Vector3(0, 0, -4.05f), Flat(new Color(0.4f, 0.85f, 1f)));
-                    break;
-                case 604:
-                    Box(root, new Vector3(2.9f, 0.95f, 6.2f), new Vector3(0, 0, 0), mBody);
-                    Box(root, new Vector3(7.2f, 0.22f, 2.3f), new Vector3(0, -0.1f, -1.0f), mBody);
-                    Box(root, new Vector3(1.6f, 0.7f, 2.4f), new Vector3(0, 0.55f, 1.3f), mAccent);
-                    Box(root, new Vector3(0.5f, 0.5f, 2.2f), new Vector3(-3.1f, 0, 0.5f), mDark);
-                    Box(root, new Vector3(0.5f, 0.5f, 2.2f), new Vector3(3.1f, 0, 0.5f), mDark);
-                    Cyl(root, 0.5f, 0.5f, 1.6f, new Vector3(-1.5f, 0.05f, -3.4f), mMetal, new Vector3(90, 0, 0));
-                    Cyl(root, 0.5f, 0.5f, 1.6f, new Vector3(0f, 0.05f, -3.4f), mMetal, new Vector3(90, 0, 0));
-                    Cyl(root, 0.5f, 0.5f, 1.6f, new Vector3(1.5f, 0.05f, -3.4f), mMetal, new Vector3(90, 0, 0));
-                    engineGlow = Ellipsoid(root, new Vector3(1.5f, 0.42f, 0.5f), new Vector3(0, 0.05f, -4.3f), Flat(new Color(1f, 0.45f, 0.85f)));
-                    break;
-                default: // 601 MC Skimmer
-                    Box(root, new Vector3(1.5f, 0.55f, 4.8f), new Vector3(0, 0, 0.1f), mBody);
-                    Box(root, new Vector3(4.6f, 0.16f, 1.5f), new Vector3(0, -0.05f, -0.7f), mBody);
-                    Box(root, new Vector3(0.9f, 0.45f, 1.6f), new Vector3(0, 0.35f, 0.8f), mAccent);
-                    Box(root, new Vector3(0.3f, 0.3f, 2.4f), new Vector3(-1.65f, 0, 0.1f), mDark);
-                    Box(root, new Vector3(0.3f, 0.3f, 2.4f), new Vector3(1.65f, 0, 0.1f), mDark);
-                    Cyl(root, 0.32f, 0.32f, 1.4f, new Vector3(-0.85f, 0.05f, -2.6f), mMetal, new Vector3(90, 0, 0));
-                    Cyl(root, 0.32f, 0.32f, 1.4f, new Vector3(0.85f, 0.05f, -2.6f), mMetal, new Vector3(90, 0, 0));
-                    engineGlow = Ellipsoid(root, new Vector3(0.6f, 0.28f, 0.45f), new Vector3(0, 0.05f, -3.35f), Flat(new Color(1f, 0.7f, 0.25f)));
-                    break;
+                602 => "pickupitems/ship2pickup",
+                603 => "pickupitems/ship3pickup",
+                604 => "pickupitems/ship4pickup",
+                _ => null,
+            };
+            ArrayMesh hullMesh = hullObj != null ? Assets.ObjMesh(hullObj) : null;
+            if (hullMesh != null && Assets.TryMeshBounds(hullObj, out var bmin, out var bmax))
+            {
+                Vector3 size = bmax - bmin;
+                Vector3 center = (bmin + bmax) * 0.5f;
+                float scale, length;
+                Vector3 rotDeg;
+                if (hullId == 602)
+                {
+                    // ship2pickup is authored upright (long axis Y): lay it flat, nose +Y -> +Z.
+                    scale = 7.4f / Mathf.Max(0.001f, size.Y);
+                    length = 7.4f;
+                    rotDeg = new Vector3(90f, 0f, 0f);
+                }
+                else if (hullId == 603)
+                {
+                    scale = 0.74f;
+                    length = size.Z * scale;
+                    rotDeg = new Vector3(0f, 180f, 0f);
+                }
+                else
+                {
+                    scale = 0.6f;
+                    length = size.Z * scale;
+                    rotDeg = new Vector3(0f, 180f, 0f);
+                }
+                Vector3 rc = hullId == 602 ? new Vector3(center.X, -center.Z, center.Y) : new Vector3(-center.X, center.Y, -center.Z);
+                var mat = Mat(skin, new Color(0.92f, 0.95f, 1f), 0.6f);
+                mat.Metallic = 0.2f;
+                var mi = new MeshInstance3D { Mesh = hullMesh, MaterialOverride = mat, Name = "HullMesh" };
+                mi.RotationDegrees = rotDeg;
+                mi.Position = -rc;
+                var pivot = new Node3D { Name = "HullPivot", Scale = new Vector3(scale, scale, scale) };
+                pivot.AddChild(mi);
+                root.AddChild(pivot);
+                float rear = -length * 0.48f;
+                Vector3 glowSize = hullId == 604 ? new Vector3(1.5f, 0.42f, 0.5f) : hullId == 603 ? new Vector3(0.9f, 0.35f, 0.45f) : new Vector3(0.75f, 0.35f, 0.5f);
+                engineGlow = Ellipsoid(root, glowSize, new Vector3(0f, 0.05f, rear - 0.25f), Flat(accent));
+            }
+            else
+            {
+                switch (hullId)
+                {
+                    case 602:
+                        Box(root, new Vector3(2.0f, 0.7f, 5.4f), new Vector3(0, 0, 0.1f), mBody);
+                        Box(root, new Vector3(6.4f, 0.18f, 1.9f), new Vector3(0, -0.05f, -0.7f), mBody);
+                        Box(root, new Vector3(1.2f, 0.5f, 2.2f), new Vector3(0, 0.35f, 1.0f), mAccent);
+                        Box(root, new Vector3(0.35f, 0.35f, 3.6f), new Vector3(-2.2f, 0, 1.2f), mDark);
+                        Box(root, new Vector3(0.35f, 0.35f, 3.6f), new Vector3(2.2f, 0, 1.2f), mDark);
+                        engineGlow = Ellipsoid(root, new Vector3(0.75f, 0.35f, 0.5f), new Vector3(0, 0.1f, -3.75f), Flat(new Color(1f, 0.65f, 0.2f)));
+                        break;
+                    case 603:
+                        Ellipsoid(root, new Vector3(1.0f, 0.55f, 3.9f), Vector3.Zero, mBody);
+                        Box(root, new Vector3(5.0f, 0.14f, 1.3f), new Vector3(0, 0.05f, -1.3f), mBody);
+                        Sphere(root, 0.5f, new Vector3(0, 0.42f, 0.6f), mAccent);
+                        engineGlow = Ellipsoid(root, new Vector3(0.55f, 0.3f, 0.5f), new Vector3(0, 0, -4.05f), Flat(new Color(0.4f, 0.85f, 1f)));
+                        break;
+                    case 604:
+                        Box(root, new Vector3(2.9f, 0.95f, 6.2f), new Vector3(0, 0, 0), mBody);
+                        Box(root, new Vector3(7.2f, 0.22f, 2.3f), new Vector3(0, -0.1f, -1.0f), mBody);
+                        Box(root, new Vector3(1.6f, 0.7f, 2.4f), new Vector3(0, 0.55f, 1.3f), mAccent);
+                        engineGlow = Ellipsoid(root, new Vector3(1.5f, 0.42f, 0.5f), new Vector3(0, 0.05f, -4.3f), Flat(new Color(1f, 0.45f, 0.85f)));
+                        break;
+                    default: // 601 MC Skimmer
+                        Box(root, new Vector3(1.5f, 0.55f, 4.8f), new Vector3(0, 0, 0.1f), mBody);
+                        Box(root, new Vector3(4.6f, 0.16f, 1.5f), new Vector3(0, -0.05f, -0.7f), mBody);
+                        Box(root, new Vector3(0.9f, 0.45f, 1.6f), new Vector3(0, 0.35f, 0.8f), mAccent);
+                        Box(root, new Vector3(0.3f, 0.3f, 2.4f), new Vector3(-1.65f, 0, 0.1f), mDark);
+                        Box(root, new Vector3(0.3f, 0.3f, 2.4f), new Vector3(1.65f, 0, 0.1f), mDark);
+                        Cyl(root, 0.32f, 0.32f, 1.4f, new Vector3(-0.85f, 0.05f, -2.6f), mMetal, new Vector3(90, 0, 0));
+                        Cyl(root, 0.32f, 0.32f, 1.4f, new Vector3(0.85f, 0.05f, -2.6f), mMetal, new Vector3(90, 0, 0));
+                        engineGlow = Ellipsoid(root, new Vector3(0.6f, 0.28f, 0.45f), new Vector3(0, 0.05f, -3.35f), Flat(new Color(1f, 0.7f, 0.25f)));
+                        break;
+                }
             }
             var bubbleMat = Mat(null, new Color(0.3f, 0.75f, 1f, 0.28f), 0.1f, true, true, true);
             shieldBubble = Sphere(root, 4.4f, Vector3.Zero, bubbleMat);
