@@ -64,6 +64,7 @@ namespace DarkOrbitPort.Entities
         private float _hitSoundCd;
         private float _beamSoundCd;
         private float _thrustSoundCd;
+        private float _ammoWarnCd;
         private Node3D _visual;
         private MeshInstance3D _engineGlow;
         private Vector3 _glowBase = Vector3.One;
@@ -250,6 +251,7 @@ namespace DarkOrbitPort.Entities
             _hitSoundCd -= dt;
             _beamSoundCd -= dt;
             _thrustSoundCd -= dt;
+            _ammoWarnCd -= dt;
             _shieldDelay -= dt;
 
             if (IsDead)
@@ -347,13 +349,6 @@ namespace DarkOrbitPort.Entities
             }
             Mana = Mathf.Min(MaxMana, Mana + ManaRecharge * dt);
 
-            // engine thrust rumble
-            if (CurSpeed > MaxVel * 0.35f && _thrustSoundCd <= 0f)
-            {
-                _thrustSoundCd = 1.1f + (1f - ThrottlePct) * 1.2f;
-                gm.Audio.Play("sounds/effects/thrust", 0.14f, 0.1f);
-            }
-
             UpdateFiring(gm, dt, manaCostScale);
             UpdateVisuals(gm, dt);
         }
@@ -393,6 +388,8 @@ namespace DarkOrbitPort.Entities
                 float cost = item.Energy * manaScale;
                 if (Mana < cost || Mana <= 0.5f)
                 {
+                    // Original ammoWarning beep when a weapon cannot fire.
+                    if (_ammoWarnCd <= 0f) { _ammoWarnCd = 0.8f; gm.Audio.Play("sounds/bay/beep2", 0.35f); }
                     continue;
                 }
                 Vector3 dir = AimDir(gm);
@@ -414,17 +411,22 @@ namespace DarkOrbitPort.Entities
             _qWasDown = qNow;
             if (c.JustPressed(Controls.CycleWeapon) || qPressed)
             {
-                CycleSecondary();
+                CycleSecondary(gm);
             }
             if (!gm.UiBlockingInput)
             {
                 var sec = Secondary[SecondaryIdx];
+                if ((sec == null || sec.ItemId == 0 || sec.Ammo <= 0) && c.JustPressed(Controls.SecondaryFire) && _ammoWarnCd <= 0f)
+                {
+                    _ammoWarnCd = 0.5f;
+                    gm.Audio.Play("sounds/bay/beep2", 0.4f);
+                }
                 if (sec != null && sec.ItemId != 0)
                 {
                     var item = gm.Items.Get(sec.ItemId);
                     if (item == null || sec.Ammo <= 0)
                     {
-                        CycleSecondary();
+                        CycleSecondary(gm);
                     }
                     else if (c.IsDown(Controls.SecondaryFire) && _secCd <= 0f)
                     {
@@ -432,7 +434,12 @@ namespace DarkOrbitPort.Entities
                         {
                             sec.Ammo--;
                             _secCd = Mathf.Max(0.12f, item.Delay / 1000f);
-                            if (sec.Ammo <= 0) CycleSecondary();
+                            if (sec.Ammo <= 0)
+                            {
+                                // Original player.fireSecondary ammo warning when the last round is used.
+                                gm.Audio.Play("sounds/bay/beep2", 0.4f);
+                                CycleSecondary(gm);
+                            }
                         }
                     }
                 }
@@ -459,7 +466,7 @@ namespace DarkOrbitPort.Entities
             if (_mountRoots[slot] != null) _mountRoots[slot].Visible = PrimaryEnabled[slot];
         }
 
-        public void CycleSecondary()
+        public void CycleSecondary(GameManager gm = null)
         {
             for (int k = 1; k <= 3; k++)
             {
@@ -467,9 +474,11 @@ namespace DarkOrbitPort.Entities
                 if (Secondary[idx] != null && Secondary[idx].ItemId != 0 && Secondary[idx].Ammo > 0)
                 {
                     SecondaryIdx = idx;
+                    if (gm != null) gm.Audio.Play("sounds/bay/beep", 0.35f);
                     return;
                 }
             }
+            if (gm != null) gm.Audio.Play("sounds/bay/beep2", 0.35f);
         }
 
         private void UpdateBeam(GameManager gm, int slot, ItemDef item, float dt, bool fireHeld)
@@ -571,37 +580,40 @@ namespace DarkOrbitPort.Entities
         private bool FirePrimaryItem(GameManager gm, int slot, ItemDef item, Vector3 dir)
         {
             Vector3 from = MuzzlePos(slot);
+            // Original I_Weapon plays the item's Sound1/Sound2 from items.dat.
+            string snd1 = Assets.StripExt(item.Sound1);
+            string snd2 = Assets.StripExt(item.Sound2);
             switch (item.Id)
             {
                 case 101:
                     gm.SpawnPlayerProjectile(from, dir, 52f, item.Damage, 0.85f, 1.5f, item, kind: ProjectileKind.Bolt);
-                    gm.Audio.Play("sounds/weapons/pulse", 0.45f, 0.1f);
+                    gm.Audio.PlayRandom(snd1, snd2, 0.45f);
                     return true;
                 case 103:
                     gm.SpawnPlayerProjectile(from, dir, 90f, item.Damage, 0.7f, 0.95f, item, kind: ProjectileKind.Bolt);
-                    gm.Audio.PlayRandom("sounds/weapons/vulcan", "sounds/weapons/vulcan2", 0.42f);
+                    gm.Audio.PlayRandom(snd1, snd2, 0.42f);
                     return true;
                 case 104:
                     gm.FireRail(from, dir, item.Damage, item);
-                    gm.Audio.Play("sounds/weapons/rail", 0.6f, 0.06f);
+                    gm.Audio.Play(string.IsNullOrEmpty(snd1) ? "sounds/weapons/rail" : snd1, 0.6f, 0.06f);
                     return true;
                 case 105:
                     gm.SpawnPlayerProjectile(from, dir, 62f, item.Damage, 1.25f, 1.7f, item, kind: ProjectileKind.Bolt, spinSpeed: 900f);
-                    gm.Audio.Play("sounds/weapons/mdfire", 0.5f, 0.1f);
+                    gm.Audio.PlayRandom(snd1, snd2, 0.5f);
                     return true;
                 case 107:
                     gm.PlayerAreaBlast(Pos, 30f, item.Damage, item);
-                    gm.Audio.Play("sounds/weapons/phase", 0.65f, 0.06f);
+                    gm.Audio.PlayRandom(snd1, snd2, 0.65f);
                     gm.Shake = Mathf.Max(gm.Shake, 0.35f);
                     return true;
                 case 109:
                     gm.SpawnPlayerProjectile(from, dir, 34f, item.Damage, 2.0f, 2.8f, item,
                         splashRadius: 22f, splashDamage: 400f, kind: ProjectileKind.Nuke);
-                    gm.Audio.PlayRandom("sounds/weapons/plasfire", "sounds/weapons/plasmoid", 0.65f);
+                    gm.Audio.PlayRandom(snd1, snd2, 0.65f);
                     return true;
                 default:
                     gm.SpawnPlayerProjectile(from, dir, 55f, item.Damage, 0.9f, 1.5f, item, kind: ProjectileKind.Bolt);
-                    gm.Audio.Play("sounds/weapons/pulse", 0.45f, 0.1f);
+                    gm.Audio.PlayRandom(snd1, snd2, 0.45f);
                     return true;
             }
         }
@@ -619,6 +631,8 @@ namespace DarkOrbitPort.Entities
                     gm.Audio.PlayRandom(snd1, snd2, 0.55f);
                     return true;
                 case 202:
+                    // Original WSP_Missile lock tone before launch (/Sounds/Player/missileLock = beep).
+                    gm.Audio.Play("sounds/bay/beep", 0.32f, 0.02f);
                     gm.SpawnPlayerProjectile(from, dir, 46f, item.Damage, 0.9f, 2.5f, item, kind: ProjectileKind.Missile, homing: true, turnRate: 150f);
                     gm.Audio.PlayRandom(snd1, snd2, 0.55f);
                     return true;
@@ -702,7 +716,6 @@ namespace DarkOrbitPort.Entities
             if (IsDead || dmg <= 0f) return;
             _shieldDelay = 1.3f;
             float d = dmg;
-            bool hadShield = Shield > 0f;
             if (Shield > 0f)
             {
                 if (Shield >= d) { Shield -= d; d = 0f; }
@@ -711,8 +724,17 @@ namespace DarkOrbitPort.Entities
             if (d > 0f) Hull -= d;
             if (_hitSoundCd <= 0f)
             {
-                _hitSoundCd = 0.18f;
-                gm.Audio.Play(hadShield && d <= 0f ? "sounds/collision/hitshield" : (hadShield ? "sounds/collision/hitshield2" : "sounds/collision/hit"), 0.4f, 0.14f);
+                _hitSoundCd = 0.1f;
+                // Original player.hitFor: random /Sounds/Player/shieldHit1..2, else hullHit1..4.
+                if (d <= 0f)
+                {
+                    gm.Audio.Play(GD.Randf() < 0.5f ? "sounds/collision/hitshield" : "sounds/collision/hitshield2", 0.55f);
+                }
+                else
+                {
+                    int k = (int)(GD.Randf() * 4f) % 4;
+                    gm.Audio.Play("sounds/collision/hit" + (k == 0 ? "" : (k + 1).ToString()), 0.6f);
+                }
             }
             if (Hull <= 0f) Die(gm);
         }
@@ -752,6 +774,7 @@ namespace DarkOrbitPort.Entities
             Velocity = Forward * (CurSpeed * 0.4f);
             CurSpeed = 0f;
             if (_visual != null) _visual.Visible = false;
+            gm.Audio.SetEngine(0f);
             gm.OnPlayerDied();
         }
 
@@ -774,6 +797,8 @@ namespace DarkOrbitPort.Entities
 
         public void UpdateVisuals(GameManager gm, float dt)
         {
+            // Original /Sounds/Player/engine loop: volume = 70/127 * |speed / max speed|.
+            gm.Audio.SetEngine(IsDead ? 0f : Mathf.Clamp(CurSpeed / Mathf.Max(1f, MaxVel), 0f, 1f));
             Position = Pos;
             Rotation = new Vector3(0f, Mathf.DegToRad(Heading), 0f);
             if (_visual != null)

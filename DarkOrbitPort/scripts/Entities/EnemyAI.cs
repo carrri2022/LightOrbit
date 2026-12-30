@@ -55,6 +55,7 @@ namespace DarkOrbitPort.Entities
         private float _zapSoundCd;
         private float _hitFlash;
         private float _painCd;
+        private float _chatterTimer = -1f;
 
         private Node3D _vis;
         private Node3D _barRoot;
@@ -327,6 +328,8 @@ namespace DarkOrbitPort.Entities
         {
             if (!Alive) return;
             Age += dt;
+            if (_chatterTimer < 0f) _chatterTimer = 6f + GD.Randf() * 4f;
+            _chatterTimer -= dt;
             _fireCd -= dt;
             _chargeTimer -= dt;
             _hideTimer -= dt;
@@ -338,6 +341,25 @@ namespace DarkOrbitPort.Entities
             float dx = pp.X - Pos.X, dz = pp.Z - Pos.Z;
             float dist = Mathf.Sqrt(dx * dx + dz * dz);
             bool playerAlive = !gm.Player.IsDead;
+
+            if (_chatterTimer <= 0f && Awake && dist < 60f && playerAlive)
+            {
+                // Original nme.update: chatter every 6-10 s, at most once per second overall.
+                _chatterTimer = 6f + GD.Randf() * 4f;
+                if (gm.GameTime - gm.LastChatterTime > 1f)
+                {
+                    string chatter = Def != null ? Def.Sound("chatter") : null;
+                    if (!string.IsNullOrEmpty(chatter))
+                    {
+                        gm.LastChatterTime = gm.GameTime;
+                        gm.Audio.Play(chatter, 0.22f, 0.04f);
+                    }
+                }
+            }
+            else if (_chatterTimer <= 0f)
+            {
+                _chatterTimer = 6f + GD.Randf() * 4f;
+            }
 
             if (!Awake)
             {

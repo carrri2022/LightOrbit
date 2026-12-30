@@ -173,9 +173,8 @@ namespace DarkOrbitPort.Entities
                 if (!gm.Player.IsDead && dist < 235f)
                 {
                     Awake = true;
-                    gm.Audio.Play("sounds/nme/boss/activate", 0.8f, 0.05f);
+                    gm.Audio.Play("sounds/nme/boss/active", 0.8f, 0.05f);
                     gm.Audio.Play("sounds/nme/boss/chatter", 0.6f, 0.05f);
-                    gm.ShowBriefing("WARNING: The IceBug has awakened. Destroy the creature to reach the polar launch pads!", 4.5f);
                     gm.Shake = Mathf.Max(gm.Shake, 0.8f);
                 }
                 UpdateTransform(dt);
@@ -247,7 +246,7 @@ namespace DarkOrbitPort.Entities
                     Vector3 at = tube.WorldPos + Forward * 7f;
                     gm.SpawnMinion("MiniBonker", at, HpMult, DmgMult);
                     gm.ExplosionFx(at, 2f, 0.8f);
-                    gm.Audio.Play("sounds/nme/boss/attack", 0.5f, 0.08f);
+                    gm.Audio.Play("sounds/nme/boss/sharpen", 0.5f, 0.08f);
                 }
             }
 

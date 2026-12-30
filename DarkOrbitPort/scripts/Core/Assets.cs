@@ -113,6 +113,24 @@ namespace DarkOrbitPort.Core
             return null;
         }
 
+        /// <summary>Returns a looping copy of a converted WAV, without changing the cached one-shot stream.</summary>
+        public static AudioStreamWav SoundLoop(string rel)
+        {
+            var src = Sound(rel);
+            if (src == null) return null;
+            int frames = Mathf.Max(1, (int)(src.GetLength() * src.MixRate));
+            return new AudioStreamWav
+            {
+                MixRate = src.MixRate,
+                Stereo = src.Stereo,
+                Format = src.Format,
+                Data = src.Data,
+                LoopMode = AudioStreamWav.LoopModeEnum.Forward,
+                LoopBegin = 0,
+                LoopEnd = frames,
+            };
+        }
+
         public static AudioStreamWav ParseWav(byte[] b)
         {
             if (b == null || b.Length < 44) return null;

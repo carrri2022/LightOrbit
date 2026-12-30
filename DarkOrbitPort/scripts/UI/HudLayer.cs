@@ -82,19 +82,14 @@ namespace DarkOrbitPort.UI
             if (Gm.State != GameState.Playing) return;
 
             float k = Mathf.Max(0.1f, K);
-            if (Gm.BriefingTimer > 0.2f && Gm.Controls.JustPressed(Controls.AdvanceText))
+            // Original hud.advanceText(): every press shows the next page or the next queued
+            // message; the pane stays open until the queue is empty and the player advances.
+            if (Gm.BriefingTimer > 0f && Gm.BriefingAge > 0.3f && Gm.Controls.JustPressed(Controls.AdvanceText))
             {
                 EnsureBriefText(k);
-                int pages = _briefLines != null ? (_briefLines.Count + 2) / 3 : 1;
-                if (_briefPage + 1 < pages)
-                {
-                    _briefPage++;
-                    Gm.BriefingTimer = Mathf.Max(Gm.BriefingTimer, 3f);
-                }
-                else
-                {
-                    Gm.BriefingTimer = 0.01f;
-                }
+                int pages = _briefLines != null ? Mathf.Max(1, (_briefLines.Count + 2) / 3) : 1;
+                if (_briefPage + 1 < pages) _briefPage++;
+                else Gm.AdvanceBriefing();
             }
 
             if (Gm.Controls.UiLeftClicked && Gm.Player != null)
@@ -456,12 +451,13 @@ namespace DarkOrbitPort.UI
                 {
                     med.Draw(this, new Vector2((bx + 15f) * k, (4f + line * 17f) * k), _briefLines[start + line], Colors.White, k);
                 }
-                int pages = (_briefLines.Count + 2) / 3;
-                int left = pages - _briefPage - 1;
+                int pages = Mathf.Max(1, (_briefLines.Count + 2) / 3);
+                int left = pages - _briefPage - 1 + Gm.BriefingQueued;
                 string key = Gm.Controls.Label(Controls.AdvanceText);
-                string prompt = left > 0
-                    ? "-Press <" + key + "> to continue- Queued: " + left
-                    : "-Press <" + key + "> to continue-";
+                string adv1 = Gm.Scripts.HudText("advtext1"); if (string.IsNullOrEmpty(adv1)) adv1 = "-Press <";
+                string adv2 = Gm.Scripts.HudText("advtext2"); if (string.IsNullOrEmpty(adv2)) adv2 = "> to continue-";
+                string adv3 = Gm.Scripts.HudText("advtext3"); if (string.IsNullOrEmpty(adv3)) adv3 = "> to continue- Queued: ";
+                string prompt = left > 0 ? adv1 + key + adv3 + left : adv1 + key + adv2;
                 var small = Fonts.Small;
                 if (small != null)
                 {
@@ -493,21 +489,17 @@ namespace DarkOrbitPort.UI
             var p = Gm.Player;
             float k = K;
             var med = Fonts.Medium;
-            string msg = "-Ship Destroyed- Press " + Gm.Controls.Label(Controls.Fire) + " to re-construct";
+            // Original hud.setRespawnMessage: destroyed1 + fire key + destroyed2 (messages.cfg /hud).
+            string d1 = Gm.Scripts.HudText("destroyed1"); if (string.IsNullOrEmpty(d1)) d1 = "-Ship Destroyed- Press ";
+            string d2 = Gm.Scripts.HudText("destroyed2"); if (string.IsNullOrEmpty(d2)) d2 = " to re-construct";
+            string msg = d1 + Gm.Controls.Label(Controls.Fire) + d2;
             if (med != null)
             {
                 med.DrawCentered(this, new Vector2(s.X * 0.5f, s.Y * 0.46f), msg, new Color(1f, 0.88f, 0.84f), k);
             }
             else
             {
-                Ui.TextShadow(this, new Vector2(0f, s.Y * 0.46f), "SHIP DESTROYED", 36, new Color(1f, 0.35f, 0.25f), HorizontalAlignment.Center, s.X);
-            }
-            float cd = Gm.DeathCountdown;
-            var small = Fonts.Small;
-            if (small != null)
-            {
-                string sub = cd > 0f ? "Systems rebooting..." : "Press " + Gm.Controls.Label(Controls.Fire) + " to launch.";
-                small.DrawCentered(this, new Vector2(s.X * 0.5f, s.Y * 0.46f + 30f * k), sub, new Color(0.85f, 0.9f, 1f), k);
+                Ui.TextShadow(this, new Vector2(0f, s.Y * 0.46f), msg, 36, new Color(1f, 0.35f, 0.25f), HorizontalAlignment.Center, s.X);
             }
         }
 
@@ -552,11 +544,31 @@ namespace DarkOrbitPort.UI
             var med = Fonts.Medium;
             float barW = 420f * k;
             Rect2 bar = new Rect2(s.X * 0.5f - barW * 0.5f, s.Y - 74f * k, barW, 14f * k);
-            float t = 1f - Mathf.Clamp(Gm.TransitionTimer / 2.4f, 0f, 1f);
+            float t = 1f - Mathf.Clamp(Gm.TransitionTimer / 4.6f, 0f, 1f);
             Ui.Bar(this, bar, t, new Color(0.35f, 0.8f, 1f), new Color(0.05f, 0.08f, 0.15f, 0.9f));
             if (med != null)
             {
                 med.DrawCentered(this, new Vector2(s.X * 0.5f, bar.Position.Y - 24f * k), "LOADING...", new Color(0.9f, 0.95f, 1f), k);
+            }
+
+            // Original load screen story caption from messages.cfg (load/<image key>).
+            if (Gm.Scripts != null && med != null)
+            {
+                string img = Gm.LoadImage;
+                if (img == "1to1") img = "-1to1";
+                string story = Gm.Scripts.Text("load/" + img, "");
+                if (!string.IsNullOrEmpty(story))
+                {
+                    var lines = med.Wrap(story, 420f, k);
+                    // Show the full caption (the 699-character intro wraps to about 15 lines).
+                    int maxLines = Mathf.Min(lines.Count, 16);
+                    float bx = 26f * k, by = 44f * k, bw = 460f * k, bh = (maxLines * 15f + 18f) * k;
+                    DrawRect(new Rect2(bx, by, bw, bh), new Color(0f, 0f, 0f, 0.58f), true);
+                    for (int i = 0; i < maxLines; i++)
+                    {
+                        med.Draw(this, new Vector2(bx + 12f * k, by + 8f * k + i * 15f * k), lines[i], new Color(0.95f, 0.97f, 1f), k);
+                    }
+                }
             }
         }
     }

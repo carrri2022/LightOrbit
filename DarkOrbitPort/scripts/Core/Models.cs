@@ -60,25 +60,25 @@ namespace DarkOrbitPort.Core
 
         public static MeshInstance3D Sphere(Node3D parent, float radius, Vector3 pos, Material mat, Vector3? scale = null)
         {
-            var mesh = new SphereMesh { Radius = radius, Height = radius * 2f, RadialSegments = 20, Rings = 10 };
+            var mesh = new SphereMesh { Radius = radius, Height = radius * 2f, RadialSegments = 28, Rings = 14 };
             return Part(parent, mesh, pos, mat, null, scale);
         }
 
         public static MeshInstance3D Ellipsoid(Node3D parent, Vector3 radii, Vector3 pos, Material mat, Vector3? rotDeg = null)
         {
-            var mesh = new SphereMesh { Radius = 1f, Height = 2f, RadialSegments = 24, Rings = 12 };
+            var mesh = new SphereMesh { Radius = 1f, Height = 2f, RadialSegments = 32, Rings = 16 };
             return Part(parent, mesh, pos, mat, rotDeg, radii);
         }
 
         public static MeshInstance3D Cyl(Node3D parent, float rTop, float rBottom, float height, Vector3 pos, Material mat, Vector3? rotDeg = null)
         {
-            var mesh = new CylinderMesh { TopRadius = rTop, BottomRadius = rBottom, Height = height, RadialSegments = 16, Rings = 1 };
+            var mesh = new CylinderMesh { TopRadius = rTop, BottomRadius = rBottom, Height = height, RadialSegments = 22, Rings = 1 };
             return Part(parent, mesh, pos, mat, rotDeg);
         }
 
         public static MeshInstance3D Cone(Node3D parent, float radius, float height, Vector3 pos, Material mat, Vector3? rotDeg = null)
         {
-            var mesh = new CylinderMesh { TopRadius = 0f, BottomRadius = radius, Height = height, RadialSegments = 14, Rings = 1 };
+            var mesh = new CylinderMesh { TopRadius = 0f, BottomRadius = radius, Height = height, RadialSegments = 18, Rings = 1 };
             return Part(parent, mesh, pos, mat, rotDeg);
         }
 

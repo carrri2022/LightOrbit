@@ -154,6 +154,8 @@ namespace DarkOrbitPort.Data
                     {
                         char nx = text[i + 1];
                         if (nx == 'n') { sb.Append('\n'); i += 2; continue; }
+                        // Original message scripts use \p / \P for a paragraph break.
+                        if (nx == 'p' || nx == 'P') { sb.Append("\n\n"); i += 2; continue; }
                         if (nx == 'r') { sb.Append('\r'); i += 2; continue; }
                         if (nx == 't') { sb.Append('\t'); i += 2; continue; }
                         sb.Append(nx);

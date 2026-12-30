@@ -6,7 +6,7 @@ using DarkOrbitPort.Data;
 
 namespace DarkOrbitPort.UI
 {
-    public enum MenuScreen { None, Title, Difficulty, Load, Pause, Controls, Victory }
+    public enum MenuScreen { None, Title, Difficulty, Load, Pause, Controls, Victory, QuitConfirm }
 
     /// <summary>Title screen, difficulty select, load game, pause overlay, controls reference and victory screen.</summary>
     public sealed partial class MenuUI : Control
@@ -18,6 +18,11 @@ namespace DarkOrbitPort.UI
         private string _toast = "";
         private float _toastTimer;
         private bool _deleteArmed;
+        private string _hoverId = "";
+        private string _frameHover = "";
+        private string _quitQ = "Quit Dark Orbit?";
+        private string _quitA0 = "Yes";
+        private string _quitA1 = "No";
 
         public bool IsRootPause => Screen == MenuScreen.Pause;
 
@@ -28,6 +33,8 @@ namespace DarkOrbitPort.UI
             _toastTimer = 0f;
             _deleteArmed = false;
             _fromPause = false;
+            _hoverId = "";
+            _frameHover = "";
         }
 
         public void Close()
@@ -78,33 +85,40 @@ namespace DarkOrbitPort.UI
             Vector2 s = Size;
             Vector2 m = GetGlobalMousePosition();
             bool click = Gm.Controls.UiLeftClicked;
+            _frameHover = "";
 
             switch (Screen)
             {
                 case MenuScreen.Title:
                     for (int i = 0; i < 4; i++)
                     {
-                        if (!Rect(s, i).HasPoint(m) || !click) continue;
+                        bool over = Rect(s, i).HasPoint(m);
+                        Note("title" + i, over);
+                        if (!over || !click) continue;
                         Click();
                         if (i == 0) Open(MenuScreen.Difficulty);
                         else if (i == 1) { if (SaveSystem.Exists()) Open(MenuScreen.Load); else Say("No saved game found."); }
                         else if (i == 2) { _fromPause = false; Open(MenuScreen.Controls); }
-                        else Gm.QuitGame();
+                        else OpenQuit();
                     }
                     break;
                 case MenuScreen.Difficulty:
                     for (int i = 0; i < 4; i++)
                     {
-                        if (CardRect(s, i).HasPoint(m) && click)
+                        bool over = CardRect(s, i).HasPoint(m);
+                        Note("diff" + i, over);
+                        if (over && click)
                         {
                             Click();
                             Gm.StartNewGame(i);
                             return;
                         }
                     }
-                    if (BackRect(s).HasPoint(m) && click) { Click(); Open(MenuScreen.Title); }
+                    Note("diffback", BackRect(s).HasPoint(m));
+                    if (BackRect(s).HasPoint(m) && click) { Click(); Gm.Audio.Play("sounds/bay/menudown", 0.4f); Open(MenuScreen.Title); }
                     break;
                 case MenuScreen.Load:
+                    for (int i = 0; i < 3; i++) Note("load" + i, Btn(s, i, 3).HasPoint(m));
                     if (Btn(s, 0, 3).HasPoint(m) && click)
                     {
                         Click();
@@ -116,12 +130,14 @@ namespace DarkOrbitPort.UI
                         if (!_deleteArmed) { _deleteArmed = true; Say("Click again to delete the save file."); }
                         else { SaveSystem.Delete(); _deleteArmed = false; Say("Save file deleted."); }
                     }
-                    else if (Btn(s, 2, 3).HasPoint(m) && click) { Click(); Open(MenuScreen.Title); }
+                    else if (Btn(s, 2, 3).HasPoint(m) && click) { Click(); Gm.Audio.Play("sounds/bay/menudown", 0.4f); Open(MenuScreen.Title); }
                     break;
                 case MenuScreen.Pause:
                     for (int i = 0; i < 6; i++)
                     {
-                        if (!PauseBtn(s, i).HasPoint(m) || !click) continue;
+                        bool over = PauseBtn(s, i).HasPoint(m);
+                        Note("pause" + i, over);
+                        if (!over || !click) continue;
                         Click();
                         if (i == 0) { Gm.ResumeFromPause(); return; }
                         else if (i == 1) Say(Gm.SaveFromPause() ? "Game saved." : "Save failed.");
@@ -132,9 +148,11 @@ namespace DarkOrbitPort.UI
                     }
                     break;
                 case MenuScreen.Controls:
+                    Note("ctlback", BackRect(s).HasPoint(m));
                     if (BackRect(s).HasPoint(m) && click)
                     {
                         Click();
+                        Gm.Audio.Play("sounds/bay/menudown", 0.4f);
                         bool fromPause = _fromPause;
                         _fromPause = false;
                         Open(fromPause ? MenuScreen.Pause : MenuScreen.Title);
@@ -143,19 +161,62 @@ namespace DarkOrbitPort.UI
                 case MenuScreen.Victory:
                     for (int i = 0; i < 2; i++)
                     {
-                        if (!Btn(s, i, 2, 0.78f).HasPoint(m) || !click) continue;
+                        bool over = Btn(s, i, 2, 0.78f).HasPoint(m);
+                        Note("vic" + i, over);
+                        if (!over || !click) continue;
                         Click();
                         if (i == 0) Gm.QuitToTitle();
                         else Gm.QuitGame();
                     }
                     break;
+                case MenuScreen.QuitConfirm:
+                    Note("quityes", QuitYesRect(s).HasPoint(m));
+                    Note("quitno", QuitNoRect(s).HasPoint(m));
+                    if (QuitYesRect(s).HasPoint(m) && click)
+                    {
+                        Click();
+                        Gm.QuitGame();
+                    }
+                    else if (QuitNoRect(s).HasPoint(m) && click)
+                    {
+                        Click();
+                        Open(MenuScreen.Title);
+                    }
+                    break;
+            }
+            // Original cMenu.checkMouseOver: beep6 when the mouse moves onto a button.
+            if (_frameHover != _hoverId)
+            {
+                _hoverId = _frameHover;
+                if (_hoverId != "") Gm.Audio.Play("sounds/bay/beep6", 0.32f, 0.02f);
             }
         }
 
         private void Click()
         {
-            Gm.Audio.Play("sounds/bay/beep", 0.45f, 0.04f);
+            // Original cMenu.LeftClick: sounds/bay/beep4.
+            Gm.Audio.Play("sounds/bay/beep4", 0.45f, 0.03f);
         }
+
+        private void Note(string id, bool over)
+        {
+            if (over) _frameHover = id;
+        }
+
+        private string T(string path, string def) => Gm.Scripts != null ? Gm.Scripts.Text(path, def) : def;
+
+        private void OpenQuit()
+        {
+            int idx = (int)(GD.Randf() * 6f);
+            var q = Gm.Scripts.QuitDialog(idx);
+            _quitQ = q.Q;
+            _quitA0 = q.A0;
+            _quitA1 = q.A1;
+            Screen = MenuScreen.QuitConfirm;
+        }
+
+        private static Rect2 QuitYesRect(Vector2 s) => new Rect2(s.X * 0.5f - 310f, s.Y * 0.56f, 300f, 78f);
+        private static Rect2 QuitNoRect(Vector2 s) => new Rect2(s.X * 0.5f + 10f, s.Y * 0.56f, 300f, 78f);
 
         private static bool Hover(Vector2 m, Rect2 r) => r.HasPoint(m);
 
@@ -209,6 +270,7 @@ namespace DarkOrbitPort.UI
                 case MenuScreen.Pause: DrawPause(s, m); break;
                 case MenuScreen.Controls: DrawControls(s, m); break;
                 case MenuScreen.Victory: DrawVictory(s, m); break;
+                case MenuScreen.QuitConfirm: DrawQuitConfirm(s, m); break;
             }
             if (_toastTimer > 0f && !string.IsNullOrEmpty(_toast))
             {
@@ -230,7 +292,11 @@ namespace DarkOrbitPort.UI
             Ui.TextShadow(this, new Vector2(0f, s.Y * 0.21f + 38f), "REMASTERED  -  GODOT 4 EDITION", 20, new Color(0.7f, 0.86f, 1f), HorizontalAlignment.Center, s.X);
             Ui.TextShadow(this, new Vector2(0f, s.Y * 0.21f + 68f), "Malidium is waiting, pilot.", 16, new Color(0.85f, 0.9f, 0.98f, 0.85f), HorizontalAlignment.Center, s.X);
 
-            string[] labels = { "NEW GAME", "LOAD GAME", "CONTROLS", "QUIT" };
+            string[] labels =
+            {
+                T("menus/main/new", "New"), T("menus/main/load", "Load"),
+                T("menus/main/controls", "Controls"), T("menus/main/quit", "Quit"),
+            };
             bool hasSave = SaveSystem.Exists();
             for (int i = 0; i < 4; i++)
             {
@@ -247,7 +313,7 @@ namespace DarkOrbitPort.UI
         private void DrawDifficulty(Vector2 s, Vector2 m)
         {
             DrawBackdrop(s, 0.7f);
-            Ui.TextShadow(this, new Vector2(0f, s.Y * 0.16f), "SELECT DIFFICULTY", 54, new Color(1f, 0.86f, 0.45f), HorizontalAlignment.Center, s.X);
+            Ui.TextShadow(this, new Vector2(0f, s.Y * 0.16f), T("menus/main/diff", "Select a difficulty level:"), 48, new Color(1f, 0.86f, 0.45f), HorizontalAlignment.Center, s.X);
             Ui.Text(this, new Vector2(0f, s.Y * 0.16f + 36f), "Difficulty scales enemy hull, enemy damage and Malidium resources. You can change it only by starting a new game.", 16, new Color(0.75f, 0.85f, 0.98f), HorizontalAlignment.Center, s.X);
             string[] blurb =
             {
@@ -327,7 +393,11 @@ namespace DarkOrbitPort.UI
             Rect2 panel = new Rect2(s.X * 0.5f - w * 0.5f, s.Y * 0.5f - h * 0.5f, w, h);
             Ui.Panel(this, panel, new Color(0.03f, 0.06f, 0.13f, 0.96f), new Color(0.5f, 0.72f, 0.98f, 0.9f), 2f);
             Ui.TextShadow(this, new Vector2(panel.Position.X, panel.Position.Y + 52f), "PAUSED", 38, new Color(1f, 0.86f, 0.45f), HorizontalAlignment.Center, w);
-            string[] labels = { "RESUME", "SAVE GAME", "LOAD GAME", "CONTROLS", "RESTART LEVEL", "QUIT TO TITLE" };
+            string[] labels =
+            {
+                T("menus/main/resume", "Resume"), T("menus/main/save", "Save"), T("menus/main/load", "Load"),
+                T("menus/main/controls", "Controls"), "Restart Level", "Quit to Title",
+            };
             bool hasSave = SaveSystem.Exists();
             for (int i = 0; i < 6; i++)
             {
@@ -335,7 +405,10 @@ namespace DarkOrbitPort.UI
                 bool enabled = i != 2 || hasSave;
                 Ui.Button(this, r, labels[i], Hover(m, r), enabled, i == 0, 19);
             }
-            Ui.Text(this, new Vector2(panel.Position.X, panel.Position.Y + h - 14f), "Press " + Gm.Controls.Label(Controls.Pause) + " to resume", 12, new Color(0.6f, 0.7f, 0.84f), HorizontalAlignment.Center, w);
+            // Original hud.setPausedMessage: paused1 + pause key + paused2 (messages.cfg /hud).
+            string p1 = Gm.Scripts.HudText("paused1"); if (string.IsNullOrEmpty(p1)) p1 = "-PAUSED- Press ";
+            string p2 = Gm.Scripts.HudText("paused2"); if (string.IsNullOrEmpty(p2)) p2 = " to resume";
+            Ui.Text(this, new Vector2(panel.Position.X, panel.Position.Y + h - 14f), p1 + Gm.Controls.Label(Controls.Pause) + p2, 14, new Color(0.75f, 0.84f, 0.96f), HorizontalAlignment.Center, w);
         }
 
         private void DrawControls(Vector2 s, Vector2 m)
@@ -346,22 +419,26 @@ namespace DarkOrbitPort.UI
             Rect2 panel = new Rect2(s.X * 0.5f - w * 0.5f, s.Y * 0.15f, w, s.Y * 0.72f);
             Ui.Panel(this, panel, new Color(0.04f, 0.08f, 0.16f, 0.9f), new Color(0.4f, 0.6f, 0.85f, 0.8f), 2f);
 
+            var cn = Gm.Scripts;
             (string Name, string Action)[] rows =
             {
-                ("Thrust forward", Controls.Forward),
-                ("Slow down / brake", Controls.Backward),
-                ("Strafe left", Controls.StrafeLeft),
-                ("Strafe right", Controls.StrafeRight),
-                ("Fire primary weapons", Controls.Fire),
-                ("Fire secondary weapon", Controls.SecondaryFire),
-                ("Cycle secondary weapon", Controls.CycleWeapon),
-                ("Toggle gun slot 1 / 2 / 3 / 4", Controls.Toggle1),
-                ("Zoom camera in", Controls.ZoomIn),
-                ("Zoom camera out", Controls.ZoomOut),
-                ("Recenter camera", Controls.Recenter),
-                ("Pause / menu", Controls.Pause),
-                ("Advance briefing text", Controls.AdvanceText),
-                ("Toggle fullscreen", Controls.FullScreen),
+                (cn.ControlName(Controls.Forward), Controls.Forward),
+                (cn.ControlName(Controls.Backward), Controls.Backward),
+                (cn.ControlName(Controls.StrafeLeft), Controls.StrafeLeft),
+                (cn.ControlName(Controls.StrafeRight), Controls.StrafeRight),
+                (cn.ControlName(Controls.Fire), Controls.Fire),
+                (cn.ControlName(Controls.SecondaryFire), Controls.SecondaryFire),
+                (cn.ControlName(Controls.CycleWeapon), Controls.CycleWeapon),
+                (cn.ControlName(Controls.Toggle1), Controls.Toggle1),
+                (cn.ControlName(Controls.Toggle2), Controls.Toggle2),
+                (cn.ControlName(Controls.Toggle3), Controls.Toggle3),
+                (cn.ControlName(Controls.Toggle4), Controls.Toggle4),
+                (cn.ControlName(Controls.ZoomIn), Controls.ZoomIn),
+                (cn.ControlName(Controls.ZoomOut), Controls.ZoomOut),
+                (cn.ControlName(Controls.Recenter), Controls.Recenter),
+                (cn.ControlName(Controls.Pause), Controls.Pause),
+                (cn.ControlName(Controls.AdvanceText), Controls.AdvanceText),
+                (cn.ControlName(Controls.FullScreen), Controls.FullScreen),
             };
             float y = panel.Position.Y + 40f;
             float colW = w * 0.5f;
@@ -381,6 +458,20 @@ namespace DarkOrbitPort.UI
                           "Keys are read from the original dark.cfg file, so your classic bindings stay the same.";
             Ui.Wrapped(this, new Vector2(panel.Position.X + 30f, by + 18f), w - 60f, tips, 14, new Color(0.76f, 0.84f, 0.95f));
             Ui.Button(this, BackRect(s), "BACK", Hover(m, BackRect(s)), true, false, 20);
+        }
+
+        private void DrawQuitConfirm(Vector2 s, Vector2 m)
+        {
+            DrawBackdrop(s, 0.78f);
+            float w = 680f, h = 300f;
+            Rect2 panel = new Rect2(s.X * 0.5f - w * 0.5f, s.Y * 0.5f - h * 0.5f - 40f, w, h);
+            Ui.Panel(this, panel, new Color(0.03f, 0.06f, 0.13f, 0.97f), new Color(0.5f, 0.72f, 0.98f, 0.9f), 2f);
+            Ui.TextShadow(this, new Vector2(panel.Position.X, panel.Position.Y + 34f), "DARK ORBIT", 28, new Color(1f, 0.86f, 0.45f), HorizontalAlignment.Center, w);
+            // Original random quit question from messages.cfg menus/quit.
+            Ui.Wrapped(this, new Vector2(panel.Position.X + 30f, panel.Position.Y + 90f), w - 60f, _quitQ, 24, new Color(0.92f, 0.96f, 1f));
+            Rect2 yes = QuitYesRect(s), no = QuitNoRect(s);
+            Ui.Button(this, yes, _quitA0, Hover(m, yes), true, false, 18);
+            Ui.Button(this, no, _quitA1, Hover(m, no), true, true, 18);
         }
 
         private void DrawVictory(Vector2 s, Vector2 m)

@@ -224,5 +224,22 @@ namespace DarkOrbitPort.Data
 
         public string HudText(string key) => Messages.Sec("hud")?.Str(key, "") ?? "";
         public string GeneralText(string key) => Messages.Sec("general")?.Str(key, key) ?? key;
+
+        /// <summary>Looks up any message path such as "menus/main/new" or "load/1to2" in messages.cfg.</summary>
+        public string Text(string path, string def = "") => Messages.PathStr(path, def);
+
+        /// <summary>Original control descriptions from the dark.cfg controlnames section.</summary>
+        public string ControlName(string action) => Dark?.Sec("controlnames")?.Str(action, action) ?? action;
+
+        /// <summary>The original world ambience block (/Sounds/World in orbit.cfg).</summary>
+        public CfgSection SoundsWorld() => Orbit?.Sec("Sounds")?.Sec("World");
+
+        /// <summary>Original quit confirmation line set from messages.cfg menus/quit (idx 0..4, else def).</summary>
+        public (string Q, string A0, string A1) QuitDialog(int idx)
+        {
+            var q = Messages.Path("menus/quit/" + (idx >= 0 && idx <= 4 ? idx.ToString(CultureInfo.InvariantCulture) : "def"));
+            if (q == null) return ("Quit Dark Orbit?", "Yes", "No");
+            return (q.Str("q", "Quit Dark Orbit?"), q.Str("a0", "Yes"), q.Str("a1", "No"));
+        }
     }
 }

@@ -1,18 +1,34 @@
 using System.Collections.Generic;
+using System.Globalization;
 using Godot;
+using DarkOrbitPort.Data;
 
 namespace DarkOrbitPort.Core
 {
-    /// <summary>Pooled 2D sound playback for effects plus a looping ambient bed.</summary>
+    /// <summary>
+    /// Pooled 2D sound playback for effects, the original per-level world ambience
+    /// (/Sounds/World in orbit.cfg: background loop, timed random sounds, camera shake)
+    /// and the continuous engine thrust loop (/Sounds/Player/engine).
+    /// </summary>
     public partial class AudioManager : Node
     {
-        private const int PoolSize = 16;
+        private const int PoolSize = 24;
         private readonly List<AudioStreamPlayer> _pool = new List<AudioStreamPlayer>();
         private AudioStreamPlayer _ambient;
+        private AudioStreamPlayer _bgLoop;
+        private AudioStreamPlayer _engine;
         private int _next;
         private string _ambientKey = "";
         public float SfxVolume = 0.8f;
         public float AmbientVolume = 0.35f;
+
+        // Original world ambience state (cSoundManager.Ambience).
+        private readonly List<(string Sound, float Shake, float ShakeTime)> _worldSounds = new List<(string, float, float)>();
+        private float _worldDelay = 20f;
+        private float _worldTimer = float.MaxValue;
+        private float _worldShakeLeft;
+        public float WorldShake { get; private set; }
+        public int WorldSoundCount => _worldSounds.Count;
 
         public override void _Ready()
         {
@@ -24,6 +40,10 @@ namespace DarkOrbitPort.Core
             }
             _ambient = new AudioStreamPlayer { VolumeDb = -14f };
             AddChild(_ambient);
+            _bgLoop = new AudioStreamPlayer();
+            AddChild(_bgLoop);
+            _engine = new AudioStreamPlayer();
+            AddChild(_engine);
         }
 
         public void Play(string rel, float volume = 1f, float pitchJitter = 0f)
@@ -51,6 +71,15 @@ namespace DarkOrbitPort.Core
             else Play(sound1, volume, 0.06f);
         }
 
+        /// <summary>Plays a random sound from a list of original sound paths.</summary>
+        public void PlayAny(string[] sounds, float volume = 1f, float pitchJitter = 0f)
+        {
+            if (sounds == null || sounds.Length == 0) return;
+            string s = sounds[(int)(GD.Randf() * sounds.Length) % sounds.Length];
+            if (!string.IsNullOrEmpty(s)) Play(s, volume, pitchJitter);
+        }
+
+        /// <summary>Simple looping bed (used on the title screen).</summary>
         public void SetAmbient(string rel)
         {
             if (rel == _ambientKey) return;
@@ -58,11 +87,8 @@ namespace DarkOrbitPort.Core
             _ambient.Stop();
             _ambient.Stream = null;
             if (string.IsNullOrEmpty(rel)) return;
-            var st = Assets.Sound(rel);
+            var st = Assets.SoundLoop(rel);
             if (st == null) return;
-            st.LoopMode = AudioStreamWav.LoopModeEnum.Forward;
-            st.LoopBegin = 0;
-            st.LoopEnd = (int)(st.GetLength() * st.MixRate);
             _ambient.Stream = st;
             _ambient.VolumeDb = Mathf.LinearToDb(Mathf.Max(0.001f, AmbientVolume));
             _ambient.Play();
@@ -73,6 +99,113 @@ namespace DarkOrbitPort.Core
             _ambientKey = "";
             _ambient.Stop();
             _ambient.Stream = null;
+            _bgLoop.Stop();
+            _bgLoop.Stream = null;
+            _worldSounds.Clear();
+            _worldTimer = float.MaxValue;
+            _worldShakeLeft = 0f;
+            WorldShake = 0f;
+        }
+
+        /// <summary>
+        /// Sets up the original world ambience for a level from orbit.cfg /Sounds/World:
+        /// &lt;set&gt;BGLOOP loop, &lt;set&gt;Delay interval and the numbered random sounds
+        /// with their optional &lt;set&gt;rattle shake amounts/durations.
+        /// </summary>
+        public void SetWorldAmbient(string setName, CfgSection world)
+        {
+            _ambientKey = "";
+            _ambient.Stop();
+            _ambient.Stream = null;
+            _bgLoop.Stop();
+            _bgLoop.Stream = null;
+            _worldSounds.Clear();
+            _worldTimer = float.MaxValue;
+            _worldShakeLeft = 0f;
+            WorldShake = 0f;
+            if (string.IsNullOrEmpty(setName) || world == null) return;
+
+            string bg = world.Str(setName + "BGLOOP", "");
+            if (!string.IsNullOrEmpty(bg))
+            {
+                var st = Assets.SoundLoop(bg);
+                if (st != null)
+                {
+                    _bgLoop.Stream = st;
+                    _bgLoop.VolumeDb = Mathf.LinearToDb(Mathf.Max(0.001f, AmbientVolume));
+                    _bgLoop.Play();
+                }
+            }
+
+            float delayMs = world.Num(setName + "Delay", 0f);
+            if (delayMs > 0f)
+            {
+                _worldDelay = delayMs / 1000f;
+                // Original first event fires immediately, then every delay * (1.0 .. 1.5).
+                _worldTimer = 1.5f;
+            }
+
+            var setSec = world.Sec(setName);
+            var rattle = world.Sec(setName + "rattle");
+            if (setSec != null)
+            {
+                for (int i = 1; i <= 32; i++)
+                {
+                    string k = i.ToString(CultureInfo.InvariantCulture);
+                    string snd = setSec.Str(k, null);
+                    if (string.IsNullOrEmpty(snd)) continue;
+                    float shake = rattle != null ? rattle.Num(k, 0f) : 0f;
+                    float shakeTime = rattle != null ? rattle.Num(k + "l", 0f) : 0f;
+                    _worldSounds.Add((snd, shake, shakeTime));
+                }
+            }
+        }
+
+        /// <summary>Advances the original world ambience timer. Call once per playing frame.</summary>
+        public void UpdateWorldAmbient(float dt)
+        {
+            if (_worldSounds.Count > 0 && _worldDelay > 0f && SfxVolume > 0.001f)
+            {
+                _worldTimer -= dt;
+                if (_worldTimer <= 0f)
+                {
+                    _worldTimer = _worldDelay * (1f + (float)GD.Randf() * 0.5f);
+                    var pick = _worldSounds[(int)(GD.Randf() * _worldSounds.Count) % _worldSounds.Count];
+                    if (!string.IsNullOrEmpty(pick.Sound)) Play(pick.Sound, 0.5f, 0.04f);
+                    WorldShake = pick.Shake;
+                    _worldShakeLeft = pick.ShakeTime;
+                }
+            }
+            if (_worldShakeLeft > 0f)
+            {
+                _worldShakeLeft -= dt;
+                if (_worldShakeLeft <= 0f) WorldShake = 0f;
+            }
+            else if (WorldShake != 0f)
+            {
+                WorldShake = 0f;
+            }
+        }
+
+        /// <summary>
+        /// Original engine sound: /Sounds/Player/engine loops continuously, volume goes from
+        /// 0 to 70/127 (~0.55) with |speed / max speed|.
+        /// </summary>
+        public void SetEngine(float ratio)
+        {
+            ratio = Mathf.Clamp(ratio, 0f, 1f);
+            if (ratio > 0.03f && SfxVolume > 0.001f)
+            {
+                if (_engine.Stream == null) _engine.Stream = Assets.SoundLoop("sounds/effects/thrust");
+                if (_engine.Stream == null) return;
+                if (!_engine.Playing) _engine.Play();
+                float vol = Mathf.Clamp((70f / 127f) * ratio * SfxVolume, 0.0001f, 1f);
+                _engine.VolumeDb = Mathf.LinearToDb(vol);
+            }
+            else if (_engine.Playing)
+            {
+                _engine.Stop();
+            }
         }
     }
 }

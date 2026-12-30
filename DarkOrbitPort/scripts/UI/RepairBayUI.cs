@@ -263,7 +263,8 @@ namespace DarkOrbitPort.UI
                 {
                     _selectedId = _rows[row];
                     _descScroll = 0;
-                    Gm.Audio.Play("sounds/bay/beep4", 0.4f, 0.05f);
+                    // Original /Sounds/Bay/select.
+                    Gm.Audio.Play("sounds/bay/beep", 0.45f, 0.03f);
                 }
             }
 

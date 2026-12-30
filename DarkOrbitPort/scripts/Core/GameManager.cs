@@ -64,6 +64,14 @@ namespace DarkOrbitPort.Core
         public RepairBayUI BayUi;
         public string BriefingText = "";
         public float BriefingTimer;
+        public float BriefingAge;
+        public int BriefingQueued => _briefingQueue.Count;
+        public float LastChatterTime;
+        private static readonly string[] ExplosionSounds =
+        {
+            "sounds/effects/explosion1", "sounds/effects/explosion2", "sounds/effects/explosion3",
+            "sounds/effects/explosion4", "sounds/effects/explosion5",
+        };
         public readonly List<(string Text, float Time)> Notifications = new List<(string, float)>();
         private readonly Queue<(string Text, float Time)> _briefingQueue = new Queue<(string, float)>();
         public string BayNotice = "";
@@ -307,6 +315,18 @@ namespace DarkOrbitPort.Core
                                 ex.Add($"{t.Name}[a{t.Action} r{t.Range:0} @{t.Pos.X:0},{t.Pos.Z:0} msg={t.Msg} mt={t.MsgTime:0} mi={t.MiscInt}]");
                         }
                         GD.Print("[Smoke]   special triggers: " + string.Join(" | ", ex));
+                        int briefs = 0, missing = 0;
+                        string para = "";
+                        foreach (var t in Triggers)
+                        {
+                            if (t.Action != TriggerZone.ActBriefing) continue;
+                            if (string.IsNullOrEmpty(t.Msg) || t.Msg == "hi") continue;
+                            briefs++;
+                            string resolved = Scripts.Msg(t.Msg);
+                            if (string.IsNullOrEmpty(resolved)) missing++;
+                            else if (para == "" && (resolved.Contains("\n\n") || resolved.Length > 80)) para = t.Msg + ":" + resolved.Length;
+                        }
+                        GD.Print($"[Smoke]   messages briefs={briefs} unresolved={missing} sample={para} worldSounds={Audio.WorldSoundCount} set={Level.SoundSet} story={(Scripts.Text("load/" + (lvl == 2 ? "1to2" : lvl == 3 ? "2to3" : lvl == 4 ? "2to4" : "2to5"), "").Length)}");
                     }
                     int tir = 0, tpi = 0;
                     foreach (var t in Triggers)
@@ -315,6 +335,14 @@ namespace DarkOrbitPort.Core
                         if (t.Action == TriggerZone.ActBriefing) tpi++;
                     }
                     GD.Print($"[Smoke] boss level unlockTriggers={tir} briefings={tpi} bossParts={(Boss != null ? Boss.Parts.Count : 0)}");
+                    BriefingAge = 1f;
+                    ShowBriefing("first message"); ShowBriefing("second message");
+                    string b1 = BriefingText + "|q" + BriefingQueued;
+                    AdvanceBriefing();
+                    string b2 = BriefingText + "|q" + BriefingQueued;
+                    AdvanceBriefing();
+                    GD.Print($"[Smoke] briefing queue: {b1} -> {b2} -> timer={BriefingTimer} text='{BriefingText}'");
+                    GD.Print($"[Smoke] quit dialog: q='{Scripts.QuitDialog(0).Q}' a0='{Scripts.QuitDialog(0).A0}' a1='{Scripts.QuitDialog(0).A1}'");
                     State = GameState.Playing;
                     _smokeTimer = 0.8f; _smokeStep++; break;
                 }
@@ -397,6 +425,7 @@ namespace DarkOrbitPort.Core
                     MenuUi.UpdateMenu(dt);
                     break;
             }
+            if (State != GameState.Playing) Audio.SetEngine(0f);
             if (State != GameState.Menu) UpdateCamera(dt);
             UpdateFx(dt);
             if (Hud != null) Hud.QueueRedraw();
@@ -440,6 +469,8 @@ namespace DarkOrbitPort.Core
             GameTime += dt;
             TimePlayed += dt;
             Shake = Mathf.MoveToward(Shake, 0f, 2.2f * dt);
+            Audio.UpdateWorldAmbient(dt);
+            if (Audio.WorldShake > 0.001f) Shake = Mathf.Max(Shake, Audio.WorldShake);
             _dockCooldown -= dt;
             _bossGuardCd -= dt;
             CargoFullNoticeCd -= dt;
@@ -504,6 +535,8 @@ namespace DarkOrbitPort.Core
             MenuUi.Open(MenuScreen.Title);
             BayUi.Close();
             NameEntryReset();
+            // Stop the level ambience (background loop and world sounds) before title music bed.
+            Audio.SetWorldAmbient("", null);
             Audio.SetAmbient("sounds/world/outside/wind1");
         }
 
@@ -512,6 +545,7 @@ namespace DarkOrbitPort.Core
             _briefingQueue.Clear();
             BriefingText = "";
             BriefingTimer = 0f;
+            BriefingAge = 0f;
         }
 
         public void OpenPause()
@@ -519,7 +553,7 @@ namespace DarkOrbitPort.Core
             if (State != GameState.Playing) return;
             State = GameState.Paused;
             MenuUi.Open(MenuScreen.Pause);
-            Audio.Play("sounds/bay/beep", 0.5f);
+            Audio.Play("sounds/bay/beep4", 0.5f);
         }
 
         public void ResumeFromPause()
@@ -527,7 +561,7 @@ namespace DarkOrbitPort.Core
             if (State != GameState.Paused) return;
             State = GameState.Playing;
             MenuUi.Close();
-            Audio.Play("sounds/bay/beep2", 0.5f);
+            Audio.Play("sounds/bay/menuup", 0.5f, 0.03f);
         }
 
         public void QuitToTitle()
@@ -658,16 +692,8 @@ namespace DarkOrbitPort.Core
             _bossGuardCd = 0f;
             _delayedFx.Clear();
 
-            string amb = Level.MapName switch
-            {
-                "ice" => "sounds/world/outside/wind1",
-                "hub" => "sounds/world/abandoned/hum1",
-                "maze" => "sounds/world/outside/rock2",
-                "ravines" => "sounds/world/outside/volcano",
-                "boss" => "sounds/world/outside/moan",
-                _ => "sounds/world/outside/wind1",
-            };
-            Audio.SetAmbient(amb);
+            // Original ambience: level sound set from orbit.cfg (BGLOOP, Delay, random sounds, shake).
+            Audio.SetWorldAmbient(Level.SoundSet, Scripts.SoundsWorld());
             GD.Print($"[DarkOrbit] Loaded level {LevelIndex} '{Level.Name}' map={Level.MapName} enemies={Enemies.Count} pickups={Pickups.Count} resources={Resources.Count} triggers={Triggers.Count} bays={Bays.Count}");
         }
 
@@ -847,14 +873,13 @@ namespace DarkOrbitPort.Core
         {
             if (target == LevelIndex && target != 1 && target != 2) return;
             int from = LevelIndex;
+            // Original orbit.cfg loadscreen keys: 1to2, 2to1, 2to3, 2to4, 2to5, 3to2, 4to2.
             string img = from + "to" + target;
-            if (from == 2 && target == 1) img = "1to1";
-            else if (from == 3 && target == 2) img = "3";
-            else if (from == 4 && target == 2) img = "4";
-            else if (from == 5) img = "5";
+            if (from == 5) img = "2to5";
             _loadImage = img;
             _pendingLevel = target;
-            _pendingLevelTimer = 2.4f;
+            // Original load screens show a story caption; keep it long enough to read.
+            _pendingLevelTimer = 4.6f;
             _transitionStage = 0;
             State = GameState.Transition;
             Audio.Play("sounds/effects/swosh", 0.6f, 0.05f);
@@ -863,8 +888,15 @@ namespace DarkOrbitPort.Core
 
         private void UpdateTransition(float dt)
         {
+            // The advance-text key or a click skips the load screen after a short moment.
+            if (_pendingLevelTimer < 4.2f && _pendingLevelTimer > 0.6f &&
+                (Controls.JustPressed(Controls.AdvanceText) || Controls.UiLeftClicked))
+            {
+                _pendingLevelTimer = 0.5f;
+                if (_transitionStage == 0) _pendingLevelTimer = 2.0f;
+            }
             _pendingLevelTimer -= dt;
-            if (_transitionStage == 0 && _pendingLevelTimer <= 1.2f)
+            if (_transitionStage == 0 && _pendingLevelTimer <= 2.0f)
             {
                 _transitionStage = 1;
                 int from = LevelIndex;
@@ -897,32 +929,52 @@ namespace DarkOrbitPort.Core
             while (Notifications.Count > 4) Notifications.RemoveAt(0);
         }
 
-        public void ShowBriefing(string text, float seconds)
+        /// <summary>
+        /// Original hud.out(): the message pane stays open until the player presses the
+        /// advance-text key; later messages wait in a queue and the pane shows "Queued: N".
+        /// The seconds argument is kept for call-site compatibility and is not used.
+        /// </summary>
+        public void ShowBriefing(string text, float seconds = 0f)
         {
             if (string.IsNullOrEmpty(text)) return;
-            if (BriefingTimer > 0.4f)
+            if (BriefingTimer > 0f)
             {
-                _briefingQueue.Enqueue((text, seconds));
+                _briefingQueue.Enqueue((text, 0f));
+                Audio.Play("sounds/bay/beep", 0.35f);
             }
             else
             {
-                BriefingText = text;
-                BriefingTimer = Mathf.Max(1f, seconds);
+                SetBriefing(text);
+            }
+        }
+
+        private void SetBriefing(string text)
+        {
+            BriefingText = text;
+            BriefingTimer = 1f;
+            BriefingAge = 0f;
+            Audio.Play("sounds/bay/beep", 0.45f);
+        }
+
+        /// <summary>Called by the HUD when the player advances past the last page of the current message.</summary>
+        public void AdvanceBriefing()
+        {
+            if (_briefingQueue.Count > 0)
+            {
+                var nxt = _briefingQueue.Dequeue();
+                SetBriefing(nxt.Text);
+            }
+            else
+            {
+                BriefingText = "";
+                BriefingTimer = 0f;
+                BriefingAge = 0f;
             }
         }
 
         private void UpdateMessages(float dt)
         {
-            if (BriefingTimer > 0f)
-            {
-                BriefingTimer -= dt;
-            }
-            else if (_briefingQueue.Count > 0)
-            {
-                var nxt = _briefingQueue.Dequeue();
-                BriefingText = nxt.Text;
-                BriefingTimer = Mathf.Max(1f, nxt.Time);
-            }
+            if (BriefingTimer > 0f) BriefingAge += dt;
             while (Notifications.Count > 0 && GameTime - Notifications[0].Time > 5f) Notifications.RemoveAt(0);
         }
 
@@ -1328,7 +1380,7 @@ namespace DarkOrbitPort.Core
             float edgeDmg = p.SplashDamage > 0f && !mortar ? p.SplashDamage : p.Damage * 0.5f;
             SplashAt(pos, radius, centerDmg, edgeDmg);
             ExplosionFx(pos, Mathf.Max(6f, radius * 0.85f), 0.75f);
-            Audio.PlayRandom("sounds/effects/explosion3", "sounds/effects/explosion2", 0.6f);
+            Audio.PlayAny(ExplosionSounds, 0.6f, 0.05f);
             Shake = Mathf.Max(Shake, mortar ? 0.4f : 0.8f);
             KillProjectile(p);
         }
@@ -1525,7 +1577,7 @@ namespace DarkOrbitPort.Core
             if (p.Node != null) p.Node.Visible = false;
             ExplosionFx(p.Pos, 3.4f, 0.45f);
             CollectFlash = 1f;
-            Audio.Play("sounds/bay/beep2", 0.55f, 0.05f);
+            Audio.Play("sounds/effects/powerboost", 0.55f, 0.03f);
             switch (p.Desc)
             {
                 case "Key1": Flags |= 1; Notify("Key card Alpha collected."); break;
@@ -1581,7 +1633,7 @@ namespace DarkOrbitPort.Core
                 if (_resourceSoundCd <= 0f)
                 {
                     _resourceSoundCd = 0.85f;
-                    Audio.Play("sounds/world/abandoned/drip", 0.2f, 0.2f);
+                    Audio.Play("sounds/effects/crystalbeam", 0.22f, 0.1f);
                 }
             }
         }
@@ -1634,7 +1686,7 @@ namespace DarkOrbitPort.Core
                 {
                     string text = Scripts.Msg(t.Msg);
                     if (string.IsNullOrEmpty(text)) text = t.Msg;
-                    ShowBriefing(text, t.MsgTime > 0f ? t.MsgTime : 5f);
+                    ShowBriefing(text);
                     break;
                 }
                 case TriggerZone.ActBindSpawn:
@@ -1658,6 +1710,9 @@ namespace DarkOrbitPort.Core
                     GiveItem(t.MiscInt);
                     break;
                 case TriggerZone.ActGiveFlags:
+                    break;
+                case TriggerZone.ActPlaySound:
+                    if (!string.IsNullOrEmpty(t.Msg)) Audio.Play(Assets.StripExt(t.Msg), 0.6f, 0.04f);
                     break;
                 case TriggerZone.ActUberTrigger:
                     foreach (var other in Triggers)
@@ -1827,7 +1882,7 @@ namespace DarkOrbitPort.Core
             int price = PriceOf(item);
             if (item.IsSecondary)
             {
-                if (Stash < price) { Audio.Play("sounds/bay/menudown", 0.5f); BaySay("Not enough Malidium."); return false; }
+                if (Stash < price) { Audio.Play("sounds/bay/beep3", 0.5f); BaySay(Scripts.Text("bay/buysell/insufficient", "You do not have enough minerals to form this object")); return false; }
                 Stash -= price;
                 if (IsOwned(itemId))
                 {
@@ -1837,7 +1892,7 @@ namespace DarkOrbitPort.Core
                         {
                             Player.Secondary[i].Ammo += 10;
                             Player.SecondaryIdx = i;
-                            Audio.Play("sounds/bay/menuup", 0.55f);
+                            Audio.Play("sounds/bay/beep", 0.55f);
                             BaySay("Loaded 10 rounds of " + item.Name + ".");
                             return true;
                         }
@@ -1850,12 +1905,12 @@ namespace DarkOrbitPort.Core
                 Player.Secondary[slot].ItemId = itemId;
                 Player.Secondary[slot].Ammo = 10;
                 Player.SecondaryIdx = slot;
-                Audio.Play("sounds/bay/menuup", 0.55f);
+                Audio.Play("sounds/bay/beep", 0.55f);
                 BaySay("Bought " + item.Name + " (10 rounds).");
                 return true;
             }
             if (IsOwned(itemId)) return false;
-            if (Stash < price) { Audio.Play("sounds/bay/menudown", 0.5f); BaySay("Not enough Malidium."); return false; }
+            if (Stash < price) { Audio.Play("sounds/bay/beep3", 0.5f); BaySay(Scripts.Text("bay/buysell/insufficient", "You do not have enough minerals to form this object")); return false; }
             Stash -= price;
             Player.Owned.Add(itemId);
             if (item.IsCargo)
@@ -1891,7 +1946,7 @@ namespace DarkOrbitPort.Core
                 Player.RecomputeStats(this, false);
                 Player.RebuildVisuals(this);
             }
-            Audio.Play("sounds/bay/menuup", 0.55f);
+            Audio.Play("sounds/bay/beep", 0.55f);
             BaySay("Bought " + item.Name + ".");
             return true;
         }
@@ -1901,7 +1956,7 @@ namespace DarkOrbitPort.Core
             if (slot < 0 || slot > 3) return false;
             var item = Items.Get(itemId);
             if (item == null || !item.IsPrimary || !IsOwned(itemId)) return false;
-            if (!PlayerController.IsAllowedSlot(slot, Player.GunSlots)) { Audio.Play("sounds/bay/menudown", 0.5f); BaySay("This hull has no mount for slot " + (slot + 1) + "."); return false; }
+            if (!PlayerController.IsAllowedSlot(slot, Player.GunSlots)) { Audio.Play("sounds/bay/beep3", 0.5f); BaySay("This hull has no mount for slot " + (slot + 1) + "."); return false; }
             Player.Primary[slot] = itemId;
             Player.PrimaryEnabled[slot] = true;
             Player.RebuildMounts(this);
@@ -1913,7 +1968,7 @@ namespace DarkOrbitPort.Core
         public bool UnequipPrimary(int slot)
         {
             if (slot < 0 || slot > 3) return false;
-            if (slot == 0) { Audio.Play("sounds/bay/menudown", 0.5f); BaySay("Slot 1 cannot be empty."); return false; }
+            if (slot == 0) { Audio.Play("sounds/bay/beep3", 0.5f); BaySay("Slot 1 cannot be empty."); return false; }
             Player.Primary[slot] = 0;
             Player.RebuildMounts(this);
             Audio.Play("sounds/bay/beep", 0.5f);
@@ -1957,7 +2012,7 @@ namespace DarkOrbitPort.Core
         {
             var item = Items.Get(itemId);
             if (item == null || !item.IsShield || !IsOwned(itemId)) return false;
-            if (itemId == 400) { Audio.Play("sounds/bay/menudown", 0.5f); BaySay("The empty shield mount cannot be installed."); return false; }
+            if (itemId == 400) { Audio.Play("sounds/bay/beep3", 0.5f); BaySay("The empty shield mount cannot be installed."); return false; }
             Player.ShieldId = itemId;
             Player.RecomputeStats(this, false);
             Audio.Play("sounds/bay/beep3", 0.5f);
@@ -2076,7 +2131,7 @@ namespace DarkOrbitPort.Core
                 if (GameTime >= d.Time)
                 {
                     ExplosionFx(d.Pos, d.Size, 0.8f);
-                    Audio.PlayRandom("sounds/effects/explosion1", "sounds/effects/explosion4", 0.55f);
+                    Audio.PlayAny(ExplosionSounds, 0.55f, 0.05f);
                     _delayedFx.RemoveAt(i);
                 }
             }
@@ -2127,15 +2182,16 @@ namespace DarkOrbitPort.Core
                 }
             }
             string s1 = e.Def != null ? e.Def.Sound("die") : null;
-            string s2 = e.Def != null ? e.Def.Sound("death") : null;
-            if (!string.IsNullOrEmpty(s1) || !string.IsNullOrEmpty(s2)) Audio.PlayRandom(s1, s2, 0.5f);
-            Audio.PlayRandom("sounds/effects/explosion" + (1 + (int)(GD.Randf() * 4f)), "", 0.45f);
+            if (!string.IsNullOrEmpty(s1)) Audio.Play(s1, 0.5f, 0.04f);
+            Audio.PlayAny(ExplosionSounds, 0.45f, 0.05f);
         }
 
         /// <summary>Applies an enemy drop item (HealthPower1..3, EnergyPower1..3, ShieldPower1..3, FusionDrop, Techno2...).</summary>
         public void ApplyPowerup(string name)
         {
             if (string.IsNullOrEmpty(name) || Player == null) return;
+            // Original collectible power-up sound (/Sounds/Player/powerup = powerboost).
+            Audio.Play("sounds/effects/powerboost", 0.45f, 0.03f);
             float amt = name.EndsWith("1") ? 1f : name.EndsWith("2") ? 2f : 3f;
             if (name.StartsWith("HealthPower"))
             {
@@ -2197,7 +2253,6 @@ namespace DarkOrbitPort.Core
             Shake = 1.6f;
             Audio.Play("sounds/nme/boss/death", 0.9f, 0.04f);
             Audio.Play("sounds/effects/explosion2", 0.8f, 0.06f);
-            ShowBriefing("The IceBug is destroyed! The IceBug's hoard (+1000 Malidium) is yours. Fly to the polar launch pads and escape!", 7f);
             Notify("IceBug destroyed!");
             QueueExplosion(Player.Pos, 8f, 0.3f);
         }
@@ -2293,7 +2348,6 @@ namespace DarkOrbitPort.Core
             _zoom = 1f;
             _camSnap = true;
             _dockCooldown = 1.5f;
-            ShowBriefing("Welcome back, pilot. Level: " + Level.Name, 3.5f);
             GD.Print($"[DarkOrbit] Loaded save: level={LevelIndex} difficulty={DifficultyIndex} stash={Stash} hull={Player.Hull}/{Player.MaxHull}");
             return true;
         }

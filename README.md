@@ -69,6 +69,18 @@ Buttons are bound by `scripts/Core/Controls.cs` from the `keys` section of
   Victory screen; the in-flight HUD is rebuilt from the original `hud.java`
   layout: original `art/hud` bitmaps, the original 10pt and medium bitmap fonts,
   fog-of-war minimap, compass, briefing banner and weapon icon slots.
+- Game dialog text comes from the original `messages.cfg`: every trigger
+  briefing (77 in the four later maps, all resolved), the HUD advance/death/
+  pause strings, Repair Bay labels, the load-screen story captions (also shown
+  longer and skippable with the advance key or a click), and the original
+  random quit questions from `menus/quit`. Short status notices (pickups,
+  purchases, unlocks) are still port-written helper text. Like the original `hud.out()`, the
+  briefing pane stays open until the player presses the advance-text key
+  (`Enter` or middle mouse); later messages queue and the pane shows
+  `Queued: N`. `\p`/`\P` in the message file becomes a paragraph break.
+  Menu buttons, the pause list and the Controls screen use the original
+  `messages.cfg` / `dark.cfg` labels, and menus play `beep4` on click and
+  `beep6` on hover like the original `cMenu`.
 - Five sectors with the original names and map data:
   1. **Awakenings** (`ice`) — 173 enemies, 66 resource patches, 70 triggers
   2. **Transitions** (`hub`) — station map, 4 teleport gates, repair bay
@@ -207,8 +219,10 @@ Notes on formats:
   the `baybmps.dat` sprite rectangles, the `bayconfig.dat` hull slot layouts and
   the original 800x600 control positions (tabs, inventory list with quantities
   and item badges, equipped hull diagram, description pane, Build/Reclaim, Exit).
-- Rendering quality: 4x MSAA, anisotropic texture filtering, smoother procedural
-  primitives and an original `models/shield.jpg` energy shield around the ship.
+- Rendering quality: 4x MSAA, anisotropic texture filtering, higher-polygon
+  procedural primitives (spheres 28x14, ellipsoids 32x16, cylinders 22 segments,
+  cones 18 segments) and an original `models/shield.jpg` energy shield around
+  the ship.
   A warm key light with PCF shadows lights the 3D models (hulls, enemies, props,
   pickups) for depth; only solid lit parts cast shadows, and the terrain stays
   unshaded so its original tile colours and vertex colours are exact. The ship
@@ -230,8 +244,24 @@ Notes on formats:
   are the original `.wcfg` glyph tables, and `medium.cfg` is generated from the
   hard-coded glyph table in `TFONT.java`. `UI/BitmapFont.cs` renders text from
   these atlases, like the original `TFONT.RenderText`.
-- MIDI music is skipped; `sounds/world/outside` and `sounds/world/abandoned`
-  ambience loops play per sector instead.
+- Sound uses the original `orbit.cfg` `/Sounds` map and decoded WAVs:
+  - World ambience per level sound set (`ice`, `hub`, `side`, `boss`): the
+    `BGLOOP` background loop, timed random sounds every `Delay` ms (+0-50%
+    random) and the `rattle` camera shake amounts/durations.
+  - Player: continuous engine loop (`/Sounds/Player/engine`, volume scaled by
+    speed like `player.java`), random shield hit (2) and hull hit (4) sounds,
+    power-up pickup (`powerboost`), ammo warning (`beep2`) for empty secondary
+    weapons, low energy and empty cycling, and `beep` / `beep2` when switching
+    secondary weapons.
+  - Weapons use each item's `Sound1`/`Sound2` from `items.dat`; mining uses the
+    `miningLaser` (crystalbeam) sound; explosions pick one of `explosion1..5`.
+  - Enemies use their `objects.cfg` `chatter` (every 6-10 s, max once per second),
+    `activate`, `attack`, `pain` and `die` sounds; the boss uses its own set.
+  - Repair Bay and menus use the original Bay/Menu sounds: select/buy `beep`,
+    equip/unequip `beep3`, bay start `base/startup` and `menu`; menu click
+    `beep4`, hover `beep6`, enter `menuup`, exit `menudown`; failed bay actions
+    use `beep3` with a text notice.
+  - MIDI music (`sounds/darkorbit*.wmd`) is still skipped.
 
 ---
 
@@ -270,11 +300,11 @@ Notes on formats:
   the whole campaign is always traversable. Unlock triggers still need their
   original flags when the script defines them.
 - Terrain contact slows the ship and pushes it back instead of killing it.
-- MIDI music is not converted; only WAV sound effects and ambience loops play.
+- MIDI music is not converted; only WAV sound effects and ambience play.
 - The in-flight HUD and the Repair Bay screen now use the original artwork and
   layout (bay pieces from `composite.wpg`, positions from the `rbay` classes).
-  The menus (title, difficulty, pause, load, controls, victory) are still
-  custom-drawn layouts with the original textures.
+  The menus (title, difficulty, pause, load, controls, victory, quit confirm)
+  are still custom-drawn layouts with the original textures, labels and sounds.
 - The Repair Bay equips items by selecting an owned item and clicking a slot on
   the ship diagram (the original drags it there); the Reclaim button is shown
   but selling is not implemented.
