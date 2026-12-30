@@ -323,14 +323,10 @@ namespace DarkOrbitPort.Core
                 var part = pv.AsGodotDictionary();
                 string obj = part.ContainsKey("obj") ? part["obj"].AsString() : null;
                 string tex = part.ContainsKey("texture") ? part["texture"].AsString() : null;
-                // Giant room shells stay hidden for the gate/tower/hub/spawn scenes where
-                // they are shown only on approach, but BaseAlpha, ModBay and ModTransporter
-                // must always render their complete shell, roof and arch.
-                bool gatedRoomScene = sceneName.StartsWith("moddoor", StringComparison.OrdinalIgnoreCase) ||
-                    sceneName.Equals("modtower", StringComparison.OrdinalIgnoreCase) ||
-                    sceneName.Equals("hub", StringComparison.OrdinalIgnoreCase) ||
-                    sceneName.StartsWith("modspawn", StringComparison.OrdinalIgnoreCase);
-                bool hugeCatwalk = gatedRoomScene && string.Equals(tex, "Catwalk", StringComparison.OrdinalIgnoreCase) &&
+                // Giant room shells are map-interior enclosures.  They are hidden by default
+                // and shown only near/inside their building, so they never become giant
+                // white grid walls blocking open terrain such as the Awakenings canyon.
+                bool hugeCatwalk = string.Equals(tex, "Catwalk", StringComparison.OrdinalIgnoreCase) &&
                     PartFootprintHuge(part);
                 var mesh = ObjMesh(obj);
                 if (mesh == null) continue;

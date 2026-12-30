@@ -62,26 +62,22 @@ namespace DarkOrbitPort.Core
                 return Mat(tex, new Color(1f, 0.32f, 0.26f), 0.6f, false, false, true);
             // The original station scenes use dark blue ambient lighting; these
             // tints match the reference bay image (dark blue #141b27 floor tiles).
-            // Bright station tints: the original building scenes must read clearly against
-            // the terrain.  All scene mats are two-sided so WildTangent's left-handed
-            // winding and inward-facing corridor walls never vanish.
+            // Original metallic station textures stay un-emissive with full contrast.
+            // All scene mats are two-sided so WildTangent's left-handed winding and
+            // inward-facing corridor walls never vanish.
             Color tint = low switch
             {
-                "panel_128" => new Color(0.72f, 0.8f, 0.95f),
-                "catwalk" => new Color(0.68f, 0.78f, 0.94f),
-                "dam2" => new Color(0.8f, 0.84f, 0.92f),
-                "gdoor" => new Color(0.95f, 0.94f, 0.9f),
-                "tech_blue" => new Color(0.85f, 0.9f, 1f),
-                "pad" => new Color(0.86f, 0.9f, 1f),
-                _ => new Color(0.9f, 0.93f, 1f),
+                "panel_128" => new Color(0.55f, 0.62f, 0.78f),
+                "catwalk" => new Color(0.5f, 0.58f, 0.75f),
+                "dam2" => new Color(0.68f, 0.72f, 0.8f),
+                "gdoor" => new Color(0.85f, 0.85f, 0.82f),
+                "tech_blue" => new Color(0.72f, 0.78f, 0.9f),
+                "pad" => new Color(0.72f, 0.76f, 0.88f),
+                _ => new Color(0.75f, 0.8f, 0.92f),
             };
             var mat = Mat(tex, tint, 0.78f, false, false, true);
-            mat.Metallic = 0.08f;
+            mat.Metallic = 0.12f;
             mat.Roughness = 0.82f;
-            // A small self-lit floor keeps dark texture areas visible under any sky angle.
-            mat.EmissionEnabled = true;
-            mat.Emission = new Color(tint.R * 0.35f, tint.G * 0.35f, tint.B * 0.35f);
-            mat.EmissionEnergyMultiplier = 1.0f;
             return mat;
         }
 

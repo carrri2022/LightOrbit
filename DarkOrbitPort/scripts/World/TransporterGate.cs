@@ -15,11 +15,7 @@ namespace DarkOrbitPort.World
         public TransporterGate(GameManager gm, MapObject o)
         {
             Name = "TransporterGate_" + (o.Desc ?? "ModTransporter");
-            // Seat the ring on the terrain surface instead of sinking the scene (pad at local
-            // y=-8) into a snowbank; the arch still spans the play plane above it.
-            float ground = gm != null && gm.Map != null ? gm.Map.GetHeight(o.Position.X, o.Position.Z) : -9999f;
-            float y = ground > -9000f ? Mathf.Max(o.Position.Y, ground + 8f) : o.Position.Y;
-            Position = new Vector3(o.Position.X, y, o.Position.Z);
+            Position = o.Position;
             RotationDegrees = o.Rotation;
 
             string sceneName = (o.Desc ?? "") switch

@@ -1018,16 +1018,16 @@ namespace DarkOrbitPort.Core
                 env.FogDensity = 1f;
                 env.FogLightEnergy = 1f;
             }
-            // Bright, crisp original-style lighting for every sector.  Ice, ravines, maze
-            // and hub all get strong sky ambient plus a directional key so no terrain is
-            // muddy or near-black.  The ship headlight and bay lamps add local highlights.
-            env.AmbientLightColor = new Color(0.58f, 0.66f, 0.82f);
-            env.AmbientLightEnergy = fog ? 0.52f : 0.68f;
+            // Original 2001 mood: low cold sky ambient and a dim directional key so deep
+            // craters, canyons and shadows stay dark.  Local ship lights, weapon effects and
+            // station bay lamps reveal nearby terrain and structures.
+            env.AmbientLightColor = new Color(0.38f, 0.46f, 0.68f);
+            env.AmbientLightEnergy = fog ? 0.20f : 0.11f;
             if (KeyLight != null)
             {
-                KeyLight.LightColor = new Color(0.92f, 0.95f, 1f);
-                KeyLight.LightEnergy = fog ? 0.32f : 0.55f;
-                KeyLight.RotationDegrees = new Vector3(-48f, 32f, 0f);
+                KeyLight.LightColor = new Color(0.8f, 0.86f, 1f);
+                KeyLight.LightEnergy = fog ? 0.20f : 0.12f;
+                KeyLight.RotationDegrees = new Vector3(-52f, 38f, 0f);
             }
         }
 
@@ -1085,6 +1085,27 @@ namespace DarkOrbitPort.Core
                         SpotRange = 110f, SpotAngle = 52f, SpotAngleAttenuation = 0.45f, SpotAttenuation = 0.8f,
                     };
                     bayNode.AddChild(padLamp);
+                    // Original RepairBayArm actors stored in the ModBay.wssc manifest.
+                    var armMesh = Assets.ObjMesh("buildings/repairbayarm");
+                    if (armMesh != null)
+                    {
+                        var armMat = Models.Mat(Assets.Texture("models/RepairBayArm_128"), Colors.White, 0.5f);
+                        Vector3[] armPos =
+                        {
+                            new Vector3(23.447f, -8f, 8.142f),
+                            new Vector3(22.447f, -28.092f, 8.142f),
+                            new Vector3(23.447f, 12.093f, 8.142f),
+                        };
+                        for (int ai = 0; ai < armPos.Length; ai++)
+                        {
+                            var arm = new MeshInstance3D
+                            {
+                                Name = "RepairBayArm" + ai, Mesh = armMesh, MaterialOverride = armMat,
+                                Position = armPos[ai],
+                            };
+                            bayNode.AddChild(arm);
+                        }
+                    }
                     WorldRoot.AddChild(bayNode);
                     RegisterCatwalkRooms(room, bayNode, desc);
                     AddSceneColliders("modbay", o.Position, o.Rotation);
@@ -1162,6 +1183,18 @@ namespace DarkOrbitPort.Core
                     WorldRoot.AddChild(bnode);
                     RegisterCatwalkRooms(bscene, bnode, desc);
                     AddSceneColliders(desc.ToLowerInvariant(), o.Position, o.Rotation);
+                    // Local station work light keeps the BaseAlpha facade readable in the
+                    // dark 2001 mood without washing out the whole sector.
+                    if (desc == "BaseAlpha")
+                    {
+                        var facadeLight = new OmniLight3D
+                        {
+                            Name = "BaseAlphaWorkLight", Position = new Vector3(30f, 28f, 12f),
+                            LightColor = new Color(0.86f, 0.92f, 1f), LightEnergy = 1.8f,
+                            OmniRange = 110f, OmniAttenuation = 1.0f, ShadowEnabled = false,
+                        };
+                        bnode.AddChild(facadeLight);
+                    }
                     return;
                 }
             }
@@ -1228,8 +1261,8 @@ namespace DarkOrbitPort.Core
             }
             if (fakeWall)
             {
-                // Invisible original collision wall: keep its blocker, draw no marker mesh.
-                AddObjColliders(meshObj, o.Position, o.Rotation, Vector3.One);
+                // Editor boundary/trigger helper, not a structural wall: draw nothing and
+                // add no collision, so it never blocks a corridor or the canyon path.
                 return true;
             }
             var node = new Node3D { Name = "Prop_" + desc };

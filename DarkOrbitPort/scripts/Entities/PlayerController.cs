@@ -419,13 +419,15 @@ namespace DarkOrbitPort.Entities
             float tFloat = MassAdj * TurnVel * dt;
             float applied = 0f;
             float sens = joy ? c.Sensitivity : 1f;
+            // Full stick deflection turns at about 95% of the original player.java turn rate;
+            // the sensitivity multiplier only nudges that, so the ship never feels sluggish.
+            float sensScale = Mathf.Clamp(sens / 0.75f, 0.35f, 1.05f);
+            float maxJoyTurn = TurnVel * MassAdj * 0.95f * sensScale;
             if (flight)
             {
-                // Logitech stick X rotates heading with a capped 45% max angular rate,
-                // smooth inertia and the Controller Sensitivity multiplier.
-                float maxJoyTurn = TurnVel * MassAdj * 0.45f * sens;
+                // Logitech stick X rotates heading smoothly with responsive inertia.
                 float wantRate = -c.FlightTurnAxis() * maxJoyTurn;
-                _joyTurnRate = Mathf.MoveToward(_joyTurnRate, wantRate, maxJoyTurn * 6f * dt);
+                _joyTurnRate = Mathf.MoveToward(_joyTurnRate, wantRate, maxJoyTurn * 10f * dt);
                 applied = _joyTurnRate * dt;
                 Heading = EnemyAI.Wrap360(Heading + applied);
                 _desiredHeading = Heading;
@@ -452,9 +454,8 @@ namespace DarkOrbitPort.Entities
                     _desiredHeading = EnemyAI.Wrap360(Heading - off);
                 }
                 float delta = EnemyAI.DeltaAngle(Heading, _desiredHeading);
-                float maxJoyTurn = TurnVel * MassAdj * 0.45f * sens;
                 float targetRate = dt > 0.0001f ? Mathf.Clamp(delta / dt, -maxJoyTurn, maxJoyTurn) : 0f;
-                _joyTurnRate = Mathf.MoveToward(_joyTurnRate, targetRate, maxJoyTurn * 5f * dt);
+                _joyTurnRate = Mathf.MoveToward(_joyTurnRate, targetRate, maxJoyTurn * 10f * dt);
                 applied = _joyTurnRate * dt;
                 Heading = EnemyAI.Wrap360(Heading + applied);
             }

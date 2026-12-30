@@ -76,8 +76,8 @@ namespace DarkOrbitPort.Core
         public ControllerProfile Profile { get; private set; } = ControllerProfile.Gamepad;
         public bool ProfileLocked { get; private set; }
         public bool VibrationEnabled { get; private set; } = true;
-        // Controller stick sensitivity multiplier: default 0.35 gives fine micro-aiming.
-        public float Sensitivity { get; private set; } = 0.35f;
+        // Controller stick sensitivity multiplier: default 0.75; range 0.25 - 1.50.
+        public float Sensitivity { get; private set; } = 0.75f;
         public ActiveInputDevice ActiveDevice { get; private set; } = ActiveInputDevice.MouseAndKeyboard;
         public int DeviceIndex { get; private set; } = -1;
         public string DeviceName { get; private set; } = "";
@@ -129,7 +129,7 @@ namespace DarkOrbitPort.Core
                     ? ControllerProfile.FlightJoystick : ControllerProfile.Gamepad;
                 c.ProfileLocked = settings.ControllerProfileLocked;
                 c.VibrationEnabled = settings.VibrationEnabled;
-                c.Sensitivity = Mathf.Clamp(settings.ControllerSensitivity, 0.1f, 1f);
+                c.Sensitivity = Mathf.Clamp(settings.ControllerSensitivity, 0.25f, 1.5f);
                 c.ImportJoyBindings(settings.JoyBindings);
             }
             return c;
@@ -235,7 +235,7 @@ namespace DarkOrbitPort.Core
 
         public void SetSensitivity(float value)
         {
-            Sensitivity = Mathf.Clamp(value, 0.1f, 1f);
+            Sensitivity = Mathf.Clamp(value, 0.25f, 1.5f);
             SettingsChanged?.Invoke();
         }
 
@@ -442,11 +442,11 @@ namespace DarkOrbitPort.Core
             return MathF.Sign(v) * ((a - dz) / (1f - dz));
         }
 
-        /// <summary>Precision stick curve: 0.24 deadzone and a steep 2.5 power curve for fine aim.</summary>
+        /// <summary>Responsive stick curve: 0.18 deadzone and a 1.4 power curve for fine aim.</summary>
         public static float StickCurve(float v)
         {
-            float n = Dead(v, 0.24f);
-            return Mathf.Sign(n) * Mathf.Pow(MathF.Abs(n), 2.5f);
+            float n = Dead(v, 0.18f);
+            return Mathf.Sign(n) * Mathf.Pow(MathF.Abs(n), 1.4f);
         }
 
         /// <summary>Gamepad thrust/brake comes from Left Stick Y only; triggers are fire buttons.</summary>
@@ -469,9 +469,9 @@ namespace DarkOrbitPort.Core
             if (DeviceIndex < 0) return;
             float rx = RawAxis(JoyAxis.RightX), ry = RawAxis(JoyAxis.RightY);
             float mag = MathF.Sqrt(rx * rx + ry * ry);
-            if (mag <= 0.24f) return;
-            float n = Mathf.Min(1f, (mag - 0.24f) / 0.76f);
-            float curved = Mathf.Pow(n, 2.5f);
+            if (mag <= 0.18f) return;
+            float n = Mathf.Min(1f, (mag - 0.18f) / 0.82f);
+            float curved = Mathf.Pow(n, 1.4f);
             x = rx / mag * curved;
             y = ry / mag * curved;
         }

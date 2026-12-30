@@ -143,8 +143,8 @@ namespace DarkOrbitPort.UI
             if (BackRect(s).HasPoint(m) && click) { click = false; back = true; }
             if (sensRect.Grow(6f).HasPoint(m) && click)
             {
-                float v = Mathf.Clamp((m.X - sensRect.Position.X) / sensRect.Size.X, 0.1f, 1f);
-                c.SetSensitivity(Mathf.Round(v * 100f) / 100f);
+                float t = Mathf.Clamp((m.X - sensRect.Position.X) / sensRect.Size.X, 0f, 1f);
+                c.SetSensitivity(Mathf.Round((0.25f + t * 1.25f) * 100f) / 100f);
                 click = false;
                 return;
             }
@@ -168,7 +168,7 @@ namespace DarkOrbitPort.UI
             {
                 if (cycle)
                 {
-                    c.SetSensitivity(Mathf.Clamp(Mathf.Round((c.Sensitivity + (right ? 0.05f : -0.05f)) * 100f) / 100f, 0.1f, 1f));
+                    c.SetSensitivity(Mathf.Clamp(Mathf.Round((c.Sensitivity + (right ? 0.05f : -0.05f)) * 100f) / 100f, 0.25f, 1.5f));
                     FocusSound();
                 }
                 confirm = false;
@@ -659,14 +659,14 @@ namespace DarkOrbitPort.UI
             Ui.Text(this, new Vector2(x0, panel.Position.Y + 61f), "CONTROLLER PROFILE", 15, new Color(0.82f, 0.9f, 1f));
             Ui.Text(this, new Vector2(x0, panel.Position.Y + 61f), c.ProfileModeLabel + "   [LEFT / RIGHT]", 15, new Color(1f, 0.88f, 0.5f), HorizontalAlignment.Right, rw);
 
-            // Row 1: controller sensitivity slider (0.10 - 1.00, default 0.35).
+            // Row 1: controller sensitivity slider (0.25 - 1.50, default 0.75).
             bool fs = _focus == 1;
             Ui.Panel(this, new Rect2(x0 - 6f, panel.Position.Y + 74f, rw + 12f, 34f), fs ? new Color(0.12f, 0.25f, 0.42f, 0.95f) : Colors.Transparent, fs ? new Color(0.65f, 0.88f, 1f) : Colors.Transparent, 1.5f);
             Ui.Text(this, new Vector2(x0, panel.Position.Y + 88f), "CONTROLLER SENSITIVITY", 15, new Color(0.82f, 0.9f, 1f));
             Ui.Text(this, new Vector2(x0, panel.Position.Y + 88f), c.Sensitivity.ToString("0.00") + "   [LEFT / RIGHT]", 15, new Color(1f, 0.88f, 0.5f), HorizontalAlignment.Right, rw);
             var sr = new Rect2(x0, panel.Position.Y + 94f, rw, 8f);
             Ui.Panel(this, sr, new Color(0.1f, 0.15f, 0.24f, 0.95f), new Color(0.35f, 0.5f, 0.7f, 0.8f), 1f);
-            float sfill = Mathf.Clamp((c.Sensitivity - 0.1f) / 0.9f, 0f, 1f) * sr.Size.X;
+            float sfill = Mathf.Clamp((c.Sensitivity - 0.25f) / 1.25f, 0f, 1f) * sr.Size.X;
             if (sfill > 1f) DrawRect(new Rect2(sr.Position.X, sr.Position.Y, sfill, sr.Size.Y), new Color(0.42f, 0.72f, 1f, 0.9f), true);
 
             // Row 2: vibration toggle.
