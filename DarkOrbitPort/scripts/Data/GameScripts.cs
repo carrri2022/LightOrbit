@@ -56,6 +56,22 @@ namespace DarkOrbitPort.Data
         }
     }
 
+    public sealed class LoadTextDef
+    {
+        public float X, Y, Width;
+        public string Text = "";
+    }
+
+    /// <summary>A loadscreen entry from orbit.cfg (TSCRIPTEDSEQUENCE constructor + TLOADMETER).</summary>
+    public sealed class LoadScreenDef
+    {
+        public string Key = "default";
+        public string Pic = "art/load/1to1";
+        public readonly List<LoadTextDef> Texts = new List<LoadTextDef>();
+        public bool HasDot;
+        public float X1, Y1, X2, Y2;
+    }
+
     /// <summary>All original configuration scripts: orbit.cfg, messages.cfg, objects.cfg, dark.cfg.</summary>
     public sealed class GameScripts
     {
@@ -233,6 +249,53 @@ namespace DarkOrbitPort.Data
 
         /// <summary>The original world ambience block (/Sounds/World in orbit.cfg).</summary>
         public CfgSection SoundsWorld() => Orbit?.Sec("Sounds")?.Sec("World");
+
+        /// <summary>
+        /// Resolves orbit.cfg /loadscreen/&lt;from&gt;to&lt;to&gt;, then /loadscreen/&lt;to&gt;,
+        /// then /loadscreen/default, exactly like TSCRIPTEDSEQUENCE.
+        /// </summary>
+        public LoadScreenDef LoadScreen(int from, int to)
+        {
+            var ls = Orbit?.Sec("loadscreen");
+            string k1 = from.ToString(CultureInfo.InvariantCulture) + "to" + to.ToString(CultureInfo.InvariantCulture);
+            string k2 = to.ToString(CultureInfo.InvariantCulture);
+            CfgSection sec = ls?.Sec(k1);
+            string key = k1;
+            if (sec == null) { sec = ls?.Sec(k2); key = k2; }
+            if (sec == null) { sec = ls?.Sec("default"); key = "default"; }
+            var def = new LoadScreenDef { Key = key };
+            if (sec == null) return def;
+            string pic = sec.Str("pic", "art/load/1to1.wjp");
+            def.Pic = System.IO.Path.ChangeExtension(pic.Replace('\\', '/'), null);
+            var texts = sec.Sec("TXTS");
+            if (texts != null)
+            {
+                foreach (var k in texts.Keys)
+                {
+                    string raw = texts.Raw(k) as string;
+                    if (string.IsNullOrEmpty(raw)) continue;
+                    var parts = k.Split('.');
+                    if (parts.Length != 3) continue;
+                    if (!int.TryParse(parts[0], out int x) || !int.TryParse(parts[1], out int y) || !int.TryParse(parts[2], out int w)) continue;
+                    if (x < 0) x += 640;
+                    if (y < 0) y += 480;
+                    if (w < 0) w += 640;
+                    string msg = Text(raw, "");
+                    if (!string.IsNullOrEmpty(msg))
+                        def.Texts.Add(new LoadTextDef { X = x, Y = y, Width = w, Text = msg });
+                }
+            }
+            var dot = sec.Sec("dot");
+            if (dot != null)
+            {
+                def.HasDot = true;
+                def.X1 = dot.Num("x1", 0f); def.Y1 = dot.Num("y1", 0f);
+                def.X2 = dot.Num("x2", 0f); def.Y2 = dot.Num("y2", 0f);
+                if (def.X1 < 0) def.X1 += 640; if (def.Y1 < 0) def.Y1 += 480;
+                if (def.X2 < 0) def.X2 += 640; if (def.Y2 < 0) def.Y2 += 480;
+            }
+            return def;
+        }
 
         /// <summary>Sound path from orbit.cfg /Sounds, e.g. Sound("/Sounds/Effects/teleport").</summary>
         public string Sound(string path, string def = null)

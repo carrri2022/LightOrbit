@@ -490,7 +490,10 @@ def convert(rel: str, raw: bytes, out_dir: str, stats: Dict[str, int], models_ma
             "models/buildings/moddoorb1.wssc": ("moddoorb1", (8.0, 0.0, 2.0)),
             "models/buildings/moddoorb2.wssc": ("moddoorb2", (8.0, 0.0, 2.0)),
             "models/buildings/modtower.wssc": ("modtower", (8.0, 0.0, 2.0)),
-            "models/buildings/basealpha.wssc": ("basealpha", (0.0, 0.0, 0.0)),
+            # BaseAlpha's landing-pad part (local x77 y35 z-30) is authored around a
+            # non-zero pivot; shift it so the pad sits on the RepairBay map object
+            # (world 279, 18, 148) like the original base (height and floor aligned).
+            "models/buildings/basealpha.wssc": ("basealpha", (-5.0, -32.0, -8.0)),
             # Hub.wssc is authored with its repair-bay doorway at world z=-353;
             # the hub map places the RepairBay at z=163.5, so recentre z by +515.
             "models/buildings/hub.wssc": ("hub", (0.0, 0.0, 515.0)),

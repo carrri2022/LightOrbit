@@ -23,9 +23,15 @@ namespace DarkOrbitPort.Core
         private int _next;
         private string _ambientKey = "";
         private string _musicKey = "";
-        public float SfxVolume = 0.8f;
-        public float AmbientVolume = 0.35f;
-        public float MusicVolume = 0.55f;
+        // Original cSoundManager plays effects, ambience and music at full 127/127 volume.
+        public float SfxVolume = 1f;
+        public float AmbientVolume = 1f;
+        public float MusicVolume = 1f;
+        // Listener position for continuously updated positional sounds (cSoundManager.soundNode).
+        public Vector3 ListenerPos;
+        private readonly bool[] _posTracked = new bool[PoolSize];
+        private readonly Vector3[] _posWorld = new Vector3[PoolSize];
+        private readonly float[] _posBaseVol = new float[PoolSize];
         public string MusicKey => _musicKey;
 
         // Original world ambience state (cSoundManager.Ambience).
@@ -91,10 +97,37 @@ namespace DarkOrbitPort.Core
         /// </summary>
         public void PlayAt(string rel, Vector3 pos, Vector3 listener, float volume = 1f, float pitchJitter = 0f, float maxDist = 0f)
         {
+            _lastPoolIndex = -1;
+            float att = PositionalAttenuation(pos, listener);
+            Play(rel, volume * att, pitchJitter);
+            // Keep attenuating moving sources like the original soundNode.update loop.
+            if (_pool.Count > 0 && _lastPoolIndex >= 0)
+            {
+                _posTracked[_lastPoolIndex] = true;
+                _posWorld[_lastPoolIndex] = pos;
+                _posBaseVol[_lastPoolIndex] = volume;
+            }
+        }
+
+        private int _lastPoolIndex = -1;
+
+        private static float PositionalAttenuation(Vector3 pos, Vector3 listener)
+        {
             float dx = pos.X - listener.X, dz = pos.Z - listener.Z;
             float sq = dx * dx + dz * dz;
-            float att = Mathf.Clamp(150f - (sq / 10000f) * 127f, 10f, 127f) / 127f;
-            Play(rel, volume * att, pitchJitter);
+            return Mathf.Clamp(150f - (sq / 10000f) * 127f, 10f, 127f) / 127f;
+        }
+
+        public override void _Process(double delta)
+        {
+            for (int i = 0; i < _pool.Count; i++)
+            {
+                if (!_posTracked[i]) continue;
+                var p = _pool[i];
+                if (!p.Playing) { _posTracked[i] = false; continue; }
+                float vol = _posBaseVol[i] * PositionalAttenuation(_posWorld[i], ListenerPos) * SfxVolume;
+                p.VolumeDb = Mathf.LinearToDb(Mathf.Clamp(vol, 0.0001f, 1.2f));
+            }
         }
 
         public void StartFxLoop(string rel, float volume = 0.5f)
@@ -117,6 +150,7 @@ namespace DarkOrbitPort.Core
 
         public void Play(string rel, float volume = 1f, float pitchJitter = 0f)
         {
+            _lastPoolIndex = -1;
             if (string.IsNullOrEmpty(rel) || SfxVolume <= 0.001f) return;
             var stream = Assets.Sound(rel);
             if (stream == null) return;
@@ -127,6 +161,8 @@ namespace DarkOrbitPort.Core
                 if (!cand.Playing) { player = cand; _next = (_next + i + 1) % _pool.Count; break; }
             }
             if (player == null) { player = _pool[_next]; _next = (_next + 1) % _pool.Count; }
+            _lastPoolIndex = _pool.IndexOf(player);
+            if (_lastPoolIndex >= 0) _posTracked[_lastPoolIndex] = false;
             player.Stream = stream;
             player.VolumeDb = Mathf.LinearToDb(Mathf.Clamp(volume * SfxVolume, 0.0001f, 1.2f));
             player.PitchScale = 1f + ((float)GD.Randf() * 2f - 1f) * pitchJitter;
@@ -136,8 +172,8 @@ namespace DarkOrbitPort.Core
         public void PlayRandom(string sound1, string sound2, float volume = 1f)
         {
             if (string.IsNullOrEmpty(sound1)) { Play(sound2, volume); return; }
-            if (!string.IsNullOrEmpty(sound2) && GD.Randf() < 0.4f) Play(sound2, volume, 0.06f);
-            else Play(sound1, volume, 0.06f);
+            if (!string.IsNullOrEmpty(sound2) && GD.Randf() < 0.4f) Play(sound2, volume, 0f);
+            else Play(sound1, volume, 0f);
         }
 
         /// <summary>Plays a random sound from a list of original sound paths.</summary>
@@ -211,7 +247,7 @@ namespace DarkOrbitPort.Core
             {
                 _worldDelay = delayMs / 1000f;
                 // Original first event fires immediately, then every delay * (1.0 .. 1.5).
-                _worldTimer = 1.5f;
+                _worldTimer = 0f;
             }
 
             var setSec = world.Sec(setName);
@@ -240,7 +276,7 @@ namespace DarkOrbitPort.Core
                 {
                     _worldTimer = _worldDelay * (1f + (float)GD.Randf() * 0.5f);
                     var pick = _worldSounds[(int)(GD.Randf() * _worldSounds.Count) % _worldSounds.Count];
-                    if (!string.IsNullOrEmpty(pick.Sound)) Play(pick.Sound, 0.5f, 0.04f);
+                    if (!string.IsNullOrEmpty(pick.Sound)) Play(pick.Sound, 1f, 0f);
                     WorldShake = pick.Shake;
                     _worldShakeLeft = pick.ShakeTime;
                 }

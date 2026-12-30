@@ -135,20 +135,27 @@ def bake_map(dat_path: str, assets_dir: str, preview_dir: str | None = None):
     # with the brush of its nearest visible neighbour so the ground is continuous.
     hidden_brush = {bid for bid, b in brushes.items() if "hidden" in (b.get("name") or "").lower()}
 
-    def known(fx, fz):
-        if fx < 0 or fz < 0 or fx >= tw or fz >= th:
-            return False
-        t = tile_ids[fx + fz * tw]
-        return t != 0xFFFF and t in brushes and t not in hidden_brush
-
     from collections import deque
+
+    def dark_tile(t):
+        b = brushes.get(t) or {}
+        nm = (b.get("name") or "").lower()
+        return "darkrock" in nm or "darklava" in nm or "lavafire" in nm
+
+    # Fill hidden cells from the nearest visible NORMAL tile, never from the
+    # near-black darkrock/darklava brush, otherwise large black rectangles show
+    # up where buildings used to cover the terrain.
     filled = [None] * (tw * th)
+    hidden_flags = [False] * (tw * th)
     q = deque()
     for fz in range(th):
         for fx in range(tw):
-            if known(fx, fz):
-                t = tile_ids[fx + fz * tw]
-                filled[fx + fz * tw] = t
+            idx = fx + fz * tw
+            t = tile_ids[idx]
+            is_hidden = t == 0xFFFF or t not in brushes or t in hidden_brush
+            hidden_flags[idx] = is_hidden
+            if not is_hidden and not dark_tile(t):
+                filled[idx] = t
                 q.append((fx, fz))
     while q:
         fx, fz = q.popleft()
@@ -160,9 +167,21 @@ def bake_map(dat_path: str, assets_dir: str, preview_dir: str | None = None):
             if filled[idx] is None:
                 filled[idx] = src
                 q.append((nx, nz))
-    for i, t in enumerate(filled):
-        if t is not None:
-            tile_ids[i] = t
+    for i in range(tw * th):
+        if hidden_flags[i] and filled[i] is not None:
+            tile_ids[i] = filled[i]
+    # Any hidden cell that still has no fill (unreachable normal tile) keeps its
+    # previous neighbour brush instead of an invalid tile id.
+    for fz in range(th):
+        for fx in range(tw):
+            idx = fx + fz * tw
+            if hidden_flags[idx] and (tile_ids[idx] == 0xFFFF or tile_ids[idx] not in brushes):
+                for nx, nz in ((fx - 1, fz), (fx + 1, fz), (fx, fz - 1), (fx, fz + 1)):
+                    if 0 <= nx < tw and 0 <= nz < th:
+                        nt = tile_ids[nx + nz * tw]
+                        if nt in brushes and nt not in hidden_brush:
+                            tile_ids[idx] = nt
+                            break
 
     def tid_at(fx, fz):
         if fx < 0 or fz < 0 or fx >= tw or fz >= th:

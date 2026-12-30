@@ -125,15 +125,17 @@ namespace DarkOrbitPort.UI
         public override void _Draw()
         {
             DrawCount++;
-            if (Gm == null || Gm.Map == null || Gm.Player == null) return;
             Vector2 s = Size;
             Vector2 mouse = GetGlobalMousePosition();
-            if (Gm.State == GameState.Transition)
+            // The intro load screen (-1to1) draws before a level exists, so handle
+            // Transition before the map/player null check.
+            if (Gm != null && Gm.State == GameState.Transition)
             {
                 DrawTransition(s);
                 Ui.Cursor(this, mouse);
                 return;
             }
+            if (Gm == null || Gm.Map == null || Gm.Player == null) return;
             if (Gm.State == GameState.Menu || Gm.State == GameState.Victory) return;
             if (Gm.State == GameState.RepairBay)
             {
@@ -541,49 +543,75 @@ namespace DarkOrbitPort.UI
             }
         }
 
+        /// <summary>
+        /// Original TLOADMETER/TSCRIPTEDSEQUENCE load screen: black surround, the 640x480
+        /// art/load picture centered, white fntMedium story/location text from orbit.cfg
+        /// TXTS at its pixel coordinates, the optional red tracking dot and the pure-blue
+        /// 640x14 progress bar at the bottom (y=466).
+        /// </summary>
         private void DrawTransition(Vector2 s)
         {
             DrawRect(new Rect2(Vector2.Zero, s), Colors.Black, true);
-            if (!string.IsNullOrEmpty(Gm.LoadImage))
-            {
-                var tex = Assets.Texture("art/load/" + Gm.LoadImage);
-                if (tex != null) Ui.TextureKept(this, tex, new Rect2(0f, 0f, s.X, s.Y), Colors.White);
-                else
-                {
-                    var alt = Assets.Texture("art/menu/dosplash");
-                    if (alt != null) Ui.TextureKept(this, alt, new Rect2(0f, 0f, s.X, s.Y), new Color(0.5f, 0.55f, 0.7f));
-                }
-            }
             float k = Mathf.Max(0.1f, K);
-            var med = Fonts.Medium;
-            float barW = 420f * k;
-            Rect2 bar = new Rect2(s.X * 0.5f - barW * 0.5f, s.Y - 74f * k, barW, 14f * k);
-            float t = 1f - Mathf.Clamp(Gm.TransitionTimer / 4.6f, 0f, 1f);
-            Ui.Bar(this, bar, t, new Color(0.35f, 0.8f, 1f), new Color(0.05f, 0.08f, 0.15f, 0.9f));
-            if (med != null)
+            Vector2 origin = new Vector2(s.X * 0.5f - 320f * k, s.Y * 0.5f - 240f * k);
+            var def = Gm.LoadScreen;
+            string pic = def != null && !string.IsNullOrEmpty(def.Pic) ? def.Pic : "art/load/1to1";
+            var tex = Assets.Texture(pic);
+            if (tex != null)
+                Ui.TextureKept(this, tex, new Rect2(origin.X, origin.Y, 640f * k, 480f * k), Colors.White);
+            else
             {
-                med.DrawCentered(this, new Vector2(s.X * 0.5f, bar.Position.Y - 24f * k), "LOADING...", new Color(0.9f, 0.95f, 1f), k);
+                var alt = Assets.Texture("art/menu/dosplash");
+                if (alt != null) Ui.TextureKept(this, alt, new Rect2(origin.X, origin.Y, 640f * k, 480f * k), new Color(0.5f, 0.55f, 0.7f));
             }
 
-            // Original load screen story caption from messages.cfg (load/<image key>).
-            if (Gm.Scripts != null && med != null)
+            float t = Gm.TransitionWaiting ? 1f : 1f - Mathf.Clamp(Gm.TransitionTimer / 4.6f, 0f, 1f);
+            float progress = 0.26f + 0.74f * t;
+
+            // Red 8x8 progress dot moving linearly between the orbit.cfg dot endpoints.
+            if (def != null && def.HasDot)
             {
-                string img = Gm.LoadImage;
-                if (img == "1to1") img = "-1to1";
-                string story = Gm.Scripts.Text("load/" + img, "");
-                if (!string.IsNullOrEmpty(story))
+                float dx = Mathf.Lerp(def.X1, def.X2, t);
+                float dy = Mathf.Lerp(def.Y1, def.Y2, t);
+                DrawRect(new Rect2(origin.X + (dx - 4f) * k, origin.Y + (dy - 4f) * k, 8f * k, 8f * k),
+                    new Color(250f / 255f, 20f / 255f, 75f / 255f, 1f), true);
+            }
+
+            // White bitmap-font story and location messages (TXTS from orbit.cfg).
+            var med = Fonts.Medium;
+            if (def != null && med != null)
+            {
+                float lineH = med.LineAdvance(k);
+                foreach (var td in def.Texts)
                 {
-                    var lines = med.Wrap(story, 420f, k);
-                    // Show the full caption (the 699-character intro wraps to about 15 lines).
-                    int maxLines = Mathf.Min(lines.Count, 16);
-                    float bx = 26f * k, by = 44f * k, bw = 460f * k, bh = (maxLines * 15f + 18f) * k;
-                    DrawRect(new Rect2(bx, by, bw, bh), new Color(0f, 0f, 0f, 0.58f), true);
-                    for (int i = 0; i < maxLines; i++)
+                    string msg = (td.Text ?? "")
+                        .Replace("\\P", "\n\n").Replace("\\p", "\n\n")
+                        .Replace("\\N", "\n").Replace("\\n", "\n").Replace("\r", "");
+                    var lines = med.Wrap(msg, td.Width * k, k);
+                    for (int i = 0; i < lines.Count; i++)
                     {
-                        med.Draw(this, new Vector2(bx + 12f * k, by + 8f * k + i * 15f * k), lines[i], new Color(0.95f, 0.97f, 1f), k);
+                        med.Draw(this, new Vector2(origin.X + td.X * k, origin.Y + td.Y * k + i * lineH),
+                            lines[i], Colors.White, k);
                     }
                 }
             }
+
+            // Original prompt (blue font) once the level is loaded and ready.
+            if (Gm.TransitionWaiting && Gm.Scripts != null)
+            {
+                string prompt = Gm.Scripts.Orbit?.PathStr("general/prompt", "Press <ENTER> to continue") ?? "Press <ENTER> to continue";
+                var blue = Fonts.Blue ?? med;
+                if (blue != null && !string.IsNullOrEmpty(prompt))
+                {
+                    float x = origin.X + (640f - blue.Measure(prompt, k)) * 0.5f;
+                    blue.Draw(this, new Vector2(x, origin.Y + 448f * k), prompt,
+                        new Color(0.55f, 0.72f, 1f, 1f), k);
+                }
+            }
+
+            // Pure-blue load bar 640x14 at y=466, growing from left to right.
+            float bw = 640f * Mathf.Clamp(progress, 0f, 1f);
+            DrawRect(new Rect2(origin.X, origin.Y + 466f * k, bw * k, 14f * k), new Color(0f, 0f, 1f, 1f), true);
         }
     }
 }

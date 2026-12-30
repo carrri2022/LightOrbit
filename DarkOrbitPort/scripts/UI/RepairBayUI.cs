@@ -68,10 +68,6 @@ namespace DarkOrbitPort.UI
         private int _descScroll;
         private int _rowSig = -1;
         private string _descKey = "";
-        private SubViewport _previewVp;
-        private Node3D _previewPivot;
-        private float _previewAngle = 25f;
-        private int _previewHullId = -1;
 
         private sealed class DescLine
         {
@@ -93,7 +89,6 @@ namespace DarkOrbitPort.UI
             _rows.Clear();
             _rowCat.Clear();
             _desc.Clear();
-            RefreshPreview();
         }
 
         public void Close()
@@ -105,59 +100,6 @@ namespace DarkOrbitPort.UI
             _rows.Clear();
             _rowCat.Clear();
             _desc.Clear();
-            if (_previewVp != null) _previewVp.RenderTargetUpdateMode = SubViewport.UpdateMode.Disabled;
-        }
-
-        // ---------------------------------------------------------------- docked ship preview
-
-        private void EnsurePreview()
-        {
-            if (_previewVp != null) return;
-            _previewVp = new SubViewport
-            {
-                Name = "BayShipPreview",
-                Size = new Vector2I(384, 384),
-                TransparentBg = true,
-                OwnWorld3D = true,
-                Msaa3D = Viewport.Msaa.Msaa4X,
-                RenderTargetUpdateMode = SubViewport.UpdateMode.Disabled,
-            };
-            AddChild(_previewVp);
-            var env = new Godot.Environment
-            {
-                BackgroundMode = Godot.Environment.BGMode.ClearColor,
-                AmbientLightSource = Godot.Environment.AmbientSource.Color,
-                AmbientLightColor = new Color(0.72f, 0.78f, 0.95f),
-                AmbientLightEnergy = 0.85f,
-                TonemapMode = Godot.Environment.ToneMapper.Linear,
-            };
-            _previewVp.AddChild(new WorldEnvironment { Environment = env });
-            _previewVp.AddChild(new DirectionalLight3D
-            {
-                LightColor = new Color(1f, 0.97f, 0.92f),
-                LightEnergy = 1.1f,
-                RotationDegrees = new Vector3(-40f, 35f, 0f),
-            });
-            var cam = new Camera3D { Fov = 38f, Current = true };
-            _previewVp.AddChild(cam);
-            cam.Position = new Vector3(0f, 5.2f, -10.5f);
-            cam.LookAt(new Vector3(0f, 0.2f, 0.5f), Vector3.Up);
-        }
-
-        private void RefreshPreview()
-        {
-            EnsurePreview();
-            if (_previewPivot != null && IsInstanceValid(_previewPivot)) _previewPivot.QueueFree();
-            _previewPivot = null;
-            if (Gm?.Player == null || _previewVp == null) return;
-            var ship = Models.PlayerShipVisual(Gm.Player.HullId, out var glow, out var shield);
-            if (shield != null) shield.Visible = false;
-            if (glow != null) glow.Visible = false;
-            _previewPivot = new Node3D { Name = "PreviewShip", Position = new Vector3(0f, 0.2f, 0f), RotationDegrees = new Vector3(0f, _previewAngle, 0f) };
-            _previewPivot.AddChild(ship);
-            _previewVp.AddChild(_previewPivot);
-            _previewHullId = Gm.Player.HullId;
-            _previewVp.RenderTargetUpdateMode = SubViewport.UpdateMode.Always;
         }
 
         // ---------------------------------------------------------------- original bay data
@@ -302,11 +244,6 @@ namespace DarkOrbitPort.UI
             RebuildRows();
             EnsureDesc();
             _built = true;
-            // Equipping a different hull inside the bay rebuilds the centre 3D preview.
-            if (Gm.Player != null && Gm.Player.HullId != _previewHullId) RefreshPreview();
-            _previewAngle = (_previewAngle + 35f * dt) % 360f;
-            if (_previewPivot != null && IsInstanceValid(_previewPivot))
-                _previewPivot.RotationDegrees = new Vector3(0f, _previewAngle, 0f);
 
             Vector2 m = ToVirtual(GetGlobalMousePosition());
             bool click = Gm.Controls != null && Gm.Controls.UiLeftClicked;
@@ -557,18 +494,8 @@ namespace DarkOrbitPort.UI
             DrawSetTransform(origin, 0f, new Vector2(scale, scale));
             EnsureDesc();
 
-            // Rotating 3D model of the player's current hull in the centre gap (as in the original).
-            if (_previewVp != null)
-            {
-                var tex = _previewVp.GetTexture();
-                if (tex != null)
-                {
-                    const float psize = 170f;
-                    float pcx = DW * 0.5f + 8f;
-                    float pcy = 150f;
-                    DrawTextureRect(tex, new Rect2(pcx - psize * 0.5f, pcy - psize * 0.5f, psize, psize), false, Colors.White);
-                }
-            }
+            // No overlay ship: the real 3D ship is docked in the world and the bay camera
+            // frames it in this centre gap, like the original cRBay screen.
 
             // Same stacking as the original game camera: equipped panel first, then the
             // description pane on top of it (they overlap between y = 229 and y = 244).

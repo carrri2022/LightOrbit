@@ -39,7 +39,7 @@ namespace DarkOrbitPort.Core
         public float Shake;
         public Vector3 MouseWorld;
         public Vector3 SpawnPoint;
-        public float RespawnHeading = 180f;
+        public float RespawnHeading = 0f;
 
         public readonly List<EnemyAI> Enemies = new List<EnemyAI>();
         public BossController Boss;
@@ -101,6 +101,9 @@ namespace DarkOrbitPort.Core
         private int _pendingLevel;
         private int _transitionStage;
         private string _loadImage = "";
+        private LoadScreenDef _loadScreen;
+        private bool _saveAfterTransition;
+        private bool _levelLoadPending;
         private float _bossGuardCd;
         private float _resourceSoundCd;
         private float _delayedTimer;
@@ -110,7 +113,9 @@ namespace DarkOrbitPort.Core
         public int GateCount;
         private float _smokeTimer;
         public string LoadImage => _loadImage;
+        public LoadScreenDef LoadScreen => _loadScreen;
         public float TransitionTimer => _pendingLevelTimer;
+        public bool TransitionWaiting => _transitionStage >= 1;
 
         // Teleporter warp sequence (TSCRIPTEDSEQUENCE tunnel: rings + phase field + fade).
         public float WarpFade { get; private set; }
@@ -252,7 +257,7 @@ namespace DarkOrbitPort.Core
                 case -3:
                     MenuUi.Open(MenuScreen.Controls); _smokeTimer = 0.2f; _smokeStep = -4; break;
                 case -4:
-                    StartNewGame(1); _smokeTimer = 0.5f; _smokeStep = 0; break;
+                    StartNewGame(1, true); _smokeTimer = 0.5f; _smokeStep = 0; break;
                 case 0:
                     GD.Print($"[Smoke] step0 state={State} level={LevelIndex} map={Map.MapName} enemies={Enemies.Count} pickups={Pickups.Count} resources={Resources.Count} triggers={Triggers.Count} bays={Bays.Count}");
                     GD.Print("[Smoke] skipped object descs: " + string.Join(", ", DiagText()));
@@ -428,7 +433,7 @@ namespace DarkOrbitPort.Core
         {
             float dt = Mathf.Min((float)delta, 0.05f);
             Controls.Update();
-            if (Player != null) UpdateMouseWorld();
+            if (Player != null) { Audio.ListenerPos = Player.Pos; UpdateMouseWorld(); }
             if (_smoke) UpdateSmoke(dt);
 
             switch (State)
@@ -729,16 +734,33 @@ namespace DarkOrbitPort.Core
             Player.RecomputeStats(this, true);
         }
 
-        public void StartNewGame(int difficulty)
+        public void StartNewGame(int difficulty, bool skipLoadScreen = false)
         {
             ResetNewGameDefaults();
             DifficultyIndex = Mathf.Clamp(difficulty, 0, 3);
             MenuUi.Close();
-            LoadLevel(1);
-            State = GameState.Playing;
+            if (skipLoadScreen)
+            {
+                LoadLevel(1);
+                State = GameState.Playing;
+                _zoom = 1f;
+                _camSnap = true;
+                SaveGame();
+                return;
+            }
+            // Original newGame/loadGame(10): first load shows orbit.cfg loadscreen
+            // "-1to1" (intro story) before the first level plays.
+            Audio.StopAmbient();
+            _loadScreen = Scripts.LoadScreen(-1, 1);
+            _loadImage = _loadScreen != null ? _loadScreen.Key : "-1to1";
+            _pendingLevel = 1;
+            _pendingLevelTimer = 4.6f;
+            _transitionStage = 0;
+            _levelLoadPending = true;
+            _saveAfterTransition = true;
             _zoom = 1f;
             _camSnap = true;
-            SaveGame();
+            State = GameState.Transition;
         }
 
         public void RestartLevel()
@@ -766,13 +788,13 @@ namespace DarkOrbitPort.Core
             WorldRoot.AddChild(TerrainBuilder.Build(Map));
             ApplyEnvironment();
 
-            // spawn point
+            // spawn point (original map Player object: heading 0 faces +Z/up the map)
             SpawnPoint = new Vector3(Map.WorldWidth * 0.5f, Map.PlayHeight, Map.WorldHeight * 0.5f);
-            RespawnHeading = 180f;
+            RespawnHeading = 0f;
             if (Map.PlayerStart != null)
             {
                 SpawnPoint = new Vector3(Map.PlayerStart.Position.X, Map.PlayHeight, Map.PlayerStart.Position.Z);
-                if (MathF.Abs(Map.PlayerStart.Rotation.Y) > 0.01f) RespawnHeading = Map.PlayerStart.Rotation.Y;
+                RespawnHeading = Map.PlayerStart.Rotation.Y;
             }
             Player.RespawnPoint = SpawnPoint;
             Player.RespawnHeading = RespawnHeading;
@@ -868,15 +890,16 @@ namespace DarkOrbitPort.Core
                 env.FogDensity = 1f;
                 env.FogLightEnergy = 1f;
             }
-            // The original ice world is dark away from the player's ship lights: keep
+            // The first (ice) level is dark away from the player's ship lights: keep
             // ambient very low and let the ship headlight and bay lights reveal the
-            // ground and nearby objects.  Distant enemies stay hidden in the dark.
+            // ground and nearby objects.  Other non-fog levels keep the normal light.
+            bool darkLevel = !fog && LevelIndex == 1;
             env.AmbientLightColor = new Color(0.36f, 0.44f, 0.66f);
-            env.AmbientLightEnergy = fog ? 0.42f : 0.34f;
+            env.AmbientLightEnergy = fog ? 0.34f : (darkLevel ? 0.06f : 0.34f);
             if (KeyLight != null)
             {
                 KeyLight.LightColor = new Color(0.8f, 0.86f, 1f);
-                KeyLight.LightEnergy = fog ? 0.2f : 0.12f;
+                KeyLight.LightEnergy = fog ? 0.14f : (darkLevel ? 0.025f : 0.12f);
             }
         }
 
@@ -1329,20 +1352,20 @@ namespace DarkOrbitPort.Core
             }
             int from = LevelIndex;
             // Original orbit.cfg loadscreen keys: 1to2, 2to1, 2to3, 2to4, 2to5, 3to2, 4to2.
-            string img = from + "to" + target;
-            if (from == 5) img = "2to5";
-            _loadImage = img;
+            _loadScreen = Scripts.LoadScreen(from, target);
+            _loadImage = _loadScreen != null ? _loadScreen.Key : from + "to" + target;
             _pendingLevel = target;
-            // Original load screens show a story caption; keep it long enough to read.
             _pendingLevelTimer = 4.6f;
             _transitionStage = 0;
+            _levelLoadPending = true;
+            _saveAfterTransition = false;
             State = GameState.Transition;
         }
 
         /// <summary>Drives the new auto-dock and teleporter warp loops deterministically in smoke.</summary>
         private void SmokeFlowChecks()
         {
-            StartNewGame(1);
+            StartNewGame(1, true);
             State = GameState.Playing;
             if (Bays.Count > 0)
             {
@@ -1421,36 +1444,53 @@ namespace DarkOrbitPort.Core
                 localTp = State == GameState.Playing && localDist < 1.5f;
             }
             GD.Print($"[Smoke] original assets: meshes={meshesOk} gates={GateCount} musicFiles={musicFiles} musicTrigger={musicBefore}->{musicAfter} localTeleport={localTp} dist={localDist:0.0}");
+            var lsIntro = Scripts.LoadScreen(-1, 1);
+            var ls12 = Scripts.LoadScreen(1, 2);
+            GD.Print($"[Smoke] loadscreens: intro={lsIntro.Key} pic={lsIntro.Pic} texts={lsIntro.Texts.Count} dot={lsIntro.HasDot} first={(lsIntro.Texts.Count > 0 ? lsIntro.Texts[0].Text.Length : 0)} | 1to2={ls12.Key} pic={ls12.Pic} texts={ls12.Texts.Count} dot={ls12.HasDot} dot2=({ls12.X2:0},{ls12.Y2:0})");
             StartTeleport(2);
             int wf = 0;
             while (State == GameState.Warp && wf++ < 200) UpdateWarp(1f / 60f);
             GD.Print($"[Smoke] warp flow: state={State} frames={wf} loadImage={LoadImage} fade={WarpFade:0.0}");
             int tf = 0;
-            while (State == GameState.Transition && tf++ < 500) UpdateTransition(1f / 60f);
+            while (State == GameState.Transition && tf++ < 500) UpdateTransition(1f / 60f, true);
             GD.Print($"[Smoke] warp end: state={State} level={LevelIndex} map={Map.MapName} frames={tf}");
+            // New-game intro load screen (-1to1): loads level 1, then waits on the prompt.
+            StartNewGame(1);
+            int inf = 0;
+            while (!TransitionWaiting && State == GameState.Transition && inf++ < 500) UpdateTransition(1f / 60f);
+            bool introWaiting = State == GameState.Transition && TransitionWaiting && LoadScreen != null && LoadScreen.Key == "-1to1" && Map != null && Level != null && Level.MapName == "ice";
+            bool introText = LoadScreen != null && LoadScreen.Texts.Count == 2 && LoadScreen.Texts[0].Text.Length > 600;
+            UpdateTransition(1f / 60f, true);
+            GD.Print($"[Smoke] intro loadscreen: waiting={introWaiting} texts={introText} frames={inf} endState={State} level={LevelIndex} map={(Map != null ? Map.MapName : "null")} levelMap={(Level != null ? Level.MapName : "null")}");
         }
 
-        private void UpdateTransition(float dt)
+        private void UpdateTransition(float dt, bool autoAdvance = false)
         {
-            // The advance-text key or a click skips the load screen after a short moment.
-            if (_pendingLevelTimer < 4.2f && _pendingLevelTimer > 0.6f &&
-                (Controls.JustPressed(Controls.AdvanceText) || Controls.UiLeftClicked))
+            bool advance = autoAdvance || Controls.JustPressed(Controls.AdvanceText) || Controls.UiLeftClicked;
+            if (_transitionStage == 0)
             {
-                _pendingLevelTimer = 0.5f;
-                if (_transitionStage == 0) _pendingLevelTimer = 2.0f;
+                // Advance during loading: speed up the bar, then keep the story screen
+                // until the player presses the continue key (TSCRIPTEDSEQUENCE prompt).
+                if (advance && _pendingLevelTimer > 0.1f) _pendingLevelTimer = 0.05f;
+                _pendingLevelTimer -= dt;
+                if (_pendingLevelTimer <= 2.0f && _levelLoadPending)
+                {
+                    int from = LevelIndex;
+                    LoadLevel(_pendingLevel);
+                    _levelLoadPending = false;
+                    GD.Print($"[DarkOrbit] Transition {from} -> {LevelIndex}");
+                }
+                if (_pendingLevelTimer <= 0f)
+                {
+                    _pendingLevelTimer = 0f;
+                    _transitionStage = 1;
+                }
             }
-            _pendingLevelTimer -= dt;
-            if (_transitionStage == 0 && _pendingLevelTimer <= 2.0f)
-            {
-                _transitionStage = 1;
-                int from = LevelIndex;
-                LoadLevel(_pendingLevel);
-                GD.Print($"[DarkOrbit] Transition {from} -> {LevelIndex}");
-            }
-            if (_pendingLevelTimer <= 0f)
+            else if (advance)
             {
                 State = GameState.Playing;
                 _camSnap = true;
+                if (_saveAfterTransition) { _saveAfterTransition = false; SaveGame(); }
             }
         }
 
@@ -2433,12 +2473,12 @@ namespace DarkOrbitPort.Core
             float missingShield = Mathf.Max(0f, Player.MaxShield - Player.Shield);
             LastRepairCost = 0f; // repairs are free at the bay, like the original station dock
             Player.RecomputeStats(this, true);
-            // Original repairBay: XZ pulled to the bay object + shipBayPosOffset, final
-            // parked height snapped to the map play height (25 on ice).
+            // Original repairBay.suckin: ship position = bay map position + shipBayPosOffset
+            // (ice bay at y18 -> docked ship at y23, its pad surface).
             Player.Pos = new Vector3(
                 bay.Pos.X + bay.ShipPosOffset.X,
-                Map.PlayHeight,
-                bay.Pos.Z + bay.ShipPosOffset.Z + 0.01f);
+                bay.Pos.Y + bay.ShipPosOffset.Y,
+                bay.Pos.Z + bay.ShipPosOffset.Z);
             Player.Heading = bay.BayRotation;
             Player.SyncDesiredHeading();
             UpdateCatwalkVisibility();
@@ -2822,8 +2862,8 @@ namespace DarkOrbitPort.Core
                 }
             }
             string s1 = e.Def != null ? e.Def.Sound("die") : null;
-            if (!string.IsNullOrEmpty(s1)) Audio.PlayAt(s1, e.Pos, Player.Pos, 0.5f, 0.04f);
-            Audio.PlayAt(ExplosionSounds[(int)(GD.Randf() * ExplosionSounds.Length) % ExplosionSounds.Length], e.Pos, Player.Pos, 0.45f, 0.05f);
+            if (!string.IsNullOrEmpty(s1)) Audio.PlayAt(s1, e.Pos, Player.Pos, 1f, 0f);
+            Audio.PlayAt(ExplosionSounds[(int)(GD.Randf() * ExplosionSounds.Length) % ExplosionSounds.Length], e.Pos, Player.Pos, 1f, 0f);
         }
 
         private void SpawnEnemyDrop(string name, Vector3 pos)

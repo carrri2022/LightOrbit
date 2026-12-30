@@ -51,7 +51,7 @@ namespace DarkOrbitPort.Entities
         public float CargoCapacity => BaseCargo + CargoBonus;
         public int SecondaryIdx;
         public Vector3 RespawnPoint;
-        public float RespawnHeading = 180f;
+        public float RespawnHeading = 0f;
         public bool IsDead;
         public float DeathTimer;
 
@@ -148,18 +148,20 @@ namespace DarkOrbitPort.Entities
         {
             if (_shipLight != null) return;
             // Original player.java shipLight: spot light at (0,5,5), umbra 50, penumbra 110,
-            // range 100, pointing forward; reveal the dark terrain around the ship.
+            // range 100, at constant 1 + linear 0.05 attenuation, pitched 10 degrees down.
+            // Godot units differ: use a strong wide headlight with a shorter visible range
+            // so the terrain directly ahead of the ship is lit while distance stays dark.
             _shipLight = new SpotLight3D
             {
                 Name = "ShipLight",
                 Position = new Vector3(0f, 5f, 5f),
-                RotationDegrees = new Vector3(-35f, 180f, 0f),
-                LightColor = new Color(0.86f, 0.93f, 1f),
-                LightEnergy = 2.6f,
-                SpotRange = 120f,
-                SpotAngle = 55f,
-                SpotAngleAttenuation = 1.0f,
-                SpotAttenuation = 0.85f,
+                RotationDegrees = new Vector3(-12f, 180f, 0f),
+                LightColor = new Color(0.93f, 0.96f, 1f),
+                LightEnergy = 6.0f,
+                SpotRange = 72f,
+                SpotAngle = 58f,
+                SpotAngleAttenuation = 0.6f,
+                SpotAttenuation = 1.4f,
                 ShadowEnabled = false,
             };
             AddChild(_shipLight);
@@ -168,10 +170,10 @@ namespace DarkOrbitPort.Entities
             {
                 Name = "ShipPointLight",
                 Position = new Vector3(0f, 4f, 0f),
-                LightColor = new Color(0.85f, 0.92f, 1f),
-                LightEnergy = 1.25f,
-                OmniRange = 18f,
-                OmniAttenuation = 1.1f,
+                LightColor = new Color(0.9f, 0.94f, 1f),
+                LightEnergy = 1.5f,
+                OmniRange = 24f,
+                OmniAttenuation = 0.9f,
                 ShadowEnabled = false,
             };
             AddChild(_shipPointLight);
@@ -343,8 +345,9 @@ namespace DarkOrbitPort.Entities
             float strafeIn = (c.IsDown(Controls.StrafeRight) ? 1f : 0f) - (c.IsDown(Controls.StrafeLeft) ? 1f : 0f);
             if (strafeIn != 0f)
             {
+                // Camera sits behind the ship facing +Z at heading 0, so screen right is -X.
                 float r = Mathf.DegToRad(Heading);
-                Vector3 right = new Vector3(Mathf.Cos(r), 0f, -Mathf.Sin(r));
+                Vector3 right = new Vector3(-Mathf.Cos(r), 0f, Mathf.Sin(r));
                 Velocity += right * strafeIn * StrafeVel * MassAdj * 3.0f * dt;
                 if (Mana > 0f) Mana = Mathf.Max(0f, Mana - dt * ManaRecharge * 0.3f);
             }
