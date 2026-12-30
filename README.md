@@ -200,6 +200,13 @@ Notes on formats:
   icons, pickups (keys, canisters, power cells, ship/engine blueprints, the
   abandoned processor wreck), the ground resource pile / crystal models, the
   hull 602-604 ship pickup meshes and the repair bay parts.
+- Enemy skins are the exact original ones from each enemy's `.wsad` actor
+  definition (e.g. `IFighter` -> `EFighter_pink`, `IHider2` -> `EHider_green`,
+  `ITurret3` -> `ETurret_red`, `MiniBonker` -> `EBonker_yellow`).
+- The Repair Bay screen uses the original `art/inv/composite.wpg` sprite sheet:
+  the `baybmps.dat` sprite rectangles, the `bayconfig.dat` hull slot layouts and
+  the original 800x600 control positions (tabs, inventory list with quantities
+  and item badges, equipped hull diagram, description pane, Build/Reclaim, Exit).
 - Terrain is baked with the original renderer algorithm: each 64x64 map cell
   is blended from its four corner brushes with the 4x4 alpha masks (lowest
   brush first, `(src*a + out*(256-a))/256`), packed into 8x8-tile 512x512
@@ -256,10 +263,13 @@ Notes on formats:
   original flags when the script defines them.
 - Terrain contact slows the ship and pushes it back instead of killing it.
 - MIDI music is not converted; only WAV sound effects and ambience loops play.
-- The in-flight HUD now uses the original artwork, fonts and layout, but the
-  Repair Bay screen and the menus (title, difficulty, pause, load, controls,
-  victory) are still custom-drawn layouts; they use the original item icons and
-  textures, not the full original `art/inv/composite.wpg` bay interface.
+- The in-flight HUD and the Repair Bay screen now use the original artwork and
+  layout (bay pieces from `composite.wpg`, positions from the `rbay` classes).
+  The menus (title, difficulty, pause, load, controls, victory) are still
+  custom-drawn layouts with the original textures.
+- The Repair Bay equips items by selecting an owned item and clicking a slot on
+  the ship diagram (the original drags it there); the Reclaim button is shown
+  but selling is not implemented.
   Enemy, boss, projectile and `.wssc` building models are still procedural (see
   above).
 

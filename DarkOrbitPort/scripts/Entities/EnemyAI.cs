@@ -164,28 +164,54 @@ namespace DarkOrbitPort.Entities
             ApplyTransform();
         }
 
+        private string SkinFor(string defName, EnemyKind kind)
+        {
+            string n = defName ?? "";
+            switch (n)
+            {
+                case "IFighter": return "models/EFighter_pink";
+                case "IFighter2": return "models/EFighter_yellow";
+                case "IFighter3":
+                case "Fighterfusion": return "models/EFighter_purp";
+                case "IFighter4":
+                case "superfighter": return "models/EFighter_white";
+                case "IHider": return "models/EHider_64";
+                case "IHiderb":
+                case "IHider2": return "models/EHider_green";
+                case "IHider3": return "models/EHider_red";
+                case "IHider4": return "models/EHider_trans";
+                case "L3HiderBoss": return "models/EHider_stripe";
+                case "IBonker": return "models/EBonker_blue";
+                case "IBonker2": return "models/EBonker_banded";
+                case "IBonker3": return "models/EBonker_red";
+                case "IBonker4":
+                case "L4BonkerBoss":
+                case "MiniBonker": return "models/EBonker_yellow";
+                case "ITurret": return "models/ETurret_64";
+                case "ITurret2": return "models/ETurret_green";
+                case "ITurret3": return "models/ETurret_red";
+                case "ITurret4": return "models/ETurret_trans";
+            }
+            return kind switch
+            {
+                EnemyKind.Fighter => "models/EFighter_pink",
+                EnemyKind.Bonker => "models/EBonker_blue",
+                EnemyKind.Hider => "models/EHider_64",
+                _ => "models/ETurret_64",
+            };
+        }
+
         private void BuildVisual(GameManager gm)
         {
             _vis = new Node3D { Name = "Visual" };
             AddChild(_vis);
             float s = Radius / 4f;
 
-            string skinRel = Kind switch
-            {
-                EnemyKind.Fighter => Tier switch { 1 => "models/EFighter_yellow", 2 => "models/EFighter_white", 3 => "models/EFighter_purp", _ => "models/EFighter_pink" },
-                EnemyKind.Bonker => Desc == "MiniBonker" ? "models/EBonker_banded" : Tier switch { 1 => "models/EBonker_blue", 2 => "models/EBonker_red", 3 => "models/EBonker_yellow", _ => "models/EBonker_banded" },
-                EnemyKind.Hider => Desc == "L3HiderBoss" ? "models/EHider_trans" : Tier switch { 1 => "models/EHider_64", 2 => "models/EHider_stripe", 3 => "models/EHider_green", _ => "models/EHider_red" },
-                _ => Tier switch { 1 => "models/ETurret_64", 2 => "models/ETurret_red", 3 => "models/ETurret_green", _ => "models/ETurret_trans" },
-            };
+            // Exact original skin for each enemy descriptor, from the ActorDef of the .wsad named
+            // as its Model in objects.cfg (e.g. IFighter -> Icefighter.wsad -> EFighter_pink).
+            string skinRel = SkinFor(Def != null ? Def.Name : Desc, Kind);
             Texture2D skin = Assets.Texture(skinRel);
-            Color hue = Kind switch
-            {
-                EnemyKind.Fighter => new Color(1f, 0.85f, 0.55f),
-                EnemyKind.Bonker => new Color(1f, 0.6f, 0.5f),
-                EnemyKind.Hider => new Color(0.95f, 0.6f, 1f),
-                _ => new Color(1f, 0.75f, 0.5f),
-            };
-            var mBody = Models.Mat(skin, hue, 0.55f);
+            var mBody = Models.Mat(skin, Colors.White, 0.55f);
             var mDark = Models.Mat(skin, new Color(0.35f, 0.3f, 0.35f), 0.7f);
             var mEye = Models.Flat(new Color(1f, 0.2f, 0.15f), true);
             var mGlow = Models.Flat(Kind == EnemyKind.Hider ? new Color(0.75f, 0.5f, 1f) : new Color(1f, 0.55f, 0.2f), true);

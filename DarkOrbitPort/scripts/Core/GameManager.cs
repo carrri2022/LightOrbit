@@ -1920,6 +1920,13 @@ namespace DarkOrbitPort.Core
             if (idx < 0 || idx > 2) return false;
             var item = Items.Get(itemId);
             if (item == null || !item.IsSecondary || !IsOwned(itemId)) return false;
+            if (Player.Secondary[idx].ItemId == itemId)
+            {
+                Player.SecondaryIdx = idx;
+                Audio.Play("sounds/bay/beep3", 0.5f);
+                BaySay(item.Name + " is already in secondary slot " + (idx + 1) + ".");
+                return true;
+            }
             for (int i = 0; i < 3; i++)
             {
                 if (i != idx && Player.Secondary[i].ItemId == itemId)
