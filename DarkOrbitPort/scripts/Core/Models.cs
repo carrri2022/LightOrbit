@@ -48,8 +48,39 @@ namespace DarkOrbitPort.Core
             }
             if (low == "cyanlight")
             {
-                var m = Mat(tex, Colors.White, 0.3f, true, true, true, false, false, new Color(0.25f, 0.85f, 1f));
+                // Glowing teal energy doorway panels on BaseAlpha.
+                var m = Mat(tex, Colors.White, 0.4f, true, true, true, false, false, new Color(0.10f, 1f, 0.86f));
                 m.BlendMode = BaseMaterial3D.BlendModeEnum.Add;
+                return m;
+            }
+            if (low == "yellow")
+            {
+                // Bright glowing yellow/orange reactor floor grates.
+                var m = Mat(tex, new Color(1f, 0.86f, 0.62f), 0.95f, false, false, true);
+                m.Metallic = 0.2f;
+                m.Roughness = 0.5f;
+                m.EmissionEnabled = true;
+                m.Emission = new Color(1f, 0.50f, 0.12f);
+                m.EmissionEnergyMultiplier = 2.4f;
+                return m;
+            }
+            if (low == "tech_blue")
+            {
+                // Blue glowing energy rings of the ModTransporter chamber.
+                var m = Mat(tex, new Color(0.52f, 0.78f, 1f), 0.85f, false, false, true);
+                m.Metallic = 0.45f;
+                m.Roughness = 0.35f;
+                m.EmissionEnabled = true;
+                m.Emission = new Color(0.12f, 0.46f, 1f);
+                m.EmissionEnergyMultiplier = 1.35f;
+                return m;
+            }
+            if (low == "paintb3")
+            {
+                var m = Mat(tex, new Color(0.42f, 0.66f, 1f), 0.8f, false, false, true);
+                m.EmissionEnabled = true;
+                m.Emission = new Color(0.10f, 0.35f, 0.9f);
+                m.EmissionEnergyMultiplier = 0.5f;
                 return m;
             }
             if (low == "zapper")
@@ -67,17 +98,21 @@ namespace DarkOrbitPort.Core
             // inward-facing corridor walls never vanish.
             Color tint = low switch
             {
+                // BaseAlpha dark-green ribbed steel walls / hull plating.
+                "catwalk" => new Color(0.40f, 0.60f, 0.47f),
+                "wallx" => new Color(0.38f, 0.58f, 0.45f),
+                "stonejade" => new Color(0.42f, 0.66f, 0.50f),
+                "crate" => new Color(0.66f, 0.74f, 0.68f),
+                "gdoor" => new Color(0.72f, 0.80f, 0.76f),
                 "panel_128" => new Color(0.55f, 0.62f, 0.78f),
-                "catwalk" => new Color(0.5f, 0.58f, 0.75f),
                 "dam2" => new Color(0.68f, 0.72f, 0.8f),
-                "gdoor" => new Color(0.85f, 0.85f, 0.82f),
-                "tech_blue" => new Color(0.72f, 0.78f, 0.9f),
+                "paintB3" => new Color(0.42f, 0.66f, 1f),
                 "pad" => new Color(0.72f, 0.76f, 0.88f),
                 _ => new Color(0.75f, 0.8f, 0.92f),
             };
             var mat = Mat(tex, tint, 0.78f, false, false, true);
-            mat.Metallic = 0.12f;
-            mat.Roughness = 0.82f;
+            mat.Metallic = (low == "catwalk" || low == "wallx" || low == "stonejade") ? 0.32f : 0.12f;
+            mat.Roughness = (low == "catwalk" || low == "wallx" || low == "stonejade") ? 0.58f : 0.82f;
             return mat;
         }
 

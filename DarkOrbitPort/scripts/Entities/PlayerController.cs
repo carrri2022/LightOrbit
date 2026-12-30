@@ -159,12 +159,12 @@ namespace DarkOrbitPort.Entities
                 Name = "ShipLight",
                 Position = new Vector3(0f, 5f, 4f),
                 RotationDegrees = new Vector3(-14f, 180f, 0f),
-                LightColor = new Color(0.96f, 0.98f, 1f),
-                LightEnergy = 4.2f,
-                SpotRange = 110f,
-                SpotAngle = 58f,
-                SpotAngleAttenuation = 0.45f,
-                SpotAttenuation = 0.75f,
+                LightColor = new Color(0.80f, 0.92f, 1f),
+                LightEnergy = 7.5f,
+                SpotRange = 150f,
+                SpotAngle = 62f,
+                SpotAngleAttenuation = 0.42f,
+                SpotAttenuation = 0.55f,
                 ShadowEnabled = false,
             };
             AddChild(_shipLight);
@@ -172,9 +172,9 @@ namespace DarkOrbitPort.Entities
             {
                 Name = "ShipPointLight",
                 Position = new Vector3(0f, 4f, 0f),
-                LightColor = new Color(0.95f, 0.97f, 1f),
-                LightEnergy = 2.2f,
-                OmniRange = 52f,
+                LightColor = new Color(0.80f, 0.92f, 1f),
+                LightEnergy = 3.4f,
+                OmniRange = 64f,
                 OmniAttenuation = 1.0f,
                 ShadowEnabled = false,
             };
@@ -403,17 +403,19 @@ namespace DarkOrbitPort.Entities
                 // Camera sits behind the ship facing +Z at heading 0, so screen right is -X.
                 float r = Mathf.DegToRad(Heading);
                 Vector3 right = new Vector3(-Mathf.Cos(r), 0f, Mathf.Sin(r));
-                Velocity += right * strafeIn * StrafeVel * MassAdj * 3.0f * dt;
+                // player.java strafe(): velVector += strafeVec * e_strafeVel * massAdjust * tick
+                // (keyboard strafe is not scaled by any controller sensitivity/curve).
+                Velocity += right * strafeIn * StrafeVel * MassAdj * dt;
                 if (Mana > 0f) Mana = Mathf.Max(0f, Mana - dt * ManaRecharge * 0.3f * MathF.Abs(strafeIn));
             }
-            float vlen = Velocity.Length();
-            if (vlen > 0.001f)
+            else
             {
-                float drag = MathF.Abs(strafeIn) > 0.001f ? 1.5f : 3.2f;
-                Velocity = Velocity.MoveToward(Vector3.Zero, (vlen * drag * MassAdj + StrafeVel * 0.3f) * dt);
+                float dv = Velocity.Length();
+                if (dv > 0.001f)
+                    Velocity = Velocity.MoveToward(Vector3.Zero, (dv * 3.2f * MassAdj + StrafeVel * 0.3f) * dt);
             }
             float maxStrafe = Mathf.Max(45f, MaxVel * 1.5f);
-            vlen = Velocity.Length();
+            float vlen = Velocity.Length();
             if (vlen > maxStrafe) Velocity = Velocity * (maxStrafe / vlen);
 
             float tFloat = MassAdj * TurnVel * dt;

@@ -79,24 +79,48 @@ namespace DarkOrbitPort.Terrain
 
         public static float HScale(float maxHeight, float minHeight) => 255f / (maxHeight - minHeight);
 
+        // TMAPDEF.formPatch() places source height row i4+ps-i7 at local z = ps-i7, i.e.
+        // each patch is reversed along Z compared with the raw file row order.  These
+        // helpers map a world vertex row / tile cell row to the stored source row.
+        public int SrcVertexRow(int gz)
+        {
+            int ps = Math.Max(1, PatchSize);
+            gz = Math.Clamp(gz, 0, Math.Max(0, VertsHigh - 1));
+            int p = Math.Min(gz / ps, Math.Max(0, MapHeight - 1));
+            int local = gz - p * ps;
+            int src = p * ps + (ps - local);
+            return Math.Clamp(src, 0, Math.Max(0, VertsHigh - 1));
+        }
+
+        public int SrcCellRow(int fz)
+        {
+            int ps = Math.Max(1, PatchSize);
+            fz = Math.Clamp(fz, 0, Math.Max(0, TilesHigh - 1));
+            int p = Math.Min(fz / ps, Math.Max(0, MapHeight - 1));
+            int local = fz - p * ps;
+            int src = p * ps + (ps - 1 - local);
+            return Math.Clamp(src, 0, Math.Max(0, TilesHigh - 1));
+        }
+
         /// <summary>Returns the terrain height at (x,z) or -9999 when outside / hidden (port of TMAPDEF.GetHeight).</summary>
         public float GetHeight(float x, float z)
         {
             if (x < 0f || x > WorldWidth || z < 0f || z > WorldHeight || Tiles.Length == 0) return -9999f;
             float fx = MathF.Floor(x / FaceWidth);
             float fz = MathF.Floor(z / FaceWidth);
-            int tidx = (int)fx + (int)fz * TilesWide;
+            int tidx = (int)fx + SrcCellRow((int)fz) * TilesWide;
             if (tidx < 0 || tidx >= Tiles.Length) return -9999f;
-            int vidx = (int)(fx + fz * VertsWide);
+            int vidxTop = (int)fx + SrcVertexRow((int)fz + 1) * VertsWide;
+            int vidxBot = (int)fx + SrcVertexRow((int)fz) * VertsWide;
             ushort tileId = Tiles[tidx];
             if (tileId == 0xFFFF) return -9999f;
             float offX = (x / FaceWidth) - fx;
             float offZ = 1f - ((z / FaceWidth) - fz);
-            if (vidx < 0 || vidx + VertsWide + 1 >= Heights.Length) return -9999f;
-            float topLeft = Heights[vidx + VertsWide];
-            float topRight = Heights[vidx + 1 + VertsWide];
-            float bottomLeft = Heights[vidx];
-            float bottomRight = Heights[vidx + 1];
+            if (vidxBot < 0 || vidxTop + 1 >= Heights.Length || vidxBot + 1 >= Heights.Length) return -9999f;
+            float topLeft = Heights[vidxTop];
+            float topRight = Heights[vidxTop + 1];
+            float bottomLeft = Heights[vidxBot];
+            float bottomRight = Heights[vidxBot + 1];
             float h;
             if (offX < offZ)
             {

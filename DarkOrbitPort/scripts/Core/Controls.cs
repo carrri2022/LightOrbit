@@ -305,7 +305,15 @@ namespace DarkOrbitPort.Core
                 for (int b = 0; b < 24 && !active; b++)
                     if (Input.IsJoyButtonPressed(d, (JoyButton)b)) active = true;
                 for (int a = 0; a < 12 && !active; a++)
-                    if (MathF.Abs(Input.GetJoyAxis(d, (JoyAxis)a)) > 0.18f) active = true;
+                {
+                    float v = Input.GetJoyAxis(d, (JoyAxis)a);
+                    // Triggers rest at -1 on some pads; only a real pull (positive > deadzone) is activity.
+                    if (a == (int)JoyAxis.TriggerLeft || a == (int)JoyAxis.TriggerRight)
+                    {
+                        if (v > 0.18f) active = true;
+                    }
+                    else if (MathF.Abs(v) > 0.18f) active = true;
+                }
                 if (active)
                 {
                     ActiveDevice = ActiveInputDevice.Joypad;
@@ -331,8 +339,11 @@ namespace DarkOrbitPort.Core
             }
             else if (@event is InputEventJoypadMotion jm)
             {
-                // Ignore tiny resting drift; a real stick/trigger push immediately activates joypad.
-                if (MathF.Abs(jm.AxisValue) > 0.18f || jm.Axis == JoyAxis.TriggerLeft || jm.Axis == JoyAxis.TriggerRight)
+                // Ignore tiny drift and triggers resting at -1: only a real push past the
+                // deadzone activates the joypad, otherwise keyboard/mouse would be locked out.
+                bool trigger = jm.Axis == JoyAxis.TriggerLeft || jm.Axis == JoyAxis.TriggerRight;
+                bool pushed = trigger ? jm.AxisValue > 0.18f : MathF.Abs(jm.AxisValue) > 0.18f;
+                if (pushed)
                 {
                     ActiveDevice = ActiveInputDevice.Joypad;
                     if (jm.Device >= 0) { _preferredDevice = jm.Device; DeviceIndex = jm.Device; }

@@ -99,7 +99,7 @@ namespace DarkOrbitPort.Core
         private Vector3 _dockFromPos;
         private float _dockFromHeading;
         private const float DockAnimTime = 0.8f;
-        private Vector3 _camBase = new Vector3(-27f, 70f, -40f);
+        private Vector3 _camBase = new Vector3(-18.9f, 49f, -28f);
         private Vector3 _camLook;
         private bool _camLookInit;
         private float _zoom = 1f;
@@ -910,8 +910,10 @@ namespace DarkOrbitPort.Core
             ClearLevel();
             Map = MapLoader.Load("res://assets/data/maps/" + Level.MapName + ".dat");
             Hud?.ResetMinimap();
-            _camBase = new Vector3(Level.Cam[0], Level.Cam[1], Level.Cam[2]);
-            if (_camBase.Length() < 5f) _camBase = new Vector3(-27f, 70f, -40f);
+            // camControl.java default is (-27,70,-40); lower the rig ~30% so the ship,
+            // transporter rings and base corridors fill the screen like the 2001 original.
+            _camBase = new Vector3(Level.Cam[0], Level.Cam[1], Level.Cam[2]) * 0.7f;
+            if (_camBase.Length() < 5f) _camBase = new Vector3(-18.9f, 49f, -28f);
 
             WorldRoot.AddChild(TerrainBuilder.Build(Map));
             ApplyEnvironment();
@@ -1206,6 +1208,31 @@ namespace DarkOrbitPort.Core
                             OmniRange = 110f, OmniAttenuation = 1.0f, ShadowEnabled = false,
                         };
                         bnode.AddChild(facadeLight);
+                        // Small local wall lights restore the dark industrial base interior
+                        // without washing out the whole sector.
+                        var wallLights = new (Vector3 pos, Color col, float energy, float range)[]
+                        {
+                            (new Vector3(-34f, 8f, -30f), new Color(0.80f, 0.92f, 1f), 1.35f, 72f),
+                            (new Vector3(108f, 8f, -30f), new Color(0.80f, 0.92f, 1f), 1.35f, 72f),
+                            (new Vector3(-34f, 10f, 58f), new Color(0.80f, 0.92f, 1f), 1.25f, 70f),
+                            (new Vector3(116f, 10f, 58f), new Color(0.80f, 0.92f, 1f), 1.25f, 70f),
+                            (new Vector3(72f, 11f, -36f), new Color(0.18f, 0.95f, 0.84f), 2.0f, 46f),
+                            (new Vector3(22f, 12f, 12f), new Color(0.20f, 0.95f, 0.86f), 1.5f, 38f),
+                        };
+                        int li = 0;
+                        foreach (var wl in wallLights)
+                        {
+                            bnode.AddChild(new OmniLight3D
+                            {
+                                Name = "BaseAlphaWallLight" + (li++),
+                                Position = wl.pos,
+                                LightColor = wl.col,
+                                LightEnergy = wl.energy,
+                                OmniRange = wl.range,
+                                OmniAttenuation = 1.1f,
+                                ShadowEnabled = false,
+                            });
+                        }
                         // Original BaseAlpha actors (radar dishes on the upper structure).
                         var dishMesh = Assets.ObjMesh("buildings/radardish");
                         if (dishMesh != null)
