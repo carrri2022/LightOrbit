@@ -222,7 +222,7 @@ namespace DarkOrbitPort.Core
                 BackgroundColor = Colors.Black,
                 AmbientLightSource = Godot.Environment.AmbientSource.Color,
                 AmbientLightColor = new Color(0.36f, 0.44f, 0.66f),
-                AmbientLightEnergy = 0.34f,
+                AmbientLightEnergy = 0.40f,
                 // Linear keeps the raw original texture and vertex colours of the terrain albedo.
                 TonemapMode = Godot.Environment.ToneMapper.Linear,
             };
@@ -235,7 +235,7 @@ namespace DarkOrbitPort.Core
             {
                 Name = "KeyLight",
                 LightColor = new Color(0.8f, 0.86f, 1f),
-                LightEnergy = 0.12f,
+                LightEnergy = 0.142f,
                 RotationDegrees = new Vector3(-52f, 38f, 0f),
                 ShadowEnabled = true,
                 DirectionalShadowMaxDistance = 220f,
@@ -342,8 +342,31 @@ namespace DarkOrbitPort.Core
                     if (target != null)
                     {
                         float hp0 = target.Hp;
+                        int fx0 = _fx.Count;
                         target.Hit(target.MaxHp + target.MaxShield + 10f, this);
-                        GD.Print($"[Smoke] killed {target.Desc}: hp0={hp0:0} alive={target.Alive} kills={TotalKills} cargo={Player.Cargo:0.0} fighters={KillsFighter} bonkers={KillsBonker} hiders={KillsHider} turrets={KillsTurret}");
+                        int killDebris = 0, killCrystals = 0, killBlasts = 0;
+                        bool debrisDarkMetal = false, debrisFades = true;
+                        for (int fi = fx0; fi < _fx.Count; fi++)
+                        {
+                            var fxItem = _fx[fi];
+                            if (fxItem.Node == null || !IsInstanceValid(fxItem.Node)) continue;
+                            if (fxItem.Sheet) killBlasts++;
+                            else if (fxItem.Crystal) killCrystals++;
+                            else if (fxItem.Tumble && fxItem.Life >= 1.5f)
+                            {
+                                killDebris++;
+                                if (fxItem.Mat is StandardMaterial3D dm)
+                                {
+                                    if (dm.Metallic >= 0.5f && dm.AlbedoColor.R < 0.75f) debrisDarkMetal = true;
+                                    if (dm.Transparency != BaseMaterial3D.TransparencyEnum.Alpha) debrisFades = false;
+                                }
+                                else debrisFades = false;
+                            }
+                        }
+                        bool bodyHidden = !target.Visible && target.VisualHidden;
+                        bool killOk = !target.Alive && bodyHidden && killDebris >= 4 && killCrystals >= 2 && killBlasts >= 2 && debrisDarkMetal && debrisFades;
+                        GD.Print($"[Smoke] killed {target.Desc}: hp0={hp0:0} alive={target.Alive} bodyHidden={bodyHidden} debris={killDebris} debrisDarkMetal={debrisDarkMetal} debrisFades={debrisFades} crystals={killCrystals} blasts={killBlasts} kills={TotalKills} cargo={Player.Cargo:0.0} fighters={KillsFighter} bonkers={KillsBonker} hiders={KillsHider} turrets={KillsTurret} ok={killOk}");
+                        if (!killOk) GD.PrintErr("[Smoke] enemy death hide/debris check failed");
                     }
                     Player.HitFor(Player.MaxHull + Player.MaxShield + 50f, this);
                     GD.Print($"[Smoke] player died={Player.IsDead} deaths={Deaths} countdown={DeathCountdown:0.00}");
@@ -1081,6 +1104,10 @@ namespace DarkOrbitPort.Core
             // global objects first (repair bay in maze/boss, global triggers)
             foreach (var o in Map.GlobalObjects) SpawnMapObject(o, true);
             foreach (var o in Map.Objects) SpawnMapObject(o, false);
+            // Sector 1 (ice) has a RepairBay object but no ModBay map object: add the
+            // complete decoded ModBay shell around the bay so its floor, walls, railings,
+            // lights, arms and roof canopy render at the BaseAlpha repair site.
+            EnsureRepairBayShells();
 
             // send trigger destinations are resolved against the spawn point by name; the local
             // trigger list is complete after spawning.
@@ -1185,16 +1212,17 @@ namespace DarkOrbitPort.Core
             env.FogDensity = 1f;
             env.FogLightEnergy = 1f;
             env.FogSunScatter = 0f;
-            // Original 2001 mood: low cold sky ambient and a dim directional key so deep
-            // craters, canyons and shadows stay dark.  Local ship lights, weapon effects and
-            // station bay lamps reveal nearby terrain and structures.
+            // Original 2001 mood, lifted ~18% from the old 0.11 / 0.12 fill so canyon
+            // snow slopes, craters and station walkways read slightly easier while deep
+            // shadows stay dark.  Local ship lights, weapon effects and station bay lamps
+            // still reveal nearby terrain and structures.
             bool bossFog = LevelIndex == 5;
             env.AmbientLightColor = new Color(0.38f, 0.46f, 0.68f);
-            env.AmbientLightEnergy = bossFog ? 0.20f : 0.11f;
+            env.AmbientLightEnergy = bossFog ? 0.236f : 0.13f;
             if (KeyLight != null)
             {
                 KeyLight.LightColor = new Color(0.8f, 0.86f, 1f);
-                KeyLight.LightEnergy = bossFog ? 0.20f : 0.12f;
+                KeyLight.LightEnergy = bossFog ? 0.236f : 0.142f;
                 KeyLight.RotationDegrees = new Vector3(-52f, 38f, 0f);
             }
         }
@@ -1222,6 +1250,136 @@ namespace DarkOrbitPort.Core
             return true;
         }
 
+        /// <summary>
+        /// Builds the complete decoded ModBay.wssc shell (walls, catwalk, gdoor, DAM2,
+        /// light_64 ring, textured RepairbayFloor pad, panel_128, Railing/grill_64,
+        /// three RepairBayArm actors, local warm/cool lights and the hideable roof
+        /// canopy) at the given world position and rotation.
+        /// </summary>
+        private Node3D SpawnModBayShell(Vector3 bayPos, Vector3 rotDeg, string desc)
+        {
+            var room = Assets.ModelScene("modbay");
+            if (room == null) return null;
+            var bayNode = new Node3D { Name = "ModBay", Position = bayPos, RotationDegrees = rotDeg };
+            bayNode.AddChild(room);
+            // Original roof/canopy proper is hidden only while docked in this bay
+            // so the docked camera keeps a clear view of the ship on the pad.
+            var bayRoof = room.GetNodeOrNull<Node3D>("BayRoofCanopy");
+            if (bayRoof != null) _bayRoofs.Add((bayRoof, bayPos));
+            // Dedicated local bay lighting: warm-white work lamps over the shell and
+            // a cool spot on the octagonal landing pad so the RepairbayFloor is crisp.
+            var lampA = new OmniLight3D
+            {
+                Name = "BayLampCeiling", Position = new Vector3(0f, 26f, 0f),
+                LightColor = new Color(0.9f, 0.95f, 1f), LightEnergy = 1.15f, OmniRange = 95f, OmniAttenuation = 0.7f,
+            };
+            bayNode.AddChild(lampA);
+            var padLamp = new SpotLight3D
+            {
+                Name = "BayPadLight", Position = new Vector3(0f, 46f, -16f),
+                LightColor = new Color(1f, 0.95f, 0.85f), LightEnergy = 1.35f,
+                SpotRange = 110f, SpotAngle = 52f, SpotAngleAttenuation = 0.45f, SpotAttenuation = 0.8f,
+            };
+            bayNode.AddChild(padLamp);
+            padLamp.LookAtFromPosition(new Vector3(0f, 46f, -16f), new Vector3(0f, 0f, 0f), Vector3.Up);
+            // Warm side work lamps inside the hangar so the back wall, canopy and
+            // arms read clearly in the dark 2001 mood.
+            foreach (var lp in new[] { new Vector3(-30f, 14f, -30f), new Vector3(36f, 14f, -30f), new Vector3(0f, 18f, 34f) })
+            {
+                var sideLamp = new OmniLight3D
+                {
+                    Name = "BaySideLamp", Position = lp,
+                    LightColor = new Color(0.95f, 0.9f, 0.8f), LightEnergy = 0.65f,
+                    OmniRange = 58f, OmniAttenuation = 1.0f, ShadowEnabled = false,
+                };
+                bayNode.AddChild(sideLamp);
+            }
+            // Warm pool over the ModBay landing pad so the octagonal pad,
+            // the three arms and the Railing/grill_64 read as one assembly.
+            bayNode.AddChild(new OmniLight3D
+            {
+                Name = "BayPadPool", Position = new Vector3(0f, 9f, 0f),
+                LightColor = new Color(1f, 0.84f, 0.62f), LightEnergy = 0.65f,
+                OmniRange = 38f, OmniAttenuation = 1.15f, ShadowEnabled = false,
+            });
+            // Original RepairBayArm actors stored in the ModBay.wssc manifest
+            // (authored 4x3 transforms: three arms around the bay at y=6.142).
+            var armMesh = Assets.ObjMesh("buildings/repairbayarm");
+            if (armMesh != null)
+            {
+                var armMat = Models.Mat(Assets.Texture("models/RepairBayArm_128"), Colors.White, 0.5f);
+                int ai = 0;
+                foreach (var actor in Assets.SceneActors("modbay"))
+                {
+                    if (!(actor.Wbgo ?? "").ToLowerInvariant().Contains("repairbayarm")) continue;
+                    var arm = new MeshInstance3D
+                    {
+                        Name = "RepairBayArm" + ai, Mesh = armMesh, MaterialOverride = armMat,
+                        Transform = new Transform3D(actor.Basis, actor.Position),
+                    };
+                    bayNode.AddChild(arm);
+                    _repairArms.Add((arm, arm.Transform));
+                    ai++;
+                }
+            }
+            WorldRoot.AddChild(bayNode);
+            RegisterCatwalkRooms(room, bayNode, desc ?? "ModBay");
+            AddSceneColliders("modbay", bayPos, rotDeg);
+            return bayNode;
+        }
+
+        /// <summary>
+        /// A map RepairBay without a nearby ModBay object (the Sector 1 ice BaseAlpha
+        /// repair bay) gets the complete ModBay shell centred on the bay so the full
+        /// floor/walls/railing/lights/roof structure is present instead of only the
+        /// bare landing-pad overlay.
+        /// </summary>
+        private void EnsureRepairBayShells()
+        {
+            if (Bays.Count == 0 || Map == null) return;
+            // The hub station already supplies its own interior architecture.
+            if (Map.GlobalObjects.Exists(o => o != null && o.Desc == "Hub")) return;
+            foreach (var bay in Bays)
+            {
+                if (bay == null || bay.UsesScenePad) continue;
+                bool nearShell = false;
+                foreach (Node n in WorldRoot.GetChildren())
+                {
+                    if (n is not Node3D n3 || n.Name.ToString() != "ModBay") continue;
+                    float dx = n3.Position.X - bay.Pos.X, dz = n3.Position.Z - bay.Pos.Z;
+                    if (dx * dx + dz * dz < 34f * 34f) { nearShell = true; break; }
+                }
+                if (nearShell)
+                {
+                    RemoveBayOverlay(bay);
+                    bay.UsesScenePad = true;
+                    continue;
+                }
+                // Ice RepairBay sits on the BaseAlpha apron (bay Y=18, pad surface ~20)
+                // and docks the ship at bay.Y+5=23.  ModBay's pad plane is local y=-10,
+                // so bay.Y+12.6 puts the RepairbayFloor pad 2.4 m under the docked ship
+                // (same relationship as maze/ravines); StructureY keeps it above terrain.
+                float shellY = Mathf.Max(bay.Pos.Y + 12.6f, Map.StructureY(bay.Src, Terrain.MapData.BayFootprintRadius, -12f, 1f));
+                var bayPos = new Vector3(bay.Pos.X, shellY, bay.Pos.Z);
+                var shell = SpawnModBayShell(bayPos, bay.Src.Rotation, "ModBay");
+                if (shell == null) continue;
+                RemoveBayOverlay(bay);
+                bay.UsesScenePad = true;
+            }
+        }
+
+        private static void RemoveBayOverlay(RepairBayPad bay)
+        {
+            if (bay?.Node == null) return;
+            foreach (string nm in new[] { "LandingPad", "Pad" })
+            {
+                var overlay = bay.Node.GetNodeOrNull<Node3D>(nm);
+                if (overlay == null) continue;
+                bay.Node.RemoveChild(overlay);
+                overlay.QueueFree();
+            }
+        }
+
         private void SpawnMapObject(MapObject o, bool isGlobal)
         {
             string desc = o.Desc;
@@ -1232,76 +1390,8 @@ namespace DarkOrbitPort.Core
             {
                 // Decoded original ModBay.wssc repair bay shell (floor, walls, railing, pad), placed
                 // at the exact map object position / rotation like the original engine.
-                var room = Assets.ModelScene("modbay");
-                if (room != null)
-                {
-                    var bayPos = new Vector3(o.Position.X, Map.StructureY(o, Terrain.MapData.BayFootprintRadius, -12f, 1f), o.Position.Z);
-                    var bayNode = new Node3D { Name = "ModBay", Position = bayPos, RotationDegrees = o.Rotation };
-                    bayNode.AddChild(room);
-                    // Original roof/canopy proper is hidden only while docked in this bay
-                    // so the docked camera keeps a clear view of the ship on the pad.
-                    var bayRoof = room.GetNodeOrNull<Node3D>("BayRoofCanopy");
-                    if (bayRoof != null) _bayRoofs.Add((bayRoof, bayPos));
-                    // Dedicated local bay lighting: warm-white work lamps over the shell and
-                    // a cool spot on the octagonal landing pad so the RepairbayFloor is crisp.
-                    var lampA = new OmniLight3D
-                    {
-                        Name = "BayLampCeiling", Position = new Vector3(0f, 26f, 0f),
-                        LightColor = new Color(0.9f, 0.95f, 1f), LightEnergy = 1.15f, OmniRange = 95f, OmniAttenuation = 0.7f,
-                    };
-                    bayNode.AddChild(lampA);
-                    var padLamp = new SpotLight3D
-                    {
-                        Name = "BayPadLight", Position = new Vector3(0f, 46f, -16f),
-                        LightColor = new Color(1f, 0.95f, 0.85f), LightEnergy = 1.35f,
-                        SpotRange = 110f, SpotAngle = 52f, SpotAngleAttenuation = 0.45f, SpotAttenuation = 0.8f,
-                    };
-                    bayNode.AddChild(padLamp);
-                    padLamp.LookAtFromPosition(new Vector3(0f, 46f, -16f), new Vector3(0f, 0f, 0f), Vector3.Up);
-                    // Warm side work lamps inside the hangar so the back wall, canopy and
-                    // arms read clearly in the dark 2001 mood.
-                    foreach (var lp in new[] { new Vector3(-30f, 14f, -30f), new Vector3(36f, 14f, -30f), new Vector3(0f, 18f, 34f) })
-                    {
-                        var sideLamp = new OmniLight3D
-                        {
-                            Name = "BaySideLamp", Position = lp,
-                            LightColor = new Color(0.95f, 0.9f, 0.8f), LightEnergy = 0.65f,
-                            OmniRange = 58f, OmniAttenuation = 1.0f, ShadowEnabled = false,
-                        };
-                        bayNode.AddChild(sideLamp);
-                    }
-                    // Warm pool over the ModBay landing pad so the octagonal pad,
-                    // the three arms and the Railing/grill_64 read as one assembly.
-                    bayNode.AddChild(new OmniLight3D
-                    {
-                        Name = "BayPadPool", Position = new Vector3(0f, 9f, 0f),
-                        LightColor = new Color(1f, 0.84f, 0.62f), LightEnergy = 0.65f,
-                        OmniRange = 38f, OmniAttenuation = 1.15f, ShadowEnabled = false,
-                    });
-                    // Original RepairBayArm actors stored in the ModBay.wssc manifest
-                    // (authored 4x3 transforms: three arms around the bay at y=6.142).
-                    var armMesh = Assets.ObjMesh("buildings/repairbayarm");
-                    if (armMesh != null)
-                    {
-                        var armMat = Models.Mat(Assets.Texture("models/RepairBayArm_128"), Colors.White, 0.5f);
-                        int ai = 0;
-                        foreach (var actor in Assets.SceneActors("modbay"))
-                        {
-                            if (!(actor.Wbgo ?? "").ToLowerInvariant().Contains("repairbayarm")) continue;
-                            var arm = new MeshInstance3D
-                            {
-                                Name = "RepairBayArm" + ai, Mesh = armMesh, MaterialOverride = armMat,
-                                Transform = new Transform3D(actor.Basis, actor.Position),
-                            };
-                            bayNode.AddChild(arm);
-                            _repairArms.Add((arm, arm.Transform));
-                            ai++;
-                        }
-                    }
-                    WorldRoot.AddChild(bayNode);
-                    RegisterCatwalkRooms(room, bayNode, desc);
-                    AddSceneColliders("modbay", bayPos, o.Rotation);
-                }
+                var bayPos = new Vector3(o.Position.X, Map.StructureY(o, Terrain.MapData.BayFootprintRadius, -12f, 1f), o.Position.Z);
+                SpawnModBayShell(bayPos, o.Rotation, desc);
                 return;
             }
             if (desc == "RepairBay")
@@ -2270,9 +2360,57 @@ namespace DarkOrbitPort.Core
             StartNewGame(1, true);
             LogSectorAudit(1);
             State = GameState.Playing;
-            if (Bays.Count > 0)
             {
-                var bay = Bays[0];
+                // Slight global fill lift (+18% over the old 0.11 / 0.12 values).
+                float ambE = WorldEnv?.Environment != null ? WorldEnv.Environment.AmbientLightEnergy : 0f;
+                float keyE = KeyLight != null ? KeyLight.LightEnergy : 0f;
+                bool lightOk = ambE >= 0.128f && ambE <= 0.16f && keyE >= 0.14f && keyE <= 0.17f;
+                GD.Print($"[Smoke] ambient lift: ambient={ambE:0.000} key={keyE:0.000} ok={lightOk}");
+                if (!lightOk) GD.PrintErr("[Smoke] ambient light lift check failed");
+                // Sector 1 repair bay must carry the complete ModBay shell, not the bare overlay pad.
+                var shell = WorldRoot.GetNodeOrNull<Node3D>("ModBay");
+                var shellRoom = shell?.GetNodeOrNull<Node3D>("Scene_modbay");
+                var padMi = shellRoom?.GetNodeOrNull<MeshInstance3D>("Pad_RepairbayFloor");
+                bool padTex = padMi?.MaterialOverride is StandardMaterial3D pm &&
+                    pm.AlbedoTexture == Assets.Texture("models/RepairbayFloor") &&
+                    pm.Transparency == BaseMaterial3D.TransparencyEnum.Disabled &&
+                    pm.CullMode == BaseMaterial3D.CullModeEnum.Disabled && pm.EmissionEnergyMultiplier <= 0.2f;
+                int partCount = 0, addLights = 0, bayOmnis = 0;
+                bool hasWalls = false, hasDam2 = false, hasGdoor = false, hasPanel = false, hasRailing = false, hasLightRing = false;
+                if (shellRoom != null)
+                {
+                    foreach (Node ch in shellRoom.GetChildren())
+                    {
+                        if (ch is not MeshInstance3D bmi) continue;
+                        partCount++;
+                        string cn = bmi.Name.ToString();
+                        if (cn == "Default_Catwalk") hasWalls = true;
+                        if (cn.Contains("dam2")) hasDam2 = true;
+                        if (cn.Contains("gdoor")) hasGdoor = true;
+                        if (cn.Contains("panel_128")) hasPanel = true;
+                        if (cn.Contains("grill_64")) hasRailing = true;
+                        if (cn.Contains("light_64"))
+                        {
+                            hasLightRing = true;
+                            if (bmi.MaterialOverride is StandardMaterial3D blm && blm.BlendMode == BaseMaterial3D.BlendModeEnum.Add) addLights++;
+                        }
+                    }
+                }
+                if (shell != null)
+                    foreach (Node ch in shell.GetChildren()) if (ch is OmniLight3D) bayOmnis++;
+                bool roofCanopy = shellRoom?.GetNodeOrNull<Node3D>("BayRoofCanopy") != null;
+                bool iceScenePad = Bays.Count > 0 && Bays[0].UsesScenePad;
+                bool overlaySkipped = Bays.Count > 0 && Bays[0].Node.GetNodeOrNull("LandingPad") == null && Bays[0].Node.GetNodeOrNull("Pad") == null;
+                float padPlaneY = shell != null ? shell.Position.Y - 10f : 0f;
+                float dockY = Bays.Count > 0 ? Bays[0].Pos.Y + Bays[0].ShipPosOffset.Y : 0f;
+                float groundY = Bays.Count > 0 ? Map.MaxTerrainAround(Bays[0].Pos.X, Bays[0].Pos.Z, Terrain.MapData.BayFootprintRadius) : 0f;
+                bool elevOk = shell != null && padPlaneY > groundY + 0.5f && padPlaneY <= dockY - 1f && padPlaneY >= dockY - 4.5f;
+                var iceRoof = shellRoom?.GetNodeOrNull<Node3D>("BayRoofCanopy");
+                bool roofShownBefore = iceRoof != null && iceRoof.Visible;
+                float bayY = Bays.Count > 0 ? Bays[0].Pos.Y : 0f;
+                if (Bays.Count > 0)
+                {
+                    var bay = Bays[0];
                 Player.Pos = new Vector3(bay.Pos.X + 3f, Map.PlayHeight, bay.Pos.Z);
                 _dockCooldown = 0f;
                 UpdateBays(1f / 60f);
@@ -2283,6 +2421,7 @@ namespace DarkOrbitPort.Core
                     UpdateBays(1f / 60f);
                 }
                 bool docked = State == GameState.RepairBay && _dockingBay == null;
+                bool roofHiddenDocked = iceRoof != null && !iceRoof.Visible;
                 string armDock = RepairArmMotion;
                 bool sawIdle1 = false, sawIdle2 = false;
                 for (int a = 0; a < 480 && State == GameState.RepairBay; a++)
@@ -2292,6 +2431,7 @@ namespace DarkOrbitPort.Core
                     if (RepairArmMotion == "idle2") sawIdle2 = true;
                 }
                 LeaveRepairBay();
+                bool roofShownLeft = iceRoof != null && iceRoof.Visible;
                 string armExit = RepairArmMotion;
                 for (int a = 0; a < 70; a++) UpdateRepairArms(1f / 60f);
                 string armAfter = RepairArmMotion;
@@ -2300,6 +2440,12 @@ namespace DarkOrbitPort.Core
                 GD.Print($"[Smoke] auto-dock flow: docked={docked} state={State} left={left} pos={Player.Pos} arms={_repairArms.Count} enter={armDock} idle1={sawIdle1} idle2={sawIdle2} exit={armExit} rest={armAfter} ok={armsOk}");
                 if (!armsOk) GD.PrintErr("[Smoke] repair arm motion check failed");
                 _dockCooldown = 0f;
+                bool shellOk = shell != null && partCount >= 6 && hasWalls && hasDam2 && hasGdoor && hasPanel && hasRailing && hasLightRing &&
+                    addLights > 0 && bayOmnis > 0 && padTex && roofCanopy && iceScenePad && overlaySkipped && elevOk &&
+                    roofShownBefore && roofHiddenDocked && roofShownLeft && bayY > 0f;
+                GD.Print($"[Smoke] sector1 bay shell: shell={shell != null} parts={partCount} walls={hasWalls} dam2={hasDam2} gdoor={hasGdoor} panel={hasPanel} railing={hasRailing} lightRing={hasLightRing} additiveLights={addLights} omnis={bayOmnis} arms={_repairArms.Count} repairbayFloor={padTex} roof={roofCanopy} scenePad={iceScenePad} overlaySkipped={overlaySkipped} padPlaneY={padPlaneY:0.00} dockY={dockY:0.00} groundY={groundY:0.00} elevationOk={elevOk} roofShown={roofShownBefore} roofHiddenDocked={roofHiddenDocked} roofShownLeft={roofShownLeft} ok={shellOk}");
+                if (!shellOk) GD.PrintErr("[Smoke] sector1 ModBay shell check failed");
+                }
             }
             bool meshesOk = Assets.HasModel("enemies/efighter") && Assets.HasModel("enemies/ehider") &&
                 Assets.HasModel("enemies/ebonker") && Assets.HasModel("enemies/eturret") &&
@@ -2359,13 +2505,23 @@ namespace DarkOrbitPort.Core
                     int railParts = guardRoot?.GetChildCount() ?? 0;
                     int grillParts = 0;
                     float railTopY = 0f;
+                    float minRailR = float.MaxValue, minGapDeg = 180f;
+                    bool railLit = false;
                     if (guardRoot != null)
                     {
                         foreach (Node rc in guardRoot.GetChildren())
                         {
                             if (rc is not MeshInstance3D rmi) continue;
-                            if (rmi.MaterialOverride is StandardMaterial3D rsm && rsm.AlbedoTexture == Assets.Texture("models/grill_64")) grillParts++;
+                            if (rmi.MaterialOverride is StandardMaterial3D rsm && rsm.AlbedoTexture == Assets.Texture("models/grill_64"))
+                            {
+                                grillParts++;
+                                if (rsm.EmissionEnabled && rsm.EmissionEnergyMultiplier >= 0.25f) railLit = true;
+                            }
                             railTopY = Mathf.Max(railTopY, rmi.Position.Y);
+                            float rrad = Mathf.Sqrt(rmi.Position.X * rmi.Position.X + rmi.Position.Z * rmi.Position.Z);
+                            if (rrad < minRailR) minRailR = rrad;
+                            float gapAng = Mathf.Abs(Mathf.Atan2(rmi.Position.X, -rmi.Position.Z)) * 180f / Mathf.Pi;
+                            if (gapAng < minGapDeg) minGapDeg = gapAng;
                         }
                     }
                     // Base teleporter placement audit: every ModTransporter on ice must sit on
@@ -2390,8 +2546,10 @@ namespace DarkOrbitPort.Core
                     foreach (var o in Map.GlobalObjects) CheckGatePair(o);
                     foreach (var o in Map.Objects) CheckGatePair(o);
                     bool gatePlaceOk = gatesTotal > 0 && gatesPaired == gatesTotal;
-                    GD.Print($"[Smoke] transporter guardrail: parts={railParts} grill64={grillParts} topY={railTopY:0.00} rimY={TransporterGate.RimLocalY:0.00} baseGates={gatesPaired}/{gatesTotal} [{string.Join(" ", gateChecks)}]");
-                    if (railParts < 50 || grillParts < 30 || railTopY < TransporterGate.RimLocalY + 0.5f) GD.PrintErr("[Smoke] transporter guardrail parts/material/rim placement check failed");
+                    bool railOk = railParts >= 100 && grillParts >= 60 && railLit && railTopY >= TransporterGate.RimLocalY + 0.8f &&
+                        minRailR >= 10.8f && minGapDeg >= (TransporterGate.GuardRailGapDeg * 0.5f - 2f);
+                    GD.Print($"[Smoke] transporter guardrail: parts={railParts} grill64={grillParts} lit={railLit} topY={railTopY:0.00} rimY={TransporterGate.RimLocalY:0.00} railR={minRailR:0.00} gapDeg={minGapDeg:0.0} baseGates={gatesPaired}/{gatesTotal} ok={railOk} [{string.Join(" ", gateChecks)}]");
+                    if (!railOk) GD.PrintErr("[Smoke] transporter guardrail parts/material/rim placement check failed");
                     if (!gatePlaceOk) GD.PrintErr("[Smoke] ModTransporter placement check failed");
                     gateProbeNode.Free();
                 }
@@ -2622,12 +2780,23 @@ namespace DarkOrbitPort.Core
                     float openW = 0f;
                     float openShell = 0f;
                     bool openUniform = false;
+                    bool closedLegsHidden = !hider.HiderOpenModelVisible;
+                    bool sawOpenModel = false, openLit = false, legsDuringWindup = false;
+                    float maxLegSpan = 0f, shockLegSpan = 0f;
                     for (int f = 0; f < 480 && hider.Alive; f++)
                     {
                         hider.UpdateEnemy(this, 1f / 60f);
                         float hw = hider.HiderVisualWidth;
                         if (hw > openW) { openW = hw; openUniform = Mathf.Abs(hw - hider.HiderVisualHeight) < 0.01f; }
                         openShell = Mathf.Max(openShell, hider.HiderShellAngle);
+                        if (hider.HiderOpenModelVisible)
+                        {
+                            sawOpenModel = true;
+                            maxLegSpan = Mathf.Max(maxLegSpan, hider.HiderLegSpan);
+                            if (hider.HiderLegCount >= 4 && hider.HiderOpenLit) openLit = true;
+                            if (hider.HiderWindup) legsDuringWindup = true;
+                            if (hider.HiderShocking && shockLegSpan <= 0f) shockLegSpan = hider.HiderLegSpan;
+                        }
                         if (hider.HiderOpen > 0.6f) sawOpen = true;
                         if (hider.HiderWindup)
                         {
@@ -2686,9 +2855,12 @@ namespace DarkOrbitPort.Core
                     bool closedAgain = returnedDormant && closedOpen < 0.25f && sawClosing;
                     float closedWAgain = hider.HiderVisualWidth;
                     float closedShellAgain = hider.HiderShellAngle;
+                    bool legsHiddenAgain = !hider.HiderOpenModelVisible;
+                    bool legsOk = closedLegsHidden && sawOpenModel && legsHiddenAgain && openLit && legsDuringWindup &&
+                        hider.HiderLegCount >= 4 && maxLegSpan >= 5.5f && shockLegSpan >= 5.5f;
                     bool stanceOk = closedW <= 0.72f && openW >= 0.96f && closedWAgain <= 0.72f && openUniform
-                        && closedShell <= 2f && openShell >= 24f && closedShellAgain <= 2f;
-                    GD.Print($"[Smoke] hider shock: open={sawOpen} windup={sawWindup} shock={sawShock} lightning={sawLightning} arcAtShip={arcAtShip} dmg={dmg:0.0} firstDmgFrame={firstDmgFrame} shockFrame={firstShockFrame} shockOpen={openAtShock:0.00} windupOpen={windupMin:0.00}->{windupMax:0.00} unfoldedBeforeShock={unfoldedBeforeShock} stanceScale={closedW:0.00}->{openW:0.00}->{closedWAgain:0.00} uniform={openUniform} shellAngle={closedShell:0.0}->{openShell:0.0}->{closedShellAgain:0.0} stanceOk={stanceOk} dormant={returnedDormant} closeOpen={closedOpen:0.00} closedAgain={closedAgain} closeFrames={closeFrames} motion={hider.WsadMotion} state={hider.HiderState}");
+                        && closedShell <= 2f && openShell >= 24f && closedShellAgain <= 2f && legsOk;
+                    GD.Print($"[Smoke] hider shock: open={sawOpen} windup={sawWindup} shock={sawShock} lightning={sawLightning} arcAtShip={arcAtShip} dmg={dmg:0.0} firstDmgFrame={firstDmgFrame} shockFrame={firstShockFrame} shockOpen={openAtShock:0.00} windupOpen={windupMin:0.00}->{windupMax:0.00} unfoldedBeforeShock={unfoldedBeforeShock} stanceScale={closedW:0.00}->{openW:0.00}->{closedWAgain:0.00} uniform={openUniform} shellAngle={closedShell:0.0}->{openShell:0.0}->{closedShellAgain:0.0} legsClosed={closedLegsHidden} legsOpen={sawOpenModel} legsClosedAgain={legsHiddenAgain} legCount={hider.HiderLegCount} legSpan={maxLegSpan:0.00} shockLegSpan={shockLegSpan:0.00} legsWindup={legsDuringWindup} lit={openLit} stanceOk={stanceOk} dormant={returnedDormant} closeOpen={closedOpen:0.00} closedAgain={closedAgain} closeFrames={closeFrames} motion={hider.WsadMotion} state={hider.HiderState}");
                     if (!sawOpen || !sawWindup || !sawShock || !sawLightning || !arcAtShip || dmg <= 0f || firstDmgFrame < 0 || !unfoldedBeforeShock || !closedAgain || !stanceOk)
                         GD.PrintErr("[Smoke] hider shock probe failed");
                     Player.Pos = oldPos;
@@ -4343,6 +4515,7 @@ namespace DarkOrbitPort.Core
             _dockCooldown = 2.5f;
             _camSnap = true;
             RepairArmsExit();
+            UpdateCatwalkVisibility();
             Audio.Play("sounds/base/hydraulic", 0.6f, 0.03f);
             SaveGame();
         }
@@ -4813,15 +4986,22 @@ namespace DarkOrbitPort.Core
         /// <summary>fx_explosion debris: tumbling armor chunks thrown out from an enemy blast.</summary>
         public void DebrisFx(Vector3 pos, float size, int count = 5)
         {
-            Color[] tints = { new Color(0.62f, 0.68f, 0.78f), new Color(0.52f, 0.42f, 0.5f), new Color(0.74f, 0.54f, 0.32f) };
+            // Dark gunmetal / scorched armour chitin, matching the charred debris of
+            // the 2001 fx_explosion: low-key albedo with a faint rim emission so the
+            // tumbling chunks stay readable against the dark canyon terrain.
+            Color[] tints = { new Color(0.40f, 0.44f, 0.52f), new Color(0.47f, 0.39f, 0.34f), new Color(0.54f, 0.43f, 0.27f) };
             for (int i = 0; i < count; i++)
             {
                 string rel = "debris" + (1 + i % 3);
                 var mesh = Assets.ObjMesh(rel);
                 Color tint = tints[i % tints.Length];
-                var mat = Models.Mat(null, tint, 0.45f, false, true, true);
-                mat.Metallic = 0.4f;
-                float sc = Mathf.Clamp(size * 0.11f, 0.35f, 1.7f) * (0.6f + GD.Randf() * 0.8f);
+                var mat = Models.Mat(null, tint, 0.38f, false, true, true);
+                mat.Metallic = 0.65f;
+                mat.MetallicSpecular = 0.75f;
+                mat.EmissionEnabled = true;
+                mat.Emission = tint * 0.7f;
+                mat.EmissionEnergyMultiplier = 0.30f;
+                float sc = Mathf.Clamp(size * 0.14f, 0.55f, 2.2f) * (0.7f + GD.Randf() * 0.7f);
                 var node = new Node3D
                 {
                     Name = "Debris",
@@ -4834,13 +5014,13 @@ namespace DarkOrbitPort.Core
                 else
                     node.AddChild(new MeshInstance3D { Mesh = new BoxMesh { Size = Vector3.One * sc }, MaterialOverride = mat });
                 float ang = GD.Randf() * Mathf.Tau;
-                float sp = 6f + GD.Randf() * size * 1.3f;
-                var vel = new Vector3(Mathf.Cos(ang) * sp, 4f + GD.Randf() * 7f, Mathf.Sin(ang) * sp);
+                float sp = 7f + GD.Randf() * size * 1.4f;
+                var vel = new Vector3(Mathf.Cos(ang) * sp, 3f + GD.Randf() * 10f, Mathf.Sin(ang) * sp);
                 var spin = new Vector3((GD.Randf() - 0.5f) * 11f, (GD.Randf() - 0.5f) * 11f, (GD.Randf() - 0.5f) * 11f);
                 _fx.Add(new FxItem
                 {
-                    Node = node, Mat = mat, Age = 0f, Life = 1.6f + GD.Randf() * 1.4f, Tumble = true,
-                    Vel = vel, Spin = spin, Gravity = 22f, Drag = 0.25f, Color = tint, Alpha = 0.95f, BaseScale = sc,
+                    Node = node, Mat = mat, Age = 0f, Life = 2.2f + GD.Randf() * 1.4f, Tumble = true,
+                    Vel = vel, Spin = spin, Gravity = 20f, Drag = 0.2f, Color = tint, Alpha = 0.95f, BaseScale = sc,
                 });
             }
         }
@@ -5018,7 +5198,7 @@ namespace DarkOrbitPort.Core
             ExplosionFx(e.Pos, size, 0.75f);
             ExplosionFx(e.Pos + new Vector3((GD.Randf() - 0.5f) * e.Radius, 0.5f, (GD.Randf() - 0.5f) * e.Radius), size * 0.6f, 0.55f);
             // fx_explosion debris chunks and glowing Malidium crystal shards.
-            DebrisFx(e.Pos, size, e.IsBossVariant ? 14 : (e.Kind == EnemyKind.Bonker ? 7 : 5));
+            DebrisFx(e.Pos, size, e.IsBossVariant ? 14 : (e.Kind == EnemyKind.Bonker ? 8 : 6));
             MalidiumBurstFx(e.Pos + new Vector3(0f, 1.2f, 0f), e.IsBossVariant ? 9 : 3 + (e.Tier > 1 ? 2 : 0));
             if (e.IsBossVariant)
             {

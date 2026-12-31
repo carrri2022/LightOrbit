@@ -87,6 +87,11 @@ namespace DarkOrbitPort.Entities
         private Node3D _wingL, _wingR;
         private Node3D _mandL, _mandR;
         private Node3D _shellL, _shellR;
+        private Node3D _hiderOpenRoot;
+        private StandardMaterial3D _hiderOpenMat;
+        private readonly List<HiderLegPivot> _hiderLegs = new List<HiderLegPivot>();
+        private readonly List<Node3D> _hiderLegTips = new List<Node3D>();
+        private struct HiderLegPivot { public Node3D Pivot; public Basis BaseBasis; public float Phase; }
         private MeshInstance3D _chargeGlow;
         private StandardMaterial3D _chargeMat;
         private float _hiderOpen;
@@ -109,6 +114,31 @@ namespace DarkOrbitPort.Entities
         public float HiderVisualHeight => _vis != null ? _vis.Scale.Y : 0f;
         /// <summary>Current opening angle of the EHider shell halves (0 = closed egg, &gt;0 = open stance).</summary>
         public float HiderShellAngle => _shellL != null ? Mathf.Abs(_shellL.RotationDegrees.Z) : 0f;
+        /// <summary>True when this enemy's intact visual is hidden immediately on death.</summary>
+        public bool VisualHidden => _vis == null || !GodotObject.IsInstanceValid(_vis) || !_vis.Visible;
+        /// <summary>True while the EHider's full open-legged carapace model is shown (Rising/Hover/attack).</summary>
+        public bool HiderOpenModelVisible => _hiderOpenRoot != null && GodotObject.IsInstanceValid(_hiderOpenRoot) && _hiderOpenRoot.Visible;
+        public int HiderLegCount => _hiderLegs.Count;
+        public bool HiderOpenLit => _hiderOpenMat != null && _hiderOpenMat.EmissionEnabled && _hiderOpenMat.EmissionEnergyMultiplier >= 0.25f;
+        /// <summary>Leg-tip span in world units of the visible open-legged Hider model (0 when hidden).</summary>
+        public float HiderLegSpan
+        {
+            get
+            {
+                if (!HiderOpenModelVisible || _hiderLegTips.Count < 2) return 0f;
+                float minX = float.MaxValue, maxX = float.MinValue;
+                foreach (var tip in _hiderLegTips)
+                {
+                    if (tip == null || !GodotObject.IsInstanceValid(tip)) continue;
+                    Vector3 lp = _hiderOpenRoot.ToLocal(tip.GlobalPosition);
+                    if (lp.X < minX) minX = lp.X;
+                    if (lp.X > maxX) maxX = lp.X;
+                }
+                if (maxX <= minX) return 0f;
+                float sc = _hiderOpenRoot.Scale.X * (_vis != null ? _vis.Scale.X : 1f);
+                return (maxX - minX) * sc;
+            }
+        }
 
         /// <summary>
         /// Original fx_hpBar fill colour: red = min((1-pct)*511,255), green = min(pct*511,255),
@@ -454,6 +484,7 @@ namespace DarkOrbitPort.Entities
                 }
             }
 
+            if (Kind == EnemyKind.Hider && origMesh != null) BuildHiderOpenModel(skin);
             AddEngineFx();
 
             // Health bars are drawn by HudLayer from HealthFrac / ShowHealthBar; no 3D bar nodes.
@@ -1358,6 +1389,15 @@ namespace DarkOrbitPort.Entities
         {
             if (!Alive) return;
             Alive = false;
+            _zapFiring = false;
+            _attackMotionTimer = 0f;
+            // As soon as HP reaches 0 the intact enemy mesh disappears; the death
+            // explosion, dark metallic debris and Malidium crystals take over.
+            if (_vis != null)
+            {
+                _vis.Visible = false;
+                if (_hiderOpenRoot != null) _hiderOpenRoot.Visible = false;
+            }
             Visible = false;
             gm.OnEnemyKilled(this);
         }
@@ -1409,12 +1449,12 @@ namespace DarkOrbitPort.Entities
                     {
                         float openTarget = _st switch
                         {
-                            St.Waking => 0.30f,
-                            St.Rising => 0.75f,
-                            St.Hover => _zapFiring ? 1f : 0.75f,
+                            St.Waking => 0.50f,
+                            St.Rising => 1f,
+                            St.Hover => 1f,
                             _ => 0f,
                         };
-                        float rate = _hiderOpen < openTarget ? 2.2f : 2.4f;
+                        float rate = _hiderOpen < openTarget ? 2.6f : 2.4f;
                         _hiderOpen = Mathf.MoveToward(_hiderOpen, openTarget, rate * dt);
                     }
                 }
@@ -1434,6 +1474,32 @@ namespace DarkOrbitPort.Entities
                 float openK = Mathf.Clamp(_hiderOpen, 0f, 1f);
                 float s = Mathf.Lerp(0.60f, 1.0f, openK) * hs;
                 _vis.Scale = new Vector3(s, s, s);
+                if (_hiderOpenRoot != null)
+                {
+                    // Switch from the compact buried egg to the full open-legged
+                    // Demonseed once the shell has started to open, so every unhidden
+                    // (Rising/Hover/attacking) Hider shows legs, carapace and a lit body.
+                    bool showOpen = openK >= 0.35f;
+                    if (_hiderOpenRoot.Visible != showOpen) _hiderOpenRoot.Visible = showOpen;
+                    if (_bodyRoot != null) _bodyRoot.Visible = !showOpen;
+                    if (showOpen)
+                    {
+                        float openScale = Mathf.Lerp(0.55f, 1f, Mathf.Clamp((openK - 0.35f) / 0.65f, 0f, 1f));
+                        _hiderOpenRoot.Scale = new Vector3(openScale, openScale, openScale);
+                        _hiderOpenRoot.Position = new Vector3(0f,
+                            Mathf.Sin(_animTime * (6.5f + (_zapFiring ? 4f : 0f))) * 0.08f * openK, 0f);
+                        float tuck = (1f - openK) * 1.0f;
+                        float gaitDeg = _zapFiring ? 6f : 2.8f;
+                        for (int li = 0; li < _hiderLegs.Count; li++)
+                        {
+                            var leg = _hiderLegs[li];
+                            if (leg.Pivot == null || !GodotObject.IsInstanceValid(leg.Pivot)) continue;
+                            float swing = Mathf.DegToRad(Mathf.Sin(_animTime * (7.5f + li * 1.3f) + leg.Phase) * gaitDeg);
+                            float tilt = -tuck + swing;
+                            leg.Pivot.Transform = new Transform3D(leg.BaseBasis * new Basis(Vector3.Back, tilt), leg.Pivot.Position);
+                        }
+                    }
+                }
             }
             float speedRatio = MaxVel > 0.01f ? Mathf.Clamp(Mathf.Abs(CurSpeed) / MaxVel, 0f, 1f) : 0f;
 
@@ -1637,6 +1703,99 @@ namespace DarkOrbitPort.Entities
             }
             _limbCache[key] = sp;
             return sp;
+        }
+
+        /// <summary>
+        /// Full open-legged EHider (Demonseed) body shown whenever the ambusher is
+        /// unhidden.  The original actor skeleton has four legs (Front/Back Left/Right
+        /// Leg Root/Knee/Foot), a tail and three tentacle chains; the closed egg mesh
+        /// only shows while dormant.  Uses the enemy's original EHider skin with a
+        /// lightly lit chitin material, layered carapace, four pivoted segmented legs,
+        /// mandible tentacles, glowing eyes and a local light so it reads immediately.
+        /// </summary>
+        private void BuildHiderOpenModel(Texture2D skin)
+        {
+            _hiderOpenRoot = new Node3D { Name = "HiderOpenModel", Visible = false };
+            _vis.AddChild(_hiderOpenRoot);
+            _hiderOpenMat = Models.Mat(skin, new Color(1.22f, 1.16f, 1.08f), 0.58f, false, false, true);
+            _hiderOpenMat.Metallic = 0.16f;
+            _hiderOpenMat.Roughness = 0.55f;
+            _hiderOpenMat.EmissionEnabled = true;
+            _hiderOpenMat.Emission = new Color(0.30f, 0.27f, 0.22f);
+            _hiderOpenMat.EmissionEnergyMultiplier = 0.35f;
+            var darkMat = Models.Mat(skin, new Color(0.64f, 0.56f, 0.50f), 0.66f, false, false, true);
+            darkMat.Metallic = 0.12f;
+            darkMat.EmissionEnabled = true;
+            darkMat.Emission = new Color(0.16f, 0.13f, 0.10f);
+            darkMat.EmissionEnergyMultiplier = 0.25f;
+            var clawMat = Models.Mat(skin, new Color(0.96f, 0.84f, 0.68f), 0.48f, false, false, true);
+            clawMat.EmissionEnabled = true;
+            clawMat.Emission = new Color(0.34f, 0.28f, 0.18f);
+            clawMat.EmissionEnergyMultiplier = 0.35f;
+            var eyeMat = Models.Mat(null, new Color(0.55f, 0.95f, 1f), 1f, true, false, false, false, false, new Color(0.45f, 0.88f, 1f));
+            eyeMat.EmissionEnergyMultiplier = 2.4f;
+
+            // Layered shell: wide abdomen, raised dorsal shield, thorax and head.
+            Models.Ellipsoid(_hiderOpenRoot, new Vector3(1.45f, 0.82f, 2.15f), new Vector3(0f, 0.58f, -0.15f), _hiderOpenMat);
+            Models.Ellipsoid(_hiderOpenRoot, new Vector3(1.58f, 0.74f, 1.16f), new Vector3(0f, 0.74f, -0.50f), _hiderOpenMat);
+            Models.Ellipsoid(_hiderOpenRoot, new Vector3(1.30f, 0.66f, 0.95f), new Vector3(0f, 0.60f, 0.85f), darkMat);
+            Models.Ellipsoid(_hiderOpenRoot, new Vector3(0.88f, 0.56f, 0.80f), new Vector3(0f, 0.48f, 1.58f), _hiderOpenMat);
+            // Dorsal crest spines sweeping back over the carapace.
+            float[] spineZ = { -1.35f, -0.45f, 0.45f };
+            float[] spineH = { 0.90f, 1.25f, 1.05f };
+            for (int i = 0; i < 3; i++)
+                Models.Cone(_hiderOpenRoot, 0.26f, spineH[i], new Vector3(0f, 1.40f + (i == 1 ? 0.12f : 0f), spineZ[i]), clawMat, new Vector3(-24f, 0f, 0f));
+            // Tail segment and backward stinger.
+            Models.Ellipsoid(_hiderOpenRoot, new Vector3(0.55f, 0.45f, 0.95f), new Vector3(0f, 0.48f, -2.05f), darkMat);
+            Models.Cone(_hiderOpenRoot, 0.26f, 1.25f, new Vector3(0f, 0.62f, -2.75f), clawMat, new Vector3(-82f, 0f, 0f));
+            for (int side = -1; side <= 1; side += 2)
+            {
+                // Side carapace spikes.
+                Models.Cone(_hiderOpenRoot, 0.20f, 0.95f, new Vector3(side * 1.35f, 0.95f, -0.85f), clawMat, new Vector3(-18f, 0f, side * -72f));
+                Models.Cone(_hiderOpenRoot, 0.18f, 0.80f, new Vector3(side * 1.30f, 0.85f, 0.15f), clawMat, new Vector3(-10f, 0f, side * -78f));
+                // Tentacle mandibles and forward secondary feelers.
+                Models.Cone(_hiderOpenRoot, 0.18f, 1.55f, new Vector3(side * 0.52f, 0.46f, 2.38f), clawMat, new Vector3(78f, side * -14f, 0f));
+                Models.Cone(_hiderOpenRoot, 0.13f, 1.05f, new Vector3(side * 0.86f, 0.70f, 1.95f), darkMat, new Vector3(62f, side * -32f, 0f));
+                // Glowing electric eyes.
+                Models.Sphere(_hiderOpenRoot, 0.16f, new Vector3(side * 0.42f, 0.70f, 2.06f), eyeMat);
+                Models.Sphere(_hiderOpenRoot, 0.10f, new Vector3(side * 0.72f, 0.62f, 1.92f), eyeMat);
+            }
+            // Glowing shock mouth at the front of the head.
+            Models.Sphere(_hiderOpenRoot, 0.22f, new Vector3(0f, 0.42f, 2.25f), eyeMat);
+            // Four big segmented legs corresponding to the original skeleton's
+            // FrontLeft/Right and BackLeft/Right Leg Root/Knee/Foot chains.
+            BuildHiderLeg(new Vector3(1.05f, 0.55f, 0.95f), -38f, 0f, false, darkMat, clawMat);
+            BuildHiderLeg(new Vector3(1.05f, 0.55f, -0.95f), 38f, 1.7f, false, darkMat, clawMat);
+            BuildHiderLeg(new Vector3(-1.05f, 0.55f, 0.95f), 38f, 3.4f, true, darkMat, clawMat);
+            BuildHiderLeg(new Vector3(-1.05f, 0.55f, -0.95f), -38f, 5.1f, true, darkMat, clawMat);
+            _hiderOpenRoot.AddChild(new OmniLight3D
+            {
+                Name = "HiderOpenLight", Position = new Vector3(0f, 1.4f, 0.3f),
+                LightColor = new Color(0.72f, 0.88f, 1f), LightEnergy = 1.05f,
+                OmniRange = 16f, OmniAttenuation = 1.1f, ShadowEnabled = false,
+            });
+        }
+
+        private void BuildHiderLeg(Vector3 hip, float yawDeg, float phase, bool mirrored,
+            StandardMaterial3D darkMat, StandardMaterial3D clawMat)
+        {
+            var basis = new Basis(Vector3.Up, Mathf.DegToRad(yawDeg));
+            if (mirrored) basis = basis * new Basis(Vector3.Up, Mathf.Pi);
+            var pivot = new Node3D { Name = mirrored ? "HiderLegL" : "HiderLegR", Transform = new Transform3D(basis, hip) };
+            _hiderOpenRoot.AddChild(pivot);
+            // Hip socket and armored femur rising to a raised knee.
+            Models.Sphere(pivot, 0.40f, new Vector3(0.10f, 0.06f, 0f), _hiderOpenMat);
+            Models.Box(pivot, new Vector3(2.05f, 0.34f, 0.38f), new Vector3(1.02f, 0.26f, 0f), _hiderOpenMat, new Vector3(0f, 0f, 12f));
+            Models.Box(pivot, new Vector3(1.15f, 0.14f, 0.44f), new Vector3(0.78f, 0.40f, 0f), darkMat, new Vector3(0f, 0f, 12f));
+            Models.Sphere(pivot, 0.38f, new Vector3(2.05f, 0.52f, 0f), darkMat);
+            // Tibia dropping outward to the foot, with an armor shin plate and claw.
+            Models.Box(pivot, new Vector3(1.85f, 0.30f, 0.32f), new Vector3(2.66f, -0.10f, 0f), _hiderOpenMat, new Vector3(0f, 0f, -46f));
+            Models.Box(pivot, new Vector3(1.20f, 0.12f, 0.40f), new Vector3(2.62f, 0.02f, 0f), darkMat, new Vector3(0f, 0f, -46f));
+            Models.Cone(pivot, 0.24f, 0.85f, new Vector3(3.52f, -0.92f, 0f), clawMat, new Vector3(0f, 0f, -135f));
+            var tip = new Node3D { Name = "HiderLegTip", Position = new Vector3(3.70f, -1.05f, 0f) };
+            pivot.AddChild(tip);
+            _hiderLegTips.Add(tip);
+            _hiderLegs.Add(new HiderLegPivot { Pivot = pivot, BaseBasis = basis, Phase = phase });
         }
 
         private void AddEngineFx()

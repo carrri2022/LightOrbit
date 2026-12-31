@@ -188,9 +188,13 @@ namespace DarkOrbitPort.Core
             if (low == "grill_64")
             {
                 // Catwalk railings (ModBay Railing and the transporter guardrails):
-                // bright brushed steel so the guardrail bars read clearly.
-                var m = Mat(tex, new Color(0.84f, 0.90f, 1f), 0.40f, false, false, true);
-                m.Metallic = 0.46f;
+                // brushed steel with a faint cold rim glow so the bars read clearly
+                // around the dark transporter rim and bay catwalk.
+                var m = Mat(tex, new Color(0.86f, 0.92f, 1f), 0.46f, false, false, true);
+                m.Metallic = 0.32f;
+                m.EmissionEnabled = true;
+                m.Emission = new Color(0.42f, 0.50f, 0.62f);
+                m.EmissionEnergyMultiplier = 0.35f;
                 return m;
             }
             if (low == "zapper")
