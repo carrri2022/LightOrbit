@@ -389,10 +389,16 @@ namespace DarkOrbitPort.Core
                 // slab stay hidden so no oversized shell cuts across the snow canyon;
                 // ModTransporter keeps its authored housing without the huge
                 // Default/Catwalk room shell.
+                bool baseAlphaBuilding =
+                    sceneName.Equals("basealpha", StringComparison.OrdinalIgnoreCase) &&
+                    (material.Equals("Stonejade", StringComparison.OrdinalIgnoreCase) ||
+                     material.Equals("WallT", StringComparison.OrdinalIgnoreCase) ||
+                     material.Equals("cyanlight", StringComparison.OrdinalIgnoreCase));
                 bool outerShellPart =
                     (sceneName.Equals("basealpha", StringComparison.OrdinalIgnoreCase) &&
                      (material.Equals("BaseAlpha2", StringComparison.OrdinalIgnoreCase) ||
                       material.Equals("BaseAlphaRoof", StringComparison.OrdinalIgnoreCase))) ||
+                    baseAlphaBuilding ||
                     (sceneName.StartsWith("modtransporter", StringComparison.OrdinalIgnoreCase) &&
                      material.Equals("Catwalk", StringComparison.OrdinalIgnoreCase));
                 if (outerShellPart) continue;
@@ -440,6 +446,13 @@ namespace DarkOrbitPort.Core
                     Mesh = mesh,
                     MaterialOverride = sceneMat,
                 };
+                if (bayPadPart)
+                {
+                    // The authored ModBay pad plane is radius 13.5 around the
+                    // 19.5 m panel recess; enlarge it in XZ so the crisp
+                    // RepairbayFloor fills the octagonal rim hole cleanly.
+                    mi.Scale = new Vector3(1.62f, 1f, 1.62f);
+                }
                 if (hugeCatwalk)
                 {
                     // Huge Catwalk room shell.  It is shown only when the player is
@@ -475,6 +488,8 @@ namespace DarkOrbitPort.Core
         /// canyon floor.  Local y=+0.10 is the landing pad / walking plane.
         /// </summary>
         public const float ModBayPadPlaneY = 0.10f;
+        /// <summary>Local Y of the ModBay.wssc pad sub-mesh (authored y=-10).</summary>
+        public const float ModBayPadLocalY = -10f;
         // ModBay's Railing and arm actors are authored around the Default block
         // origin (8,0,2); applying it centres their ring on the pad at (0,0).
         public const float ModBayPartOffsetX = 8f;

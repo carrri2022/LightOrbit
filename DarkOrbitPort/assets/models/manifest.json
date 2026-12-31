@@ -143,6 +143,23 @@
   "textures": [],
   "verts": 36
  },
+ "enemies/nmeHider_open": {
+  "boundsMax": [
+   1.2514411211013794,
+   2.0046567916870117,
+   2.8884198665618896
+  ],
+  "boundsMin": [
+   -1.2494407892227173,
+   -1.7964824438095093,
+   -2.8155040740966797
+  ],
+  "faces": 218,
+  "obj": "models/enemies/nmeHider_open.obj",
+  "source": "models/enemies/resources/EHider_OPEN.wsmo",
+  "textures": [],
+  "verts": 198
+ },
  "fakewall.wt": {
   "boundsMax": [
    4.2504048347473145,

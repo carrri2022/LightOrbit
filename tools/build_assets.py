@@ -305,7 +305,8 @@ def save_image_bytes(data: bytes, dst_noext: str, stats: Dict[str, int]) -> Opti
     return out
 
 
-def convert(rel: str, raw: bytes, out_dir: str, stats: Dict[str, int], models_manifest: Dict[str, dict]) -> None:
+def convert(rel: str, raw: bytes, out_dir: str, stats: Dict[str, int], models_manifest: Dict[str, dict],
+            files: Optional[Dict[str, bytes]] = None) -> None:
     low = rel.lower()
     base, ext = os.path.splitext(rel)
 
@@ -474,6 +475,43 @@ def convert(rel: str, raw: bytes, out_dir: str, stats: Dict[str, int], models_ma
                 "source": rel,
             }
             stats["models"] += 1
+            # EHider (nmeHider) open-stance mesh: pose the skinned EHider.wsgo
+            # skeleton at the final key of EHider_OPEN.wsmo (expanded legs, tail
+            # and tentacles) and export it as a second mesh next to the closed egg.
+            if base_name == "ehider.wsgo" and files:
+                motion_rel = "models/enemies/resources/EHider_OPEN.wsmo"
+                motion_raw = files.get(motion_rel)
+                if motion_raw is None:
+                    for k, v in files.items():
+                        if k.lower() == motion_rel.lower():
+                            motion_raw = v
+                            motion_rel = k
+                            break
+                if motion_raw is not None:
+                    mwf, mmembers = decode_wld(motion_raw, motion_rel)
+                    if mwf is not None and mmembers:
+                        posed = wsgo_mesh.pose_mesh(geom, geom["meshes"][0], mmembers[0][1], -1)
+                        m = posed
+                        tris = m["tris"].reshape(-1, 3)
+                        tris = tris[(tris[:, 0] != tris[:, 1]) & (tris[:, 1] != tris[:, 2]) &
+                                    (tris[:, 0] != tris[:, 2])]
+                        open_mesh = {"V": m["pos"], "UV": m["uv"], "N": m["normals"],
+                                     "faces": tris, "vcount": m["N"]}
+                        open_rel = "models/enemies/nmeHider_open.obj"
+                        open_path = os.path.join(out_dir, open_rel)
+                        os.makedirs(os.path.dirname(open_path), exist_ok=True)
+                        wsgo_mesh.write_obj(open_path, [open_mesh], "EHider_OPEN")
+                        ov = open_mesh["V"]
+                        models_manifest["enemies/nmeHider_open"] = {
+                            "obj": open_rel,
+                            "textures": [],
+                            "verts": int(len(ov)),
+                            "faces": int(len(tris)),
+                            "boundsMin": [float(x) for x in ov.min(0)],
+                            "boundsMax": [float(x) for x in ov.max(0)],
+                            "source": motion_rel,
+                        }
+                        stats["models"] += 1
         else:
             stats["skipped"] += 1
         return
@@ -694,7 +732,7 @@ def main() -> int:
         if is_skipped(rel):
             stats["skipped"] += 1
             continue
-        convert(rel, files[rel], out_dir, stats, models_manifest)
+        convert(rel, files[rel], out_dir, stats, models_manifest, files)
 
     merge_alpha_textures(out_dir, stats)
     apply_color_keys(out_dir, stats)
@@ -705,6 +743,7 @@ def main() -> int:
 
     with open(os.path.join(out_dir, "models", "manifest.json"), "w", encoding="utf-8") as fh:
         json.dump(models_manifest, fh, indent=1, sort_keys=True)
+        fh.write("\n")
     with open(os.path.join(out_dir, "data", "asset_manifest.json"), "w", encoding="utf-8") as fh:
         json.dump(stats, fh, indent=1, sort_keys=True)
 
