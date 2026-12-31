@@ -481,23 +481,22 @@ namespace DarkOrbitPort.UI
             float k = K;
             float dw = DW;
             EnsureBriefText(k);
-            float bx = (dw - 450f) * 0.5f;
-            Art("art/hud/messagebox", bx, 0f);
             if (_briefLines.Count == 0) return;
-
-            // Dark translucent pad inside the classic messagebox frame so the crisp
-            // vector message text keeps high contrast over bright terrain.
-            float px0 = (bx + 11f) * k, py0 = 4f * k, pw0 = 427f * k, ph0 = 54f * k;
-            DrawRect(new Rect2(px0, py0, pw0, ph0), new Color(0.02f, 0.04f, 0.09f, 0.8f), true);
-            DrawRect(new Rect2(px0, py0, pw0, 1.5f), new Color(0.45f, 0.68f, 0.95f, 0.55f), true);
+            float bx = (dw - 458f) * 0.5f;
+            float boxX = Mathf.Round(bx * k), boxY = Mathf.Round(8f * k);
+            float boxW = Mathf.Round(458f * k), boxH = Mathf.Round(102f * k);
+            // Shared modern-classic briefing banner: dark translucent panel, crisp border,
+            // gold top trim and green corner brackets (same family as the menus).
+            Ui.ModernPanel(this, new Rect2(boxX, boxY, boxW, boxH));
 
             int px = _briefPx;
             int lineH = Mathf.RoundToInt(px * 1.16f);
             int start = _briefPage * 3;
-            float firstBase = py0 + px * 0.86f;
+            float padX = 16f * k;
+            float firstBase = boxY + 12f * k + px * 0.86f;
             for (int line = 0; line < 3 && start + line < _briefLines.Count; line++)
             {
-                HudText(new Vector2((bx + 16f) * k, firstBase + line * lineH), _briefLines[start + line], px,
+                HudText(new Vector2(boxX + padX, firstBase + line * lineH), _briefLines[start + line], px,
                     new Color(0.97f, 0.99f, 1f));
             }
 
@@ -507,13 +506,27 @@ namespace DarkOrbitPort.UI
             string adv1 = Gm.Scripts.HudText("advtext1"); if (string.IsNullOrEmpty(adv1)) adv1 = "-Press <";
             string adv2 = Gm.Scripts.HudText("advtext2"); if (string.IsNullOrEmpty(adv2)) adv2 = "> to continue-";
             string adv3 = Gm.Scripts.HudText("advtext3"); if (string.IsNullOrEmpty(adv3)) adv3 = "> to continue- Queued: ";
-            string prompt = left > 0 ? adv1 + key + adv3 + left : adv1 + key + adv2;
+            string suffix = left > 0 ? adv3 + left : adv2;
+            string prompt = adv1 + key + suffix;
             int spx = SmallPx;
-            float promptBase = (4f + 56f) * k + spx * 0.84f;
-            // Prompt strip: padded gold key text on the dark band inside the frame.
-            float promptW = Mathf.Max(Ui.Measure(prompt, spx).X + 18f, 180f * k);
-            DrawRect(new Rect2((bx + 13f) * k, (4f + 55f) * k, promptW, spx + 10f), new Color(0.05f, 0.1f, 0.18f, 0.85f), true);
-            HudText(new Vector2((bx + 18f) * k, promptBase), prompt, spx, new Color(0.82f, 0.9f, 1f));
+            // Prompt bar: modern pill inside the banner with the key in classic gold
+            // and the rest of the 2001 prompt string in pale green-white.
+            float promptW = Mathf.Max(Ui.Measure(prompt, spx).X + 26f, 190f * k);
+            float pillH = spx + 12f;
+            float px0 = Mathf.Round(boxX + 14f * k);
+            float py0 = Mathf.Round(boxY + boxH - pillH - 9f * k);
+            Rect2 pill = new Rect2(px0, py0, promptW, pillH);
+            DrawRect(pill, new Color(0.045f, 0.085f, 0.16f, 0.92f), true);
+            DrawRect(pill, new Color(0.45f, 0.68f, 0.95f, 0.72f), false, 1.5f);
+            DrawRect(new Rect2(pill.Position.X + 1.5f, pill.Position.Y + 1.5f, 2.5f, pill.Size.Y - 3f), new Color(0.42f, 0.9f, 0.6f, 0.9f), true);
+            float ty = py0 + (pillH - Ui.Font.GetHeight(spx)) * 0.5f + Ui.Font.GetAscent(spx);
+            float tx = px0 + 11f;
+            Color cPre = new Color(0.78f, 0.92f, 1f), cKey = new Color(1f, 0.86f, 0.46f);
+            Ui.TextShadow(this, new Vector2(tx, ty), adv1, spx, cPre);
+            tx += Ui.Measure(adv1, spx).X;
+            Ui.TextShadow(this, new Vector2(tx, ty), key, spx, cKey);
+            tx += Ui.Measure(key, spx).X;
+            Ui.TextShadow(this, new Vector2(tx, ty), suffix, spx, cPre);
         }
 
         private void DrawNotifications(Vector2 s)
@@ -533,11 +546,16 @@ namespace DarkOrbitPort.UI
                 if (a <= 0.01f) continue;
                 shown++;
                 float tw = Ui.Measure(n.Text, px).X;
-                float pw = tw + 30f, ph = px + 14f;
+                float pw = tw + 42f, ph = px + 16f;
                 Rect2 r = new Rect2(Mathf.Round(cx - pw * 0.5f), Mathf.Round(y - ph), pw, ph);
-                DrawRect(r, new Color(0.03f, 0.06f, 0.12f, 0.84f * a), true);
+                // Modern translucent notification pill with crisp border, classic green
+                // side accent and gold vector text.
+                DrawRect(new Rect2(r.Position + new Vector2(2f, 3f), r.Size), new Color(0f, 0f, 0f, 0.28f * a), true);
+                DrawRect(r, new Color(0.028f, 0.052f, 0.11f, 0.86f * a), true);
                 DrawRect(r, new Color(0.45f, 0.68f, 0.95f, 0.72f * a), false, 1.5f);
-                HudText(new Vector2(r.Position.X, r.Position.Y + 7f + px * 0.82f), n.Text, px,
+                DrawRect(new Rect2(r.Position.X + 1.5f, r.Position.Y + 1.5f, 3f, r.Size.Y - 3f), new Color(0.42f, 0.9f, 0.6f, 0.92f * a), true);
+                DrawRect(new Rect2(r.Position.X + 4.5f, r.Position.Y + 1.5f, r.Size.X - 6f, 1.8f), new Color(1f, 0.82f, 0.42f, 0.8f * a), true);
+                HudText(new Vector2(r.Position.X, r.Position.Y + 8f + px * 0.82f), n.Text, px,
                     new Color(1f, 0.92f, 0.65f, a), HorizontalAlignment.Center, pw);
                 y -= ph + 6f;
             }
@@ -555,8 +573,8 @@ namespace DarkOrbitPort.UI
             float tw = Ui.Measure(msg, px).X;
             float pw = tw + 64f, ph = px + 38f;
             Rect2 r = new Rect2(Mathf.Round(s.X * 0.5f - pw * 0.5f), Mathf.Round(s.Y * 0.46f - ph * 0.5f), pw, ph);
-            Ui.Panel(this, r, new Color(0.15f, 0.02f, 0.02f, 0.86f), new Color(1f, 0.36f, 0.28f, 0.92f), 2f);
-            DrawRect(new Rect2(r.Position.X + 2f, r.Position.Y + 2f, r.Size.X - 4f, 2.5f), new Color(1f, 0.55f, 0.35f, 0.85f), true);
+            Ui.ModernPanel(this, r, 1f, new Color(1f, 0.4f, 0.32f, 0.95f), new Color(1f, 0.62f, 0.38f, 0.95f));
+            DrawRect(new Rect2(r.Position.X + 4f, r.Position.Y + 6.5f, r.Size.X - 8f, 14f), new Color(0.55f, 0.08f, 0.06f, 0.30f), true);
             HudText(new Vector2(r.Position.X, r.Position.Y + ph * 0.5f + px * 0.36f), msg, px,
                 new Color(1f, 0.92f, 0.88f), HorizontalAlignment.Center, pw);
         }
@@ -652,8 +670,7 @@ namespace DarkOrbitPort.UI
             DrawRect(new Rect2(0f, h * 0.84f, w, h * 0.16f), new Color(0.01f, 0.02f, 0.05f, 0.90f), true);
 
             Rect2 panel = new Rect2(panelX, panelY, panelW, panelH);
-            Ui.Panel(this, panel, new Color(0.03f, 0.06f, 0.13f, 0.94f), new Color(0.45f, 0.68f, 0.95f, 0.75f), 2f);
-            DrawRect(new Rect2(panel.Position.X + 2f, panel.Position.Y + 2f, panel.Size.X - 4f, 3f), new Color(1f, 0.82f, 0.42f, 0.9f), true);
+            Ui.ModernPanel(this, panel, 1f, new Color(0.45f, 0.68f, 0.95f, 0.8f));
 
             float pad = Mathf.Clamp(h * 0.04f, 22f, 36f);
             float textX = panel.Position.X + pad;
@@ -665,7 +682,7 @@ namespace DarkOrbitPort.UI
             Ui.Text(this, new Vector2(textX, y + tagSize), "SECTOR BRIEFING", tagSize, new Color(0.62f, 0.82f, 1f, 0.95f));
             y += tagSize + 16f;
 
-            string headline = "DARK ORBIT";
+            string headline = MenuUI.TitleText;
             string subline = "";
             if (def != null && def.Texts.Count > 1)
             {
@@ -765,9 +782,8 @@ namespace DarkOrbitPort.UI
                 Rect2 pr = new Rect2(Mathf.Round(w * 0.5f - pw * 0.5f), Mathf.Round(h - 44f - ph), pw, ph);
                 bool hov = pr.HasPoint(m);
                 float pulse = 0.5f + 0.5f * Mathf.Sin((float)Time.GetTicksMsec() * 0.0045f);
-                Ui.Panel(this, pr,
-                    hov ? new Color(0.16f, 0.46f, 0.78f, 0.97f) : new Color(0.06f, 0.16f, 0.30f, 0.94f),
-                    new Color(0.55f, 0.85f, 1f, 0.65f + 0.35f * pulse), 2f);
+                Ui.ModernPanel(this, pr, 1f, new Color(0.55f, 0.85f, 1f, 0.65f + 0.35f * pulse), null, false);
+                if (hov) DrawRect(new Rect2(pr.Position.X + 2f, pr.Position.Y + 2f, pr.Size.X - 4f, pr.Size.Y - 4f), new Color(0.16f, 0.46f, 0.78f, 0.35f), true);
                 Ui.Text(this, new Vector2(pr.Position.X, pr.Position.Y + ph * 0.5f + ps * 0.36f), ContinuePrompt, ps,
                     new Color(1f, 0.94f, 0.72f), HorizontalAlignment.Center, pw);
             }

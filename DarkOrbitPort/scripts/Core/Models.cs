@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using Godot;
 
 namespace DarkOrbitPort.Core
@@ -6,6 +7,47 @@ namespace DarkOrbitPort.Core
     /// <summary>Material and procedural mesh helpers (player ships, enemies, pickups, projectiles).</summary>
     public static class Models
     {
+        private static Dictionary<string, string[]> _wsadMotions;
+
+        /// <summary>
+        /// Original enemy .wsad actor motion catalog exported by tools/ws_anim.py from the
+        /// WildTangent setup archive (Icefighter.wsad -> ActorDef EFighter_pink, motions
+        /// EFighter_IDLE/ATTACK/DEATH; Icehider.wsad -> EHider_CLOSED/OPEN/IDLE/ATTACK/DEATH;
+        /// Icebonker.wsad -> EBonker_SLEEP_IDLE/SLEEP_TO_ATTACK/ATTACK_IDLE/RECOVER_TO_SLEEP/DEATH;
+        /// Iceturret.wsad -> ETurret_IDLE/ATTACK).  EnemyAI selects these clip names for
+        /// each AI state and drives the procedural wing/shell rig with them.
+        /// </summary>
+        public static string[] WsadMotionsFor(string actor)
+        {
+            if (_wsadMotions == null)
+            {
+                _wsadMotions = new Dictionary<string, string[]>(StringComparer.OrdinalIgnoreCase);
+                const string path = "res://assets/data/wsad_motions.json";
+                if (FileAccess.FileExists(path))
+                {
+                    Variant parsed = Json.ParseString(FileAccess.GetFileAsString(path));
+                    if (parsed.VariantType == Variant.Type.Dictionary)
+                    {
+                        var doc = parsed.AsGodotDictionary();
+                        if (doc.ContainsKey("actors") && doc["actors"].VariantType == Variant.Type.Dictionary)
+                        {
+                            foreach (var kv in doc["actors"].AsGodotDictionary())
+                            {
+                                if (kv.Value.VariantType != Variant.Type.Dictionary) continue;
+                                var ad = kv.Value.AsGodotDictionary();
+                                if (!ad.ContainsKey("motions")) continue;
+                                var arr = ad["motions"].AsGodotArray();
+                                var list = new List<string>(arr.Count);
+                                foreach (var mv in arr) list.Add(mv.AsString());
+                                _wsadMotions[kv.Key.AsString()] = list.ToArray();
+                            }
+                        }
+                    }
+                }
+            }
+            return _wsadMotions.TryGetValue(actor ?? "", out var m) ? m : Array.Empty<string>();
+        }
+
         public static StandardMaterial3D Mat(Texture2D tex, Color tint, float rough = 0.75f, bool unshaded = false,
             bool transparent = false, bool twoSided = false, bool billboard = false, bool noDepth = false, Color? emission = null)
         {
@@ -64,6 +106,23 @@ namespace DarkOrbitPort.Core
             bool bay = scene == "modbay";
             bool gate = scene.StartsWith("modtransporter", StringComparison.Ordinal);
             Texture2D tex = string.IsNullOrEmpty(texName) ? null : Assets.Texture("models/" + texName);
+            if (bay && low == "pad")
+            {
+                // ModBay's own octagonal pad plane: the original pad material maps the
+                // tiled pad.jpg and reads as a flat grey octagon.  Use the crisp
+                // RepairbayFloor plate (Assets remaps the octagon UVs 0..1) instead.
+                var floorTex = Assets.Texture("models/RepairbayFloor");
+                if (floorTex != null)
+                {
+                    var fm = Mat(floorTex, new Color(1f, 0.99f, 0.96f), 0.58f, false, false, true);
+                    fm.Metallic = 0.08f;
+                    fm.EmissionEnabled = true;
+                    fm.Emission = Colors.White;
+                    fm.EmissionTexture = floorTex;
+                    fm.EmissionEnergyMultiplier = 0.28f;
+                    return fm;
+                }
+            }
             if (low == "light_64" || low == "lightb_64" || low == "lightg_64" || low == "lightr_64")
             {
                 var m = Mat(tex, Colors.White, 0.3f, true, true, true, false, false, new Color(1f, 0.95f, 0.82f));

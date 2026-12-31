@@ -277,7 +277,7 @@ namespace DarkOrbitPort.Core
             switch (_smokeStep)
             {
                 case -1:
-                    GD.Print($"[Smoke] intro menu title state={State} screen={MenuUi.Screen}");
+                    GD.Print($"[Smoke] intro menu title state={State} screen={MenuUi.Screen} title='{MenuUI.TitleText}' subtitle=''");
                     MenuUi.Open(MenuScreen.Difficulty); _smokeTimer = 0.2f; _smokeStep = -2; break;
                 case -2:
                     MenuUi.Open(MenuScreen.Load); _smokeTimer = 0.2f; _smokeStep = -3; break;
@@ -368,13 +368,43 @@ namespace DarkOrbitPort.Core
                 {
                     bool s = SaveGame();
                     GD.Print($"[Smoke] save={s} exists={SaveSystem.Exists()} state={State} time={GameTime:0.0} projectiles={Projectiles.Count} fx={_fx.Count}");
-                    bool roofChecked = false;
+                    bool roofChecked = false, modBayChecked = false;
                     for (int lvl = 2; lvl <= 5; lvl++)
                     {
                         LoadLevel(lvl);
                         State = GameState.Playing;
                         GD.Print($"[Smoke] level {lvl} '{Level.Name}' map={Level.MapName} enemies={Enemies.Count} pickups={Pickups.Count} resources={Resources.Count} triggers={Triggers.Count} bays={Bays.Count} boss={(Boss != null ? "yes" : "no")} fog={Level.FogStart:0}-{Level.FogEnd:0} arms={_repairArms.Count}");
                         LogSectorAudit(lvl);
+                        if (!modBayChecked)
+                        {
+                            var mbNode = WorldRoot.GetNodeOrNull<Node3D>("ModBay");
+                            if (mbNode != null)
+                            {
+                                modBayChecked = true;
+                                var sceneRoot = mbNode.GetNodeOrNull<Node3D>("Scene_modbay");
+                                var padMi = sceneRoot?.GetNodeOrNull<MeshInstance3D>("Pad_RepairbayFloor");
+                                string padTex = padMi?.MaterialOverride is StandardMaterial3D pm && pm.AlbedoTexture != null
+                                    ? (pm.AlbedoTexture == Assets.Texture("models/RepairbayFloor") ? "RepairbayFloor" : "other") : "none";
+                                int warmOmnis = 0;
+                                foreach (Node ch in mbNode.GetChildren()) if (ch is OmniLight3D) warmOmnis++;
+                                int addLights = 0;
+                                bool railing = false;
+                                if (sceneRoot != null)
+                                {
+                                    foreach (Node ch in sceneRoot.GetChildren())
+                                    {
+                                        if (ch is not MeshInstance3D mi) continue;
+                                        string cn = mi.Name.ToString();
+                                        if (cn.Contains("light_64") && mi.MaterialOverride is StandardMaterial3D lm && lm.BlendMode == BaseMaterial3D.BlendModeEnum.Add) addLights++;
+                                        if (cn.Contains("grill_64")) railing = true;
+                                    }
+                                }
+                                bool scenePad = Bays.Exists(b => b.UsesScenePad);
+                                bool overlaySkipped = Bays.Exists(b => b.UsesScenePad && b.Node.GetNodeOrNull("LandingPad") == null);
+                                GD.Print($"[Smoke] modbay bay: level={lvl} pad={padMi != null} padTex={padTex} additiveLights={addLights} warmOmnis={warmOmnis} arms={_repairArms.Count} railing={railing} scenePad={scenePad} overlaySkipped={overlaySkipped} roofCanopy={_bayRoofs.Count > 0}");
+                                if (padMi == null || padTex != "RepairbayFloor" || addLights == 0 || warmOmnis == 0 || !railing || !scenePad || !overlaySkipped) GD.PrintErr("[Smoke] modbay bay check failed");
+                            }
+                        }
                         if (!roofChecked && _bayRoofs.Count > 0 && Bays.Count > 0)
                         {
                             // Verify the ModBay roof canopy hides only while docked at its bay.
@@ -452,7 +482,7 @@ namespace DarkOrbitPort.Core
                     if (Boss != null)
                     {
                         foreach (var part in Boss.Parts) { if (part.Alive) Boss.HitPart(part, 999999f, this); }
-                        GD.Print($"[Smoke] boss defeated={Boss.Defeated} BossDefeated={BossDefeated} state={State} stash={Stash} kills={TotalKills}");
+                        GD.Print($"[Smoke] boss defeated={Boss.Defeated} BossDefeated={BossDefeated} state={State} stash={Stash} kills={TotalKills} wsad={Boss.WsadMotion} catalog={Models.WsadMotionsFor("EBossMain").Length}");
                     }
                     else GD.PrintErr("[Smoke] boss missing in level 5");
                     _smokeTimer = 0.6f; _smokeStep++; break;
@@ -1153,13 +1183,13 @@ namespace DarkOrbitPort.Core
                     var lampA = new OmniLight3D
                     {
                         Name = "BayLampCeiling", Position = new Vector3(0f, 26f, 0f),
-                        LightColor = new Color(0.9f, 0.95f, 1f), LightEnergy = 3.2f, OmniRange = 95f, OmniAttenuation = 0.7f,
+                        LightColor = new Color(0.9f, 0.95f, 1f), LightEnergy = 1.8f, OmniRange = 95f, OmniAttenuation = 0.7f,
                     };
                     bayNode.AddChild(lampA);
                     var padLamp = new SpotLight3D
                     {
                         Name = "BayPadLight", Position = new Vector3(0f, 46f, -16f),
-                        LightColor = new Color(1f, 0.95f, 0.85f), LightEnergy = 5f,
+                        LightColor = new Color(1f, 0.95f, 0.85f), LightEnergy = 2.6f,
                         SpotRange = 110f, SpotAngle = 52f, SpotAngleAttenuation = 0.45f, SpotAttenuation = 0.8f,
                     };
                     bayNode.AddChild(padLamp);
@@ -1171,7 +1201,7 @@ namespace DarkOrbitPort.Core
                         var sideLamp = new OmniLight3D
                         {
                             Name = "BaySideLamp", Position = lp,
-                            LightColor = new Color(0.95f, 0.9f, 0.8f), LightEnergy = 1.6f,
+                            LightColor = new Color(0.95f, 0.9f, 0.8f), LightEnergy = 1.0f,
                             OmniRange = 58f, OmniAttenuation = 1.0f, ShadowEnabled = false,
                         };
                         bayNode.AddChild(sideLamp);
@@ -1181,7 +1211,7 @@ namespace DarkOrbitPort.Core
                     bayNode.AddChild(new OmniLight3D
                     {
                         Name = "BayPadPool", Position = new Vector3(0f, 9f, 0f),
-                        LightColor = new Color(1f, 0.84f, 0.62f), LightEnergy = 2.4f,
+                        LightColor = new Color(1f, 0.84f, 0.62f), LightEnergy = 2.0f,
                         OmniRange = 38f, OmniAttenuation = 1.15f, ShadowEnabled = false,
                     });
                     // Original RepairBayArm actors stored in the ModBay.wssc manifest
@@ -1760,20 +1790,98 @@ namespace DarkOrbitPort.Core
         }
 
         /// <summary>
+        /// Computes the safe arrival point for an action 13 teleport destination trigger.
+        /// Trigger.doAction() is not decompiled in darkorbit_src and TMAPOBJECT.java is
+        /// absent, so the destination is the action 13 trigger's map position plus its
+        /// TMAPOBJECT miscVec (horizontal exit offset: ice base1 miscVec=(24,0,0); the
+        /// other base1 triggers use (0,16,0), which is vertical only).  The ship is moved
+        /// out along the exit offset until its 4.6 m hull sphere clears every building
+        /// clip collider and the terrain heightmap; when the trigger lies on a
+        /// ModTransporter pad it also floats HoverClearance above the stone rim.  This
+        /// keeps base returns out of the ModSpawn2 figure-8 rim / clip walls.
+        /// </summary>
+        public Vector3 LocalTeleportArrival(TriggerZone dest)
+        {
+            Vector3 src = dest.Pos;
+            Vector2 exit = dest.ExitOffsetXZ;
+            float exitLen = exit.Length();
+            if (exitLen > 0.1f) exit /= exitLen;
+            if (exitLen > 0.1f)
+            {
+                for (float d = exitLen; d <= exitLen + 56f; d += 2f)
+                {
+                    float cx = src.X + exit.X * d, cz = src.Z + exit.Y * d;
+                    if (cx < 6f || cx > Map.WorldWidth - 6f || cz < 6f || cz > Map.WorldHeight - 6f) break;
+                    Vector3 cand = new Vector3(cx, LocalTeleportArrivalY(cx, cz), cz);
+                    if (ArrivalClear(cand)) return cand;
+                }
+            }
+            for (float rad = 10f; rad <= 84f; rad += 4f)
+            {
+                for (int i = 0; i < 16; i++)
+                {
+                    float a = i * Mathf.Tau / 16f;
+                    float cx = src.X + Mathf.Sin(a) * rad, cz = src.Z + Mathf.Cos(a) * rad;
+                    if (cx < 6f || cx > Map.WorldWidth - 6f || cz < 6f || cz > Map.WorldHeight - 6f) continue;
+                    Vector3 cand = new Vector3(cx, LocalTeleportArrivalY(cx, cz), cz);
+                    if (ArrivalClear(cand)) return cand;
+                }
+            }
+            return new Vector3(src.X, LocalTeleportArrivalY(src.X, src.Z), src.Z);
+        }
+
+        private float LocalTeleportArrivalY(float x, float z)
+        {
+            float y = TransporterFlightYAt(x, z);
+            if (Map != null)
+            {
+                float h = Map.MaxTerrainAround(x, z, 5f);
+                if (h > -9000f && h >= y - 1.5f) y = h + 3.5f;
+                y = Mathf.Max(y, Map.PlayHeight);
+            }
+            return y;
+        }
+
+        private bool ArrivalClear(Vector3 p)
+        {
+            if (Map == null) return true;
+            if (InTransporterClearZone(p)) return true; // gate pads glide over their own rim
+            return !PointBlockedForShip(p, 4.6f);
+        }
+
+        /// <summary>True when a ship sphere at p overlaps terrain or a building clip triangle.</summary>
+        public bool PointBlockedForShip(Vector3 p, float radius)
+        {
+            if (Map == null) return false;
+            if (p.X < 6f || p.X > Map.WorldWidth - 6f || p.Z < 6f || p.Z > Map.WorldHeight - 6f) return true;
+            if (Map.TerrainBlockedPoint(p.X, p.Z, p.Y, 1.0f)) return true;
+            float r2 = radius * radius;
+            foreach (var t in _worldColliderTris)
+            {
+                Vector3 a = t[0], b = t[1], c = t[2];
+                Vector3 mn = new Vector3(Mathf.Min(a.X, Mathf.Min(b.X, c.X)), Mathf.Min(a.Y, Mathf.Min(b.Y, c.Y)), Mathf.Min(a.Z, Mathf.Min(b.Z, c.Z)));
+                Vector3 mx = new Vector3(Mathf.Max(a.X, Mathf.Max(b.X, c.X)), Mathf.Max(a.Y, Mathf.Max(b.Y, c.Y)), Mathf.Max(a.Z, Mathf.Max(b.Z, c.Z)));
+                float dx = Mathf.Max(mn.X - p.X, Mathf.Max(0f, p.X - mx.X));
+                float dy = Mathf.Max(mn.Y - p.Y, Mathf.Max(0f, p.Y - mx.Y));
+                float dz = Mathf.Max(mn.Z - p.Z, Mathf.Max(0f, p.Z - mx.Z));
+                if (dx * dx + dy * dy + dz * dz >= r2) continue;
+                Vector3 cp = ClosestPointOnTriangle(p, a, b, c);
+                if ((p - cp).LengthSquared() < r2) return true;
+            }
+            return false;
+        }
+
+        /// <summary>
         /// Trigger action 12 (ta_teleportStart): original paired gate teleport within the
         /// current map. The destination is the action 13 (ta_teleportEnd) trigger with the
         /// same trigLink (see Trigger.findTargetObject). Runs the same tunnel/warp effect
-        /// as a level teleport, then places the ship at the partner trigger.
+        /// as a level teleport, then places the ship at the safe partner arrival point.
         /// </summary>
-        public void StartLocalTeleport(Vector3 dest)
+        public void StartLocalTeleport(TriggerZone dest)
         {
-            if (State == GameState.Warp || State == GameState.Transition) return;
+            if (dest == null || State == GameState.Warp || State == GameState.Transition) return;
             _warpLocal = true;
-            // Action 12 -> action 13 arrival floats above the ModTransporter top
-            // rim (rim + hover clearance) when the target lies on a transporter
-            // pad, never sunk below the stone outer ring at raw terrain/play height.
-            float destY = TransporterFlightYAt(dest.X, dest.Z);
-            _warpLocalDest = new Vector3(dest.X, destY, dest.Z);
+            _warpLocalDest = LocalTeleportArrival(dest);
             _warpTimer = 0f;
             WarpFade = 0f;
             State = GameState.Warp;
@@ -1964,7 +2072,18 @@ namespace DarkOrbitPort.Core
                 }
                 bayNotes.Add($"{rb.Position.X:0},{rb.Position.Z:0}->{best}@{Mathf.Sqrt(bestD2):0}");
             }
-            GD.Print($"[Smoke] sector audit: level={lvl} map={Level.MapName} mapFile={Level.MapFile} objs={allObjs.Count} triggers={Triggers.Count} trigActions=[{string.Join(" ", actStr)}] unhandled=[{string.Join(", ", unhandled)}] skipped=[{string.Join(", ", skipped)}] doors={_slidingDoors.Count} pickups={Pickups.Count} resources={Resources.Count} enemies={Enemies.Count} bays={Bays.Count} transporters={nTp} modBays={nMb} bayPads=[{string.Join(", ", bayNotes)}] bossParts={(Boss != null ? Boss.Parts.Count : 0)} near=[{string.Join(", ", near)}]");
+            var tpNotes = new List<string>();
+            foreach (var t in Triggers)
+            {
+                if (t.Action != TriggerZone.ActTeleportEnd) continue;
+                bool paired = t.TrigLink != 0 && Triggers.Exists(o => o != t && o.Action == TriggerZone.ActTeleportStart && o.TrigLink == t.TrigLink);
+                if (!paired) continue;
+                Vector3 arr = LocalTeleportArrival(t);
+                bool clear = InTransporterClearZone(arr) || !PointBlockedForShip(arr, 4.0f);
+                tpNotes.Add($"{t.Name}:exit({t.VecX:0},{t.VecZ:0})->({arr.X:0.0},{arr.Y:0.0},{arr.Z:0.0}):clear={clear}");
+                if (!clear) GD.PrintErr("[Smoke] teleport arrival blocked: " + t.Name);
+            }
+            GD.Print($"[Smoke] sector audit: level={lvl} map={Level.MapName} mapFile={Level.MapFile} objs={allObjs.Count} triggers={Triggers.Count} trigActions=[{string.Join(" ", actStr)}] unhandled=[{string.Join(", ", unhandled)}] skipped=[{string.Join(", ", skipped)}] doors={_slidingDoors.Count} pickups={Pickups.Count} resources={Resources.Count} enemies={Enemies.Count} bays={Bays.Count} transporters={nTp} modBays={nMb} bayPads=[{string.Join(", ", bayNotes)}] tpArr=[{string.Join(", ", tpNotes)}] bossParts={(Boss != null ? Boss.Parts.Count : 0)} near=[{string.Join(", ", near)}]");
         }
 
         private void SmokeFlowChecks()
@@ -2006,7 +2125,25 @@ namespace DarkOrbitPort.Core
                 probeSpawn != null && probeSpawn.GetChildCount() >= 8 &&
                 probeBase != null && probeBase.GetChildCount() >= 12;
             bool bayRoofSplit = probeBay != null && probeBay.GetNodeOrNull<Node3D>("BayRoofCanopy") != null;
+            var probePad = probeBay?.GetNodeOrNull<MeshInstance3D>("Pad_RepairbayFloor");
+            bool padTexOk = probePad?.MaterialOverride is StandardMaterial3D psm && psm.AlbedoTexture != null && psm.AlbedoTexture == Assets.Texture("models/RepairbayFloor");
+            int bayAddLights = 0;
+            bool bayRailing = false;
+            if (probeBay != null)
+            {
+                foreach (Node ch in probeBay.GetChildren())
+                {
+                    string cn = ch.Name.ToString();
+                    if (ch is MeshInstance3D bmi)
+                    {
+                        if (cn.Contains("light_64") && bmi.MaterialOverride is StandardMaterial3D blm && blm.BlendMode == BaseMaterial3D.BlendModeEnum.Add) bayAddLights++;
+                        if (cn.Contains("grill_64")) bayRailing = true;
+                    }
+                }
+            }
             GD.Print($"[Smoke] architecture parts: basealpha={probeBase?.GetChildCount() ?? 0} modbay={probeBay?.GetChildCount() ?? 0} bayRoof={bayRoofSplit} modtransporter={probeGate?.GetChildCount() ?? 0} arms={_repairArms.Count} fog={Level.FogStart:0}-{Level.FogEnd:0}/{Level.FogColor} topSpeed={Player.TopSpeed:0} topStrafe={Player.TopStrafe:0}");
+            GD.Print($"[Smoke] modbay scene: pad={probePad != null} padTex={padTexOk} additiveLightParts={bayAddLights} railing={bayRailing} roofCanopy={bayRoofSplit} sceneMotions={Models.WsadMotionsFor("EHider").Length}");
+            if (probePad == null || !padTexOk || bayAddLights == 0 || !bayRailing || !bayRoofSplit) GD.PrintErr("[Smoke] modbay pad/light/railing scene check failed");
             probeBay?.Free(); probeGate?.Free(); probeSpawn?.Free(); probeBase?.Free();
             if (!scenesOk) GD.PrintErr("[Smoke] decoded scene parts missing");
             {
@@ -2062,17 +2199,47 @@ namespace DarkOrbitPort.Core
             TriggerZone ltDest = lt != null ? Triggers.Find(o => o != lt && o.Action == TriggerZone.ActTeleportEnd && o.TrigLink == lt.TrigLink) : null;
             bool localTp = false;
             float localDist = -1f;
+            bool localClear = false;
             if (lt != null && ltDest != null)
             {
-                Vector3 want = ltDest.Pos;
+                Vector3 want = LocalTeleportArrival(ltDest);
                 FireTrigger(lt);
                 int lf = 0;
                 while (State == GameState.Warp && lf++ < 200) UpdateWarp(1f / 60f);
                 float dx = Player.Pos.X - want.X, dz = Player.Pos.Z - want.Z;
                 localDist = Mathf.Sqrt(dx * dx + dz * dz);
-                localTp = State == GameState.Playing && localDist < 1.5f;
+                bool exact = State == GameState.Playing && localDist < 0.6f && MathF.Abs(Player.Pos.Y - want.Y) < 0.6f;
+                localClear = InTransporterClearZone(Player.Pos) || !PointBlockedForShip(Player.Pos, 4.0f);
+                // Exit path: at least one heading 26-40 units off the pad must be open so
+                // the ship can fly straight out instead of staying inside the rim bowl.
+                bool canLeave = false;
+                for (int k = 0; k < 8 && !canLeave; k++)
+                {
+                    float la = k * Mathf.Pi / 4f;
+                    foreach (float rad in new[] { 26f, 36f })
+                    {
+                        Vector3 cand = new Vector3(Player.Pos.X + Mathf.Sin(la) * rad, Player.Pos.Y, Player.Pos.Z + Mathf.Cos(la) * rad);
+                        if (!PointBlockedForShip(cand, 4.5f)) { canLeave = true; break; }
+                    }
+                }
+                localTp = exact && localClear && canLeave;
+                GD.Print($"[Smoke] local teleport arrival: trigger={ltDest.Name} exit=({ltDest.VecX:0},{ltDest.VecZ:0}) want=({want.X:0.0},{want.Y:0.0},{want.Z:0.0}) got=({Player.Pos.X:0.0},{Player.Pos.Y:0.0},{Player.Pos.Z:0.0}) clear={localClear} exact={exact} canLeave={canLeave} terrainBlocked={Map.TerrainBlocks(Player.Pos.X, Player.Pos.Z, Player.Pos.Y)}");
+                if (!localTp) GD.PrintErr("[Smoke] local teleport arrival probe failed");
             }
-            GD.Print($"[Smoke] original assets: meshes={meshesOk} gates={GateCount} musicFiles={musicFiles} musicTrigger={musicBefore}->{musicAfter} localTeleport={localTp} dist={localDist:0.0}");
+            GD.Print($"[Smoke] original assets: meshes={meshesOk} gates={GateCount} musicFiles={musicFiles} musicTrigger={musicBefore}->{musicAfter} localTeleport={localTp} dist={localDist:0.0} clear={localClear}");
+            // WSAD actor/motion catalog exported by tools/ws_anim.py from the setup zip.
+            {
+                string[] ef = Models.WsadMotionsFor("EFighter");
+                string[] eh = Models.WsadMotionsFor("EHider");
+                string[] eb = Models.WsadMotionsFor("EBonker");
+                string[] et = Models.WsadMotionsFor("ETurret");
+                bool wsadOk = Array.IndexOf(ef, "EFighter_IDLE") >= 0 && Array.IndexOf(ef, "EFighter_ATTACK") >= 0 &&
+                    Array.IndexOf(eh, "EHider_OPEN") >= 0 && Array.IndexOf(eh, "EHider_CLOSED") >= 0 &&
+                    Array.IndexOf(eh, "EHider_ATTACK") >= 0 && Array.IndexOf(eb, "EBonker_ATTACK_IDLE") >= 0 &&
+                    Array.IndexOf(et, "ETurret_IDLE") >= 0;
+                GD.Print($"[Smoke] wsad catalog: EFighter={string.Join("/", ef)} EHider={string.Join("/", eh)} EBonker={string.Join("/", eb)} ETurret={string.Join("/", et)} ok={wsadOk}");
+                if (!wsadOk) GD.PrintErr("[Smoke] wsad motion catalog check failed");
+            }
             {
                 var oldP = Controls.Profile; bool oldL = Controls.ProfileLocked;
                 Controls.SetProfile(ControllerProfile.Gamepad, true);
@@ -2107,11 +2274,20 @@ namespace DarkOrbitPort.Core
                     bool sawOpen = false, sawWindup = false, sawShock = false, sawLightning = false, arcAtShip = false;
                     int firstDmgFrame = -1;
                     float startShield = Player.Shield, startHull = Player.Hull;
+                    float openAtShock = -1f, windupMin = 1f, windupMax = -1f;
+                    int firstShockFrame = -1;
+                    bool sawClosing = false;
                     for (int f = 0; f < 480 && hider.Alive; f++)
                     {
                         hider.UpdateEnemy(this, 1f / 60f);
                         if (hider.HiderOpen > 0.6f) sawOpen = true;
-                        if (hider.HiderWindup) sawWindup = true;
+                        if (hider.HiderWindup)
+                        {
+                            sawWindup = true;
+                            windupMin = Mathf.Min(windupMin, hider.HiderOpen);
+                            windupMax = Mathf.Max(windupMax, hider.HiderOpen);
+                        }
+                        if (hider.HiderShocking && openAtShock < 0f) { openAtShock = hider.HiderOpen; firstShockFrame = f; }
                         if (hider.HiderShocking) sawShock = true;
                         if (FxRoot != null)
                         {
@@ -2141,8 +2317,27 @@ namespace DarkOrbitPort.Core
                         if (firstDmgFrame < 0 && (Player.Shield < startShield - 0.01f || Player.Hull < startHull - 0.01f)) firstDmgFrame = f;
                     }
                     float dmg = (startShield - Player.Shield) + (startHull - Player.Hull);
-                    GD.Print($"[Smoke] hider shock: open={sawOpen} windup={sawWindup} shock={sawShock} lightning={sawLightning} arcAtShip={arcAtShip} dmg={dmg:0.0} firstDmgFrame={firstDmgFrame} state={hider.HiderState}");
-                    if (!sawOpen || !sawWindup || !sawShock || !sawLightning || !arcAtShip || dmg <= 0f || firstDmgFrame < 0)
+                    // Move the ship out of chase range: the hider must play its closing frames
+                    // over the sink and return to the dormant closed shell (open -> 0).
+                    float openBeforeDormant = hider.HiderOpen;
+                    Player.Pos = new Vector3(hider.Pos.X + 240f, Player.Pos.Y, hider.Pos.Z);
+                    int closeFrames = 0;
+                    while (hider.HiderState != "Hidden" && closeFrames++ < 600 && hider.Alive)
+                    {
+                        hider.UpdateEnemy(this, 1f / 60f);
+                        if (hider.HiderOpen < openBeforeDormant - 0.02f) sawClosing = true;
+                    }
+                    for (int e = 0; e < 40 && hider.Alive; e++)
+                    {
+                        hider.UpdateEnemy(this, 1f / 60f);
+                        if (hider.HiderOpen < openBeforeDormant - 0.02f) sawClosing = true;
+                    }
+                    bool returnedDormant = hider.HiderState == "Hidden";
+                    float closedOpen = hider.HiderOpen;
+                    bool unfoldedBeforeShock = sawWindup && firstShockFrame > 0 && openAtShock >= 0.99f;
+                    bool closedAgain = returnedDormant && closedOpen < 0.25f && sawClosing;
+                    GD.Print($"[Smoke] hider shock: open={sawOpen} windup={sawWindup} shock={sawShock} lightning={sawLightning} arcAtShip={arcAtShip} dmg={dmg:0.0} firstDmgFrame={firstDmgFrame} shockFrame={firstShockFrame} shockOpen={openAtShock:0.00} windupOpen={windupMin:0.00}->{windupMax:0.00} unfoldedBeforeShock={unfoldedBeforeShock} dormant={returnedDormant} closeOpen={closedOpen:0.00} closedAgain={closedAgain} closeFrames={closeFrames} motion={hider.WsadMotion} state={hider.HiderState}");
+                    if (!sawOpen || !sawWindup || !sawShock || !sawLightning || !arcAtShip || dmg <= 0f || firstDmgFrame < 0 || !unfoldedBeforeShock || !closedAgain)
                         GD.PrintErr("[Smoke] hider shock probe failed");
                     Player.Pos = oldPos;
                     Player.Heading = oldHeading;
@@ -2150,6 +2345,173 @@ namespace DarkOrbitPort.Core
                     Player.Shield = oldShield;
                     Player.IsDead = oldDead;
                 }
+            }
+            // Terrain wall avoidance probe: place a test Bloodwasp on the open side of a
+            // snow ridge and fly it straight at the ridge; it must never enter the
+            // heightmap wall and must steer/slide around it.
+            {
+                var map = Map;
+                bool found = false;
+                Vector3 ridge = Vector3.Zero, start = Vector3.Zero;
+                for (float x = 40f; x < map.WorldWidth - 40f && !found; x += 7f)
+                {
+                    for (float z = 40f; z < map.WorldHeight - 40f && !found; z += 7f)
+                    {
+                        if (Mathf.Abs(x - Player.Pos.X) < 110f && Mathf.Abs(z - Player.Pos.Z) < 110f) continue;
+                        float h = map.GetHeight(x, z);
+                        if (h < map.PlayHeight + 1.5f) continue;
+                        for (int k = 0; k < 8 && !found; k++)
+                        {
+                            float a = k * Mathf.Pi / 4f;
+                            float sx = x + Mathf.Sin(a) * 13f, sz = z + Mathf.Cos(a) * 13f;
+                            if (sx < 30f || sx > map.WorldWidth - 30f || sz < 30f || sz > map.WorldHeight - 30f) continue;
+                            if (map.TerrainBlockedPoint(sx, sz, map.PlayHeight, 2.5f)) continue;
+                            if (map.TerrainBlockedPoint(x + Mathf.Sin(a) * 6f, z + Mathf.Cos(a) * 6f, map.PlayHeight, 2.5f)) continue;
+                            ridge = new Vector3(x, map.PlayHeight, z);
+                            start = new Vector3(sx, map.PlayHeight, sz);
+                            found = true;
+                        }
+                    }
+                }
+                var tdef = Scripts.Obj("IFighter");
+                if (found && tdef != null)
+                {
+                    var src = new MapObject { Position = start, Rotation = Vector3.Zero };
+                    src.Data["itemDescriptor"] = "IFighter";
+                    var probe = new EnemyAI { Name = "TerrainProbe" };
+                    EntityRoot.AddChild(probe);
+                    probe.Setup(this, src, tdef, EnemyKind.Fighter, 1, 1f, 1f, 1f);
+                    probe.Pos = start;
+                    probe.Heading = EnemyAI.HeadingTo(start, ridge);
+                    probe.Awake = true;
+                    probe.CurSpeed = probe.MaxVel;
+                    float h0 = probe.Heading;
+                    bool everInside = false;
+                    float maxTurn = 0f;
+                    int avoided = 0;
+                    for (int f = 0; f < 240 && probe.Alive; f++)
+                    {
+                        probe.UpdateEnemy(this, 1f / 60f);
+                        if (map.TerrainBlockedPoint(probe.Pos.X, probe.Pos.Z, probe.Pos.Y, 0.5f)) everInside = true;
+                        avoided = probe.TerrainAvoidCount;
+                        float turn = Mathf.Abs(EnemyAI.DeltaAngle(h0, probe.Heading));
+                        if (turn > maxTurn) maxTurn = turn;
+                    }
+                    bool blockedEnd = map.TerrainBlockedPoint(probe.Pos.X, probe.Pos.Z, probe.Pos.Y, 0.5f);
+                    GD.Print($"[Smoke] terrain avoid: ridge=({ridge.X:0},{ridge.Z:0}) h={map.GetHeight(ridge.X, ridge.Z):0.0} play={map.PlayHeight:0.0} start=({start.X:0},{start.Z:0}) end=({probe.Pos.X:0},{probe.Pos.Z:0}) avoidCount={avoided} turned={maxTurn:0.0} insideEver={everInside} blockedEnd={blockedEnd}");
+                    if (avoided <= 0 || blockedEnd || everInside) GD.PrintErr("[Smoke] terrain avoidance probe failed");
+                    probe.QueueFree();
+                    if (probe.BarRootNode != null && IsInstanceValid(probe.BarRootNode)) probe.BarRootNode.QueueFree();
+                }
+                else GD.Print($"[Smoke] terrain avoid: probe skipped found={found} def={tdef != null}");
+            }
+            // nmeTurret projectile / SFX probe against the 2001 items.dat values.
+            {
+                string[] tdefs = { "ITurret", "ITurret2", "ITurret3", "ITurret4" };
+                var wid = new List<int>();
+                bool defsOk = true;
+                foreach (var dn in tdefs)
+                {
+                    var od = Scripts.Obj(dn);
+                    int wi = od != null ? od.VI("primaryWeapon", 0) : 0;
+                    wid.Add(wi);
+                    var wd = Items.Get(wi);
+                    if (wd == null || string.IsNullOrEmpty(wd.Sound1)) defsOk = false;
+                }
+                EnemyAI turret = null;
+                Vector3 tp = Vector3.Zero;
+                foreach (var e in Enemies)
+                {
+                    if (e == null || !e.Alive || e.Kind != EnemyKind.Turret || e.Weapon == null) continue;
+                    for (int k = 0; k < 8 && turret == null; k++)
+                    {
+                        float a = k * Mathf.Pi / 4f;
+                        for (float dist = 20f; dist <= 34f && turret == null; dist += 7f)
+                        {
+                            Vector3 cand = new Vector3(e.Pos.X + Mathf.Sin(a) * dist, e.Pos.Y, e.Pos.Z + Mathf.Cos(a) * dist);
+                            if (PointBlockedForShip(cand, 3f)) continue;
+                            bool lineClear = true;
+                            for (int s = 1; s <= 3; s++)
+                            {
+                                float lx = Mathf.Lerp(e.Pos.X, cand.X, s / 4f), lz = Mathf.Lerp(e.Pos.Z, cand.Z, s / 4f);
+                                if (Map.TerrainBlocks(lx, lz, e.Pos.Y + 2f) || PointBlockedForShip(new Vector3(lx, e.Pos.Y, lz), 1.2f)) { lineClear = false; break; }
+                            }
+                            if (!lineClear) continue;
+                            turret = e; tp = cand; break;
+                        }
+                    }
+                    if (turret != null) break;
+                }
+                if (turret != null)
+                {
+                    Vector3 oldPos = Player.Pos; float oldHull = Player.Hull, oldShield = Player.Shield; bool oldDead = Player.IsDead;
+                    Player.IsDead = false; Player.Hull = 100000f; Player.Shield = Mathf.Max(Player.Shield, 100000f);
+                    Player.Pos = tp;
+                    turret.Heading = EnemyAI.HeadingTo(turret.Pos, tp);
+                    int p0 = Projectiles.Count;
+                    bool fired = false, visOk = false;
+                    float shotSpeed = 0f, shotLife = 0f, shotDmg = 0f;
+                    Color shotCol = Colors.White;
+                    string shotMotion = "";
+                    for (int f = 0; f < 240 && turret.Alive && !fired; f++)
+                    {
+                        turret.UpdateEnemy(this, 1f / 60f);
+                        for (int pi = p0; pi < Projectiles.Count; pi++)
+                        {
+                            Projectile sp = Projectiles[pi];
+                            if (sp == null || sp.FromPlayer || sp.Weapon != turret.Weapon) continue;
+                            fired = true;
+                            shotSpeed = sp.Speed; shotLife = sp.Life; shotDmg = sp.Damage;
+                            shotCol = ItemColor(sp.Weapon, Colors.White);
+                            var vq = sp.Visual?.GetNodeOrNull<MeshInstance3D>("MassDriverShot");
+                            visOk = vq != null && vq.Mesh is QuadMesh qm && Mathf.IsEqualApprox(qm.Size.X, 3.5f) && Mathf.IsEqualApprox(qm.Size.Y, 3.5f);
+                            shotMotion = turret.WsadMotion;
+                            break;
+                        }
+                    }
+                    bool soundOk = turret.Weapon != null && !string.IsNullOrEmpty(turret.Weapon.Sound1) && Assets.Sound(turret.Weapon.Sound1) != null;
+                    // All four turret weapons (715/725/735 as well as 705) use the same
+                    // WP_Projectile quad with their own items.dat RGB tint.
+                    bool altsOk = fired;
+                    var altStr = new List<string>();
+                    if (fired)
+                    {
+                        foreach (int aid in new[] { 715, 725, 735 })
+                        {
+                            var aw = Items.Get(aid);
+                            if (aw == null) { altsOk = false; altStr.Add($"{aid}:noitem"); continue; }
+                            int before = Projectiles.Count;
+                            SpawnEnemyProjectile(turret.Pos + turret.Forward * 3f, turret.Forward, 60f, 10f, aw, 1f, 3f);
+                            Projectile ap = Projectiles.Count > before ? Projectiles[Projectiles.Count - 1] : null;
+                            Color ac = ItemColor(aw, Colors.White);
+                            Color wantCol = new Color(aw.R / 255f, aw.G / 255f, aw.B / 255f);
+                            var aq = ap?.Visual?.GetNodeOrNull<MeshInstance3D>("MassDriverShot");
+                            bool aok = ap != null && ap.Weapon == aw && aq != null && aq.Mesh is QuadMesh aqm && Mathf.IsEqualApprox(aqm.Size.X, 3.5f) &&
+                                Mathf.Abs(ac.R - wantCol.R) < 0.01f && Mathf.Abs(ac.G - wantCol.G) < 0.01f && Mathf.Abs(ac.B - wantCol.B) < 0.01f;
+                            altsOk &= aok;
+                            altStr.Add($"{aid}:{aok}({(int)(ac.R * 255f)},{(int)(ac.G * 255f)},{(int)(ac.B * 255f)})");
+                            for (int pi = Projectiles.Count - 1; pi >= before; pi--)
+                            {
+                                var pj = Projectiles[pi];
+                                KillProjectile(pj);
+                                if (pj.Visual != null && IsInstanceValid(pj.Visual)) pj.Visual.QueueFree();
+                                Projectiles.RemoveAt(pi);
+                            }
+                        }
+                    }
+                    bool mathOk = turret.Weapon != null && fired && turret.Weapon.MaxVel > 0f && turret.Weapon.Range > 0f &&
+                        Mathf.IsEqualApprox(shotSpeed, turret.Weapon.MaxVel) && Mathf.Abs(shotLife - turret.Weapon.Range) < 0.01f &&
+                        Mathf.Abs(shotDmg - turret.Weapon.Damage * turret.DmgMult) < 0.01f && visOk && soundOk && altsOk;
+                    GD.Print($"[Smoke] turret: defs=[{string.Join(",", wid)}] desc={turret.Desc} weapon={turret.Weapon?.Id} speed={shotSpeed:0.0} life={shotLife:0.00} dmg={shotDmg:0.0} fired={fired} vis=MassDriverShot:{visOk} color=({shotCol.R * 255f:0},{shotCol.G * 255f:0},{shotCol.B * 255f:0}) sound={turret.Weapon?.Sound1} soundOk={soundOk} motion={shotMotion} defsOk={defsOk} altsOk={altsOk} alts=[{string.Join(" ", altStr)}] ok={mathOk && defsOk}");
+                    if (!mathOk || !defsOk) GD.PrintErr("[Smoke] turret weapon check failed");
+                    for (int pi = Projectiles.Count - 1; pi >= p0; pi--)
+                    {
+                        KillProjectile(Projectiles[pi]);
+                        if (Projectiles[pi].Visual != null && IsInstanceValid(Projectiles[pi].Visual)) Projectiles[pi].Visual.QueueFree();
+                    }
+                    Player.Pos = oldPos; Player.Hull = oldHull; Player.Shield = oldShield; Player.IsDead = oldDead;
+                }
+                else GD.Print($"[Smoke] turret: defs=[{string.Join(",", wid)}] defsOk={defsOk} (no free turret in this level)");
             }
             // Enemy hunting probe: place the ship inside one Bloodwasp's sensor radius
             // (55 < detection 60) with a nearby idle squadmate outside its own sensor
@@ -2198,7 +2560,7 @@ namespace DarkOrbitPort.Core
                     float d1 = Mathf.Sqrt(dx * dx + dz * dz);
                     float closed = d0 - d1;
                     bool squad = mate != null && mate.Awake;
-                    GD.Print($"[Smoke] enemy hunt: awake={probe.Awake} detect={probe.Detection:0} chase={probe.Chase:0} maxVel={probe.MaxVel:0} turn={probe.TurnVel:0} dist0={d0:0.0} dist1={d1:0.0} closed={closed:0.0} start={probe.Home} squadMate={squad} squadRadius={EnemyAI.SquadAlertRadius:0}");
+                    GD.Print($"[Smoke] enemy hunt: awake={probe.Awake} detect={probe.Detection:0} chase={probe.Chase:0} maxVel={probe.MaxVel:0} turn={probe.TurnVel:0} dist0={d0:0.0} dist1={d1:0.0} closed={closed:0.0} start={probe.Home} squadMate={squad} squadRadius={EnemyAI.SquadAlertRadius:0} strafes={probe.StrafeEvents} wsad={probe.WsadActor}/{probe.WsadMotion}");
                     if (!probe.Awake || closed < 1f || !squad) GD.PrintErr("[Smoke] enemy hunt probe failed");
                     Player.Pos = oldPos;
                     Player.Heading = oldHeading;
@@ -2535,11 +2897,30 @@ namespace DarkOrbitPort.Core
                 return;
             }
 
+            // nmeTurret (items.dat 705/715/725/735) uses WP_Projectile: one 3.5 x 3.5
+            // camera-facing quad with the original massdriverbullet bitmap tinted with
+            // the weapon's RGB (705: 255,255,64; 715: 64,255,64; 725: 255,128,64;
+            // 735: 128,64,255), speed 60, damage 10, TTL 3.0 s.
+            bool turretShot = !player && p.Kind == ProjectileKind.EnemyBolt && p.Weapon != null &&
+                (p.Weapon.Id == 705 || p.Weapon.Id == 715 || p.Weapon.Id == 725 || p.Weapon.Id == 735);
+            if (turretShot)
+            {
+                Texture2D mdTex = shot ?? Assets.Texture("art/ships/weapons/massdriverbullet");
+                var mdMat = Models.Mat(mdTex, new Color(col.R, col.G, col.B, 1f), 1f, true, true, false, false, false);
+                mdMat.BlendMode = BaseMaterial3D.BlendModeEnum.Add;
+                mdMat.BillboardMode = BaseMaterial3D.BillboardModeEnum.Enabled;
+                mdMat.BillboardKeepScale = true;
+                mdMat.CullMode = BaseMaterial3D.CullModeEnum.Disabled;
+                var mdQuad = Models.Part(root, new QuadMesh { Size = new Vector2(3.5f, 3.5f) }, Vector3.Zero, mdMat);
+                mdQuad.Name = "MassDriverShot";
+                return;
+            }
+
             // Enemy bolts: crisp red/orange plasma (2001 WP_Projectile).  Every enemy
             // shot uses additive layered camera-facing quads: warm red-orange glow,
             // saturated orange body, pale hot core and white centre.  Item 701
             // (Alien fighter) keeps its original pale plasma tinted red-orange.
-            if (!player && p.Kind == ProjectileKind.Bolt)
+            if (!player && p.Kind == ProjectileKind.EnemyBolt)
             {
                 Texture2D mask = Assets.Texture("art/ships/weapons/pulse_laser_alpha");
                 if (mask == null) mask = shot;
@@ -3185,7 +3566,7 @@ namespace DarkOrbitPort.Core
                             break;
                         }
                     }
-                    if (dest != null) StartLocalTeleport(dest.Pos);
+                    if (dest != null) StartLocalTeleport(dest);
                     break;
                 }
                 case TriggerZone.ActTeleportEnd:

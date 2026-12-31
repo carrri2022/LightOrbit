@@ -11,6 +11,8 @@ namespace DarkOrbitPort.UI
     /// <summary>Title screen, difficulty select, load game, pause overlay, controls reference and victory screen.</summary>
     public sealed partial class MenuUI : Control
     {
+        /// <summary>Rebranded main title shown on the title screen and quit confirm.</summary>
+        public const string TitleText = "LIGHT ORBIT";
         public GameManager Gm;
         public int DrawCount;
         public MenuScreen Screen = MenuScreen.None;
@@ -20,7 +22,7 @@ namespace DarkOrbitPort.UI
         private bool _deleteArmed;
         private string _hoverId = "";
         private string _frameHover = "";
-        private string _quitQ = "Quit Dark Orbit?";
+        private string _quitQ = "Quit Light Orbit?";
         private string _quitA0 = "Yes";
         private string _quitA1 = "No";
         private int _focus;
@@ -490,9 +492,8 @@ namespace DarkOrbitPort.UI
         {
             DrawBackdrop(s, 0.45f);
             // title
-            Ui.TextShadow(this, new Vector2(0f, s.Y * 0.21f), "DARK ORBIT", 92, new Color(1f, 0.86f, 0.45f), HorizontalAlignment.Center, s.X);
-            Ui.TextShadow(this, new Vector2(0f, s.Y * 0.21f + 38f), "REMASTERED  -  GODOT 4 EDITION", 20, new Color(0.7f, 0.86f, 1f), HorizontalAlignment.Center, s.X);
-            Ui.TextShadow(this, new Vector2(0f, s.Y * 0.21f + 68f), "Malidium is waiting, pilot.", 16, new Color(0.85f, 0.9f, 0.98f, 0.85f), HorizontalAlignment.Center, s.X);
+            Ui.TextShadow(this, new Vector2(0f, s.Y * 0.21f), TitleText, 92, new Color(1f, 0.86f, 0.45f), HorizontalAlignment.Center, s.X);
+            Ui.TextShadow(this, new Vector2(0f, s.Y * 0.21f + 42f), "Malidium is waiting, pilot.", 16, new Color(0.85f, 0.9f, 0.98f, 0.85f), HorizontalAlignment.Center, s.X);
 
             string[] labels =
             {
@@ -717,7 +718,7 @@ namespace DarkOrbitPort.UI
             float w = 680f, h = 300f;
             Rect2 panel = new Rect2(s.X * 0.5f - w * 0.5f, s.Y * 0.5f - h * 0.5f - 40f, w, h);
             Ui.Panel(this, panel, new Color(0.03f, 0.06f, 0.13f, 0.97f), new Color(0.5f, 0.72f, 0.98f, 0.9f), 2f);
-            Ui.TextShadow(this, new Vector2(panel.Position.X, panel.Position.Y + 34f), "DARK ORBIT", 28, new Color(1f, 0.86f, 0.45f), HorizontalAlignment.Center, w);
+            Ui.TextShadow(this, new Vector2(panel.Position.X, panel.Position.Y + 34f), TitleText, 28, new Color(1f, 0.86f, 0.45f), HorizontalAlignment.Center, w);
             // Original random quit question from messages.cfg menus/quit.
             Ui.Wrapped(this, new Vector2(panel.Position.X + 30f, panel.Position.Y + 90f), w - 60f, _quitQ, 24, new Color(0.92f, 0.96f, 1f));
             Rect2 yes = QuitYesRect(s), no = QuitNoRect(s);

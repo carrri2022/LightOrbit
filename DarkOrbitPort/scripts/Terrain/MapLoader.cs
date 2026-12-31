@@ -164,6 +164,43 @@ namespace DarkOrbitPort.Terrain
             float h = GetHeight(x, z);
             return h > -9000f && h >= altitude - 1f;
         }
+
+        /// <summary>Terrain wall test with a hull clearance: true when the heightmap at (x,z)
+        /// reaches or passes the craft's flight altitude minus clearance (non-ghost enemies).</summary>
+        public bool TerrainBlockedPoint(float x, float z, float altitude, float clearance = 1f)
+        {
+            float h = GetHeight(x, z);
+            return h > -9000f && h >= altitude - Mathf.Max(0.5f, clearance);
+        }
+
+        /// <summary>
+        /// Steering / push-out direction for a craft that must stay out of terrain walls.
+        /// Samples 8 points around (x,z) at probeRadius.  Returns Zero when the centre and
+        /// every probe are over open ground; otherwise the unit XZ direction toward the
+        /// clearest (lowest, unblocked) probe so the AI can slide along a ridge or climb out.
+        /// </summary>
+        public Vector2 TerrainEscapeDir(float x, float z, float altitude, float probeRadius, float clearance = 1f)
+        {
+            if (Heights == null || Heights.Length == 0) return Vector2.Zero;
+            float limit = altitude - Mathf.Max(0.5f, clearance);
+            float hc = GetHeight(x, z);
+            bool anyBlocked = hc > -9000f && hc >= limit;
+            float best = float.MaxValue;
+            Vector2 bestDir = Vector2.Zero;
+            float r = Mathf.Max(0.5f, probeRadius);
+            for (int i = 0; i < 8; i++)
+            {
+                float a = i * Mathf.Pi / 4f;
+                var d = new Vector2(Mathf.Sin(a), Mathf.Cos(a));
+                float h = GetHeight(x + d.X * r, z + d.Y * r);
+                bool solid = h > -9000f && h >= limit;
+                if (solid) anyBlocked = true;
+                // Prefer open probes, then the lowest terrain (downhill out of the bowl).
+                float score = (solid ? 100000f : 0f) + (h > -9000f ? h : -200f);
+                if (score < best) { best = score; bestDir = d; }
+            }
+            return anyBlocked ? bestDir : Vector2.Zero;
+        }
     }
 
     /// <summary>Binary reader for the decoded maps/*.dat terrain files (format DAT101A).</summary>

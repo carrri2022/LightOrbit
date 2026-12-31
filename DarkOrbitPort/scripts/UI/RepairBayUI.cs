@@ -746,16 +746,10 @@ namespace DarkOrbitPort.UI
             // No overlay ship: the real 3D ship is docked in the world and the bay camera
             // frames it in this centre gap, like the original cRBay screen.
 
-            // Subtle dark backing plates: keep the original composite.wpg panels and art,
-            // but give text/lists contrast over the bright live 3D ship and bay behind them.
-            DrawRect(new Rect2(EqX, EqY, EqW, 262f), new Color(0.01f, 0.03f, 0.07f, 0.38f), true);
-            DrawRect(new Rect2(DescX, DescY, DpW + 20f, 106f), new Color(0.01f, 0.03f, 0.07f, 0.42f), true);
-            DrawRect(new Rect2(InvX, InvY, InvW, InvTop + InvH + 20f), new Color(0.01f, 0.03f, 0.07f, 0.40f), true);
-            DrawRect(new Rect2(TabX, InvY, TabW, TabCats.Length * TabH), new Color(0.01f, 0.03f, 0.07f, 0.35f), true);
-            DrawRect(new Rect2(BuyX, BuyY, BuyW, BuyH + SellH), new Color(0.01f, 0.03f, 0.07f, 0.35f), true);
-
-            // Same stacking as the original game camera: equipped panel first, then the
-            // description pane on top of it (they overlap between y = 229 and y = 244).
+            // Shared modern-classic bay panels: dark translucent bodies, crisp borders,
+            // gold top trim, green brackets and sharp vector type (same family as the
+            // Title / Difficulty / Controls / Pause menus and the in-flight HUD boxes).
+            // Original composite.wpg item icons and ship schematics stay as artwork.
             DrawEquipped(m);
             DrawInventory(m);
             DrawDescPane(m);
@@ -773,8 +767,9 @@ namespace DarkOrbitPort.UI
             if (Gm.BayNoticeTimer > 0f && !string.IsNullOrEmpty(Gm.BayNotice))
             {
                 float a = Mathf.Clamp(Gm.BayNoticeTimer * 2f, 0f, 1f);
-                DrawRect(new Rect2(nx, 14f, 420f, 22f), new Color(0f, 0f, 0f, 0.55f * a), true);
-                Center(Gm.BayNotice, nx, 14f, 420f, 22f, 12, new Color(1f, 0.93f, 0.6f, a));
+                Rect2 nr = new Rect2(nx, 11f, 420f, 24f);
+                Ui.ModernPanel(this, nr, a, null, null, false);
+                Center(Gm.BayNotice, nx, 11f, 420f, 24f, 12, new Color(1f, 0.93f, 0.6f, a));
             }
             else
             {
@@ -796,17 +791,17 @@ namespace DarkOrbitPort.UI
             for (int i = 0; i < TabCats.Length; i++)
             {
                 float y = InvY + i * TabH;
-                bool hov = new Rect2(TabX, y, TabW, TabH).HasPoint(m) || (_navZone == 1 && i == _tabIdx);
-                Spr(hov ? "tabhl" : "tab", TabX, y);
-                Center(CategoryName(TabCats[i]), TabX, y, TabW, TabH, 12, hov ? Hl : new Color(0.72f, 0.78f, 0.86f));
+                bool hovered = new Rect2(TabX, y, TabW, TabH).HasPoint(m);
+                bool active = _navZone == 1 && i == _tabIdx;
+                Ui.ModernButton(this, new Rect2(TabX, y, TabW, TabH), CategoryName(TabCats[i]), hovered, true, active, false, 12);
             }
         }
 
         private void DrawInventory(Vector2 m)
         {
-            Spr("ipanetop", InvX, InvY);
-            Center(BayMsg("inventory/header", "Inventory"), InvX, InvY, InvW, InvTop, 11, Hl);
-            Spr("ipane", InvX, InvY + InvTop);
+            Rect2 panel = new Rect2(InvX, InvY, InvW, InvTop + InvH + 20f);
+            Ui.ModernPanel(this, panel);
+            Ui.ModernHeader(this, new Rect2(InvX, InvY, InvW, InvTop), BayMsg("inventory/header", "Inventory"), 11, Hl);
 
             int hoverRow = -1;
             if (new Rect2(RowX, RowY, RowW, RowHgt).HasPoint(m))
@@ -817,11 +812,10 @@ namespace DarkOrbitPort.UI
                 int r = _listScroll + vis;
                 if (r >= _rows.Count) break;
                 float ry = RowY + vis * RowH;
-                if (r == hoverRow && _rows[r] >= 0)
-                    DrawRect(new Rect2(RowX, ry, RowW, RowH), new Color(1f, 1f, 1f, 0.07f), true);
                 if (_rows[r] < 0)
                 {
-                    Center(CategoryName(_rowCat[r]), RowX, ry, 128f, RowH, 12, Blue);
+                    // Category heading inside the list: classic gold bar + crisp vector type.
+                    Center(CategoryName(_rowCat[r]), RowX, ry, 128f, RowH, 12, new Color(1f, 0.86f, 0.46f));
                     continue;
                 }
                 int id = _rows[r];
@@ -829,30 +823,35 @@ namespace DarkOrbitPort.UI
                 if (it == null) continue;
                 bool held = IsHeld(id);
                 if (r == hoverRow)
-                    DrawRect(new Rect2(RowX, ry, RowW, RowH), new Color(1f, 1f, 1f, 0.13f), true);
+                    DrawRect(new Rect2(RowX, ry, RowW, RowH), new Color(1f, 1f, 1f, 0.08f), true);
                 if (_selectedId == id)
                 {
-                    DrawRect(new Rect2(RowX, ry, RowW, RowH), new Color(0.45f, 0.7f, 1f, 0.22f), true);
-                    DrawRect(new Rect2(RowX, ry, RowW, RowH), new Color(0.7f, 0.9f, 1f, 0.85f), false, 1f);
+                    DrawRect(new Rect2(RowX, ry, RowW, RowH), new Color(0.16f, 0.36f, 0.62f, 0.42f), true);
+                    DrawRect(new Rect2(RowX, ry, RowW, RowH), new Color(0.72f, 0.92f, 1f, 0.9f), false, 1.5f);
+                    DrawRect(new Rect2(RowX, ry + 1f, 2.5f, RowH - 2f), new Color(0.42f, 0.9f, 0.6f, 0.95f), true);
                 }
-                Spr(id + "i", RowX, ry + 7f, held ? Colors.White : new Color(0.5f, 0.5f, 0.52f));
-                Center("[" + Quantity(id) + "]", RowX + 24f, ry, 48f, RowH, 11, held ? Yellow : new Color(0.52f, 0.55f, 0.6f));
-                Spr(held ? id + "s" : id + "w", RowX + 73f, ry, held ? Colors.White : new Color(0.8f, 0.8f, 0.8f));
+                Spr(id + "i", RowX + 3f, ry + 7f, held ? Colors.White : new Color(0.5f, 0.5f, 0.52f));
+                Center("[" + Quantity(id) + "]", RowX + 26f, ry, 44f, RowH, 11, held ? Yellow : new Color(0.52f, 0.55f, 0.6f));
+                Spr(held ? id + "s" : id + "w", RowX + 72f, ry, held ? Colors.White : new Color(0.8f, 0.8f, 0.8f));
             }
 
             float by = InvY + InvTop + InvH;
             bool upHov = new Rect2(InvX, by, 66f, 20f).HasPoint(m);
             bool downHov = new Rect2(InvX + 66f, by, 69f, 20f).HasPoint(m);
-            Spr(upHov ? "upglow" : "up", InvX, by);
-            Spr(downHov ? "downglow" : "down", InvX + 66f, by);
+            Ui.ModernArrow(this, new Rect2(InvX, by, 66f, 20f), true, upHov, _listScroll > 0);
+            Ui.ModernArrow(this, new Rect2(InvX + 66f, by, 69f, 20f), false, downHov, _listScroll < Mathf.Max(0, _rows.Count - InvVisibleRows));
         }
 
         private void DrawEquipped(Vector2 m)
         {
             int hull = Mathf.Clamp(Gm.Player.HullId - 600, 1, 4);
-            Spr("epanetop", EqX, EqY);
-            Center(BayMsg("equipped/header", "Equipped"), EqX, EqY, EqW, EqTop, 11, Blue);
+            Rect2 panel = new Rect2(EqX, EqY, EqW, EqTop + 219f + 6f);
+            Ui.ModernPanel(this, panel);
+            Ui.ModernHeader(this, new Rect2(EqX, EqY, EqW, EqTop), BayMsg("equipped/header", "Equipped"), 11, Blue);
+            // Original hull schematic artwork (red hull + slot legend) sits inside the
+            // modern panel; the item slots are drawn above it in crisp vector style.
             Spr("epane" + hull, EqX, EqY + EqTop);
+            DrawRect(new Rect2(EqX, EqY + EqTop, EqW, 219f), new Color(0.45f, 0.68f, 0.95f, 0.25f), false, 1f);
             if (!_slots.TryGetValue(hull, out var cells)) return;
 
             var p = Gm.Player;
@@ -880,27 +879,37 @@ namespace DarkOrbitPort.UI
                 var slotRect = new Rect2(x, y, Cell, Cell);
                 bool compatible = selHeld && selItem != null && FitsSlot(selItem, i);
                 if (compatible)
-                    DrawRect(slotRect.Grow(1f), new Color(0.4f, 1f, 0.65f, 0.9f), false, 1.4f);
+                {
+                    DrawRect(slotRect.Grow(1f), new Color(0.42f, 0.9f, 0.6f, 0.16f), true);
+                    DrawRect(slotRect.Grow(1f), new Color(0.42f, 1f, 0.65f, 0.95f), false, 1.5f);
+                }
                 if (slotRect.HasPoint(m))
-                    DrawRect(slotRect.Grow(1f), new Color(1f, 1f, 1f, 0.75f), false, 1.6f);
+                    DrawRect(slotRect.Grow(1f), new Color(1f, 0.9f, 0.55f, 0.9f), false, 1.6f);
             }
         }
 
         private void DrawDescPane(Vector2 m)
         {
-            Spr("dpane", DescX, DescY);
+            Rect2 panel = new Rect2(DescX, DescY, DpW + 20f, 106f);
+            Ui.ModernPanel(this, panel);
             bool canScroll = _desc.Count > DescVisibleLines;
-            bool upHov = canScroll && new Rect2(DescX + DpW, DescY, 20f, 47f).HasPoint(m) && _descScroll > 0;
-            bool downHov = canScroll && new Rect2(DescX + DpW, DescY + 47f, 20f, 57f).HasPoint(m) && _descScroll < _desc.Count - DescVisibleLines;
-            Spr(upHov ? "tuphl" : "tup", DescX + DpW, DescY);
-            Spr(downHov ? "tdownhl" : "tdown", DescX + DpW, DescY + 47f);
+            bool upEnabled = canScroll && _descScroll > 0;
+            bool downEnabled = canScroll && _descScroll < _desc.Count - DescVisibleLines;
+            bool upHov = upEnabled && new Rect2(DescX + DpW, DescY, 20f, 47f).HasPoint(m);
+            bool downHov = downEnabled && new Rect2(DescX + DpW, DescY + 47f, 20f, 57f).HasPoint(m);
+            Rect2 upR = new Rect2(DescX + DpW, DescY, 20f, 47f);
+            Rect2 downR = new Rect2(DescX + DpW, DescY + 47f, 20f, 57f);
+            DrawRect(new Rect2(upR.Position + new Vector2(1f, 2f), upR.Size), new Color(0f, 0f, 0f, 0.35f), true);
+            Ui.ModernArrow(this, upR, true, upHov, upEnabled);
+            DrawRect(new Rect2(downR.Position + new Vector2(1f, 2f), downR.Size), new Color(0f, 0f, 0f, 0.35f), true);
+            Ui.ModernArrow(this, downR, false, downHov, downEnabled);
 
             for (int n = 0; n < DescVisibleLines; n++)
             {
                 int li = _descScroll + n;
                 if (li < 0 || li >= _desc.Count) break;
                 var line = _desc[li];
-                Left(line.Text, DescX + 4f, DescY + 4f + n * 13f + Ui.Font.GetAscent(line.Size) + 1f, line.Size, line.Color);
+                Left(line.Text, DescX + 8f, DescY + 9f + n * 13f + Ui.Font.GetAscent(line.Size), line.Size, line.Color);
             }
         }
 
@@ -909,21 +918,18 @@ namespace DarkOrbitPort.UI
             bool hasSel = _selectedId > 0;
             bool unlocked = hasSel && (Gm.Player.Unlocked.Contains(_selectedId) || Gm.IsOwned(_selectedId));
             bool buyHov = new Rect2(BuyX, BuyY, BuyW, BuyH).HasPoint(m) || _navZone == 2;
-            Spr("buy", BuyX, BuyY);
-            Center(BayMsg("buysell/build", "Build"), BuyX, BuyY, BuyW, BuyH, 12,
-                !unlocked ? Dim : (buyHov ? Hl : new Color(0.68f, 0.82f, 0.96f)));
+            Ui.ModernButton(this, new Rect2(BuyX, BuyY, BuyW, BuyH), BayMsg("buysell/build", "Build"), buyHov, unlocked, unlocked && buyHov, false, 12);
             bool sellHov = new Rect2(BuyX, SellY, BuyW, SellH).HasPoint(m) || _navZone == 3;
             bool canSell = hasSel && Gm.IsOwned(_selectedId) && !Gm.IsEquipped(_selectedId);
-            Spr("sell", BuyX, SellY);
-            Center(BayMsg("buysell/reclaim", "Reclaim"), BuyX, SellY, BuyW, SellH, 12,
-                !canSell ? Dim : (sellHov ? Hl : new Color(0.68f, 0.82f, 0.96f)));
+            Ui.ModernButton(this, new Rect2(BuyX, SellY, BuyW, SellH), BayMsg("buysell/reclaim", "Reclaim"), sellHov, canSell, canSell && sellHov, false, 12);
         }
 
         private void DrawExit(Vector2 m)
         {
             bool hov = new Rect2(ExitX, ExitY, ExitW, ExitH).HasPoint(m) || _navZone == 4;
-            Spr("help", ExitX, ExitY);
-            Center(BayMsg("exit/exit", "Exit"), ExitX, ExitY, ExitW, ExitH, 13, hov ? Hl : Grey);
+            Rect2 r = new Rect2(ExitX, ExitY, ExitW, ExitH);
+            DrawRect(new Rect2(r.Position + new Vector2(2f, 3f), r.Size), new Color(0f, 0f, 0f, 0.35f), true);
+            Ui.ModernButton(this, r, BayMsg("exit/exit", "Exit"), hov, true, hov, false, 13);
         }
     }
 }

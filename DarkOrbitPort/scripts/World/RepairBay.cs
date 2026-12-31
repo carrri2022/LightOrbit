@@ -16,6 +16,8 @@ namespace DarkOrbitPort.World
         public Vector2 LeaveOffsetXZ = new Vector2(10f, 10f);
         public float BayRotation = 200f;
         public Node3D Node;
+        /// <summary>When true the ModBay shell's own RepairbayFloor pad is used (no overlay landing pad).</summary>
+        public bool UsesScenePad;
 
         public RepairBayPad(GameManager gm, MapObject src, bool globalObject = false)
         {
@@ -40,10 +42,18 @@ namespace DarkOrbitPort.World
             Node.Position = Pos;
             Node.RotationDegrees = src.Rotation;
 
-            var floorMat = Models.Mat(Assets.Texture("models/RepairbayFloor"), new Color(1f, 0.99f, 0.95f), 0.38f);
-            floorMat.EmissionEnabled = true;
-            floorMat.Emission = new Color(0.16f, 0.14f, 0.10f);
-            floorMat.EmissionEnergyMultiplier = 1.15f;
+            // Crisp RepairbayFloor plate: the texture keeps its own contrast (the old
+            // flat emission washed it out to a plain grey octagon).
+            var floorTex = Assets.Texture("models/RepairbayFloor");
+            var floorMat = Models.Mat(floorTex, new Color(1f, 0.99f, 0.96f), 0.58f);
+            floorMat.Metallic = 0.08f;
+            if (floorTex != null)
+            {
+                floorMat.EmissionEnabled = true;
+                floorMat.Emission = Colors.White;
+                floorMat.EmissionTexture = floorTex;
+                floorMat.EmissionEnergyMultiplier = 0.28f;
+            }
 
             // When a ModBay shell object is near this repair bay (boss, maze, ravines),
             // snap the octagonal landing pad flush on the ModBay.wssc pad plane
@@ -78,30 +88,38 @@ namespace DarkOrbitPort.World
                     Vector3 target = new Vector3(padPlane.X, padPlane.Y - 1.06879f, padPlane.Z);
                     padLocal = Node.ToLocal(target);
                     padRotDeg = new Vector3(0f, bestMb.Rotation.Y - Src.Rotation.Y, 0f);
+                    // The ModBay scene already owns the octagonal pad (now textured with
+                    // RepairbayFloor) inside its light_64 trim and Railing ring.  Do not
+                    // cover it with the larger 40-unit landing pad overlay.
+                    UsesScenePad = true;
                 }
             }
 
             // Original map Repair Bay object model: models/landing pad.wsad -> landing pad.wsgo
             // (decoded VIPM octagonal pad, 40 units across, with the original RepairbayFloor texture).
-            var padMesh = Assets.ObjMesh("buildings/landingpad");
-            if (padMesh != null)
+            // Used on bays without a ModBay shell (ice BaseAlpha); ModBay uses its own pad.
+            if (!UsesScenePad)
             {
-                floorMat.CullMode = BaseMaterial3D.CullModeEnum.Disabled;
-                var pad = new MeshInstance3D
+                var padMesh = Assets.ObjMesh("buildings/landingpad");
+                if (padMesh != null)
                 {
-                    Name = "LandingPad",
-                    Mesh = padMesh,
-                    MaterialOverride = floorMat,
-                    Position = padLocal,
-                    RotationDegrees = padRotDeg,
-                    CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
-                };
-                Node.AddChild(pad);
-            }
-            else
-            {
-                var pad = Models.Cyl(Node, 18f, 19f, 0.7f, padLocal, floorMat, padRotDeg);
-                pad.Name = "Pad";
+                    floorMat.CullMode = BaseMaterial3D.CullModeEnum.Disabled;
+                    var pad = new MeshInstance3D
+                    {
+                        Name = "LandingPad",
+                        Mesh = padMesh,
+                        MaterialOverride = floorMat,
+                        Position = padLocal,
+                        RotationDegrees = padRotDeg,
+                        CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
+                    };
+                    Node.AddChild(pad);
+                }
+                else
+                {
+                    var pad = Models.Cyl(Node, 18f, 19f, 0.7f, padLocal, floorMat, padRotDeg);
+                    pad.Name = "Pad";
+                }
             }
             // Warm overhead bay light so the pad, arms and railing read crisply.
             var bayLight = new OmniLight3D
@@ -109,8 +127,8 @@ namespace DarkOrbitPort.World
                 Name = "BayLight",
                 Position = new Vector3(0f, 20f, 0f),
                 LightColor = new Color(1f, 0.86f, 0.66f),
-                LightEnergy = 3.8f,
-                OmniRange = 72f,
+                LightEnergy = 2.1f,
+                OmniRange = 64f,
                 OmniAttenuation = 1.0f,
                 ShadowEnabled = false,
             };

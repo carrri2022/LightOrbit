@@ -71,6 +71,16 @@ namespace DarkOrbitPort.Entities
         private float _hitFlash;
         private float _painCd;
         private float _chatterTimer = -1f;
+        // Terrain wall avoidance (heightmap clamp + push-out for non-ghost enemies).
+        private bool _terrainBlocked;
+        private int _terrainAvoidCount;
+        private int _strafeEvents;
+        // Original .wsad actor motion clip mapped to the current procedural state
+        // (exported by tools/ws_anim.py into assets/data/wsad_motions.json).
+        private string _wsadActor = "";
+        private string _wsadMotion = "IDLE";
+        public string WsadActor => _wsadActor;
+        public string WsadMotion => _wsadMotion;
 
         private Node3D _vis;
         private Node3D _bodyRoot;
@@ -80,6 +90,7 @@ namespace DarkOrbitPort.Entities
         private MeshInstance3D _chargeGlow;
         private StandardMaterial3D _chargeMat;
         private float _hiderOpen;
+        private float _windupStartOpen = 0.75f;
         private bool _zapFiring;
         private float _zapVisualCd;
         private MeshInstance3D _engineGlowL, _engineGlowR, _engineTrail;
@@ -98,6 +109,9 @@ namespace DarkOrbitPort.Entities
 
         public bool Hidden => Kind == EnemyKind.Hider && (_st == St.Hidden || _st == St.Waking);
         public float HiderOpen => _hiderOpen;
+        public int TerrainAvoidCount => _terrainAvoidCount;
+        public int StrafeEvents => _strafeEvents;
+        public Node3D BarRootNode => _barRoot;
         public bool HiderWindup => Kind == EnemyKind.Hider && _attackMotionTimer > 0f;
         public bool HiderShocking => Kind == EnemyKind.Hider && _zapFiring;
         public string HiderState => _st.ToString();
@@ -237,6 +251,11 @@ namespace DarkOrbitPort.Entities
             _pitch = 0f;
             _recoil = 0f;
             _animTime = GD.Randf() * 10f;
+            _terrainBlocked = false;
+            _terrainAvoidCount = 0;
+            _strafeEvents = 0;
+            _wsadActor = kind switch { EnemyKind.Fighter => "EFighter", EnemyKind.Bonker => "EBonker", EnemyKind.Hider => "EHider", _ => "ETurret" };
+            _wsadMotion = kind switch { EnemyKind.Hider => "CLOSED", EnemyKind.Fighter => "IDLE", EnemyKind.Bonker => "SLEEP_IDLE", _ => "IDLE" };
             BuildVisual(gm);
             ApplyTransform(0f);
         }
@@ -598,7 +617,12 @@ namespace DarkOrbitPort.Entities
             float cs = MathF.Cos(r), sn = MathF.Sin(r);
             if (dir < 0) { _velX += -cs * StrafeVel * dt; _velZ += sn * StrafeVel * dt; }
             else { _velX += cs * StrafeVel * dt; _velZ += -sn * StrafeVel * dt; }
+            _strafeEvents++;
         }
+
+        /// <summary>True while the craft is allowed to fly through terrain (buried hider, emplacement).</summary>
+        private bool IgnoresTerrain => Kind == EnemyKind.Turret ||
+            (Kind == EnemyKind.Hider && (_st == St.Hidden || _st == St.Waking || _st == St.Rising || _st == St.Sinking));
 
         private void FinishKinematics(GameManager gm, float dt)
         {
@@ -623,10 +647,113 @@ namespace DarkOrbitPort.Entities
             _velX += (MathF.Sin(hr) * CurSpeed - _velX) * k;
             _velZ += (MathF.Cos(hr) * CurSpeed - _velZ) * k;
             if (_velX * _velX + _velZ * _velZ < 0.0001f) { _velX = 0f; _velZ = 0f; }
-            Pos.X += _velX * dt;
-            Pos.Z += _velZ * dt;
             Pos.Y += _velY * dt;
+            if (gm?.Map == null || IgnoresTerrain)
+            {
+                Pos.X += _velX * dt;
+                Pos.Z += _velZ * dt;
+                _terrainBlocked = false;
+            }
+            else
+            {
+                // Wall tangent steering: turn the nose toward the slide direction at a
+                // reduced rate so the craft visibly banks around the ridge instead of
+                // grinding into it facing the wall.
+                if (ResolveTerrainMovement(gm, dt))
+                {
+                    float td = DeltaAngle(Heading, _desiredHeading);
+                    float terrainTurn = Mathf.Max(10f, TurnVel) * 0.65f * dt;
+                    Heading = Wrap360(Heading + Mathf.Clamp(td, -terrainTurn, terrainTurn));
+                }
+            }
             ClampWorld(gm);
+        }
+
+        /// <summary>
+        /// Terrain heightmap clamp and canyon-wall push-out for non-ghost enemies
+        /// (cEnemy.java does not exist in the decompiled sources; the original collision
+        /// lives in nme.java / CollisionFunctions.checkLandscape and the map heightmap).
+        /// The craft never advances into a cell whose terrain is at/above its flight
+        /// altitude minus hull clearance, slides along the ridge, steers along the wall
+        /// tangent, and climbs out to the nearest open ground if pushed inside.
+        /// </summary>
+        private bool ResolveTerrainMovement(GameManager gm, float dt)
+        {
+            var map = gm.Map;
+            float clearance = Mathf.Max(1.5f, Radius * 0.4f);
+            float probe = Mathf.Max(3.0f, Radius * 0.85f);
+            _terrainBlocked = false;
+            if (map.TerrainBlockedPoint(Pos.X, Pos.Z, Pos.Y, clearance))
+            {
+                // Already inside terrain (spawned on a ridge or pushed in): step out fast.
+                Vector2 esc = map.TerrainEscapeDir(Pos.X, Pos.Z, Pos.Y, probe, clearance);
+                if (esc != Vector2.Zero)
+                {
+                    float step = Mathf.Min(probe, (6f + Mathf.Abs(CurSpeed)) * dt + 0.15f);
+                    Pos.X += esc.X * step;
+                    Pos.Z += esc.Y * step;
+                    _terrainBlocked = true;
+                    _terrainAvoidCount++;
+                    // Steer along the escape tangent out of the terrain wall.
+                    Vector2 tA = new Vector2(esc.Y, -esc.X);
+                    float er = Mathf.DegToRad(Heading);
+                    float dot = tA.X * MathF.Sin(er) + tA.Y * MathF.Cos(er);
+                    Vector2 t = dot >= 0f ? tA : -tA;
+                    _desiredHeading = Wrap360(Mathf.RadToDeg(MathF.Atan2(t.X, t.Y)));
+                    return true;
+                }
+                return false;
+            }
+            float nx = Pos.X + _velX * dt, nz = Pos.Z + _velZ * dt;
+            if (map.TerrainBlockedPoint(nx, nz, Pos.Y, clearance))
+            {
+                // Blocked ahead: slide along whichever axis stays over open ground.
+                bool xFree = !map.TerrainBlockedPoint(nx, Pos.Z, Pos.Y, clearance);
+                bool zFree = !map.TerrainBlockedPoint(Pos.X, nz, Pos.Y, clearance);
+                if (xFree && !zFree) { Pos.X = nx; _velZ = 0f; }
+                else if (zFree && !xFree) { Pos.Z = nz; _velX = 0f; }
+                else if (xFree && zFree)
+                {
+                    // Both single-axis slides work: pick the one closer to the escape side.
+                    Vector2 esc = map.TerrainEscapeDir(Pos.X, Pos.Z, Pos.Y, probe, clearance);
+                    if (MathF.Abs(esc.X) >= MathF.Abs(esc.Y)) { Pos.X = nx; _velZ = 0f; }
+                    else { Pos.Z = nz; _velX = 0f; }
+                }
+                else { _velX = 0f; _velZ = 0f; CurSpeed = Mathf.Min(CurSpeed, 0f); }
+                _terrainBlocked = true;
+                _terrainAvoidCount++;
+            }
+            else
+            {
+                Pos.X = nx;
+                Pos.Z = nz;
+            }
+            // Wall proximity: steer the desired heading along the ridge tangent so the
+            // craft flies around snow walls instead of grinding into them.
+            Vector2 escAhead = map.TerrainEscapeDir(Pos.X, Pos.Z, Pos.Y, probe, clearance);
+            if (escAhead == Vector2.Zero) return false;
+            float wantR = Mathf.DegToRad(_desiredHeading);
+            Vector2 want = new Vector2(MathF.Sin(wantR), MathF.Cos(wantR));
+            float look = probe + Mathf.Max(2f, Radius * 0.75f);
+            bool wantBlocked = map.TerrainBlockedPoint(Pos.X + want.X * look, Pos.Z + want.Y * look, Pos.Y, clearance);
+            bool movingInto = _velX * (-escAhead.X) + _velZ * (-escAhead.Y) > 0.5f;
+            if (!wantBlocked && !movingInto) return false;
+            Vector2 tanA = new Vector2(escAhead.Y, -escAhead.X);
+            Vector2 tanB = -tanA;
+            float hr = Mathf.DegToRad(Heading);
+            Vector2 fwd = new Vector2(MathF.Sin(hr), MathF.Cos(hr));
+            Vector2 tan = (tanA.X * fwd.X + tanA.Y * fwd.Y) >= (tanB.X * fwd.X + tanB.Y * fwd.Y) ? tanA : tanB;
+            _desiredHeading = Wrap360(Mathf.RadToDeg(MathF.Atan2(tan.X, tan.Y)));
+            // Remove the velocity component that drives into the wall.
+            float into = _velX * (-escAhead.X) + _velZ * (-escAhead.Y);
+            if (into > 0f)
+            {
+                _velX += escAhead.X * into;
+                _velZ += escAhead.Y * into;
+            }
+            _terrainBlocked = true;
+            _terrainAvoidCount++;
+            return true;
         }
 
         private void ClampWorld(GameManager gm)
@@ -686,9 +813,10 @@ namespace DarkOrbitPort.Entities
                     _shootTimer = Mathf.Max(0.5f, ShootTime) * (GD.Randf() + 0.5f);
                 if (MathF.Abs(tFloat) < 15f) StrafeDir(-(int)tFloat, dt);
                 _desiredHeading = toPlayer + _flankOffset;
-                // Orbit at standoff distance: brake out when the pass gets too close.
-                if (dist < Firing * 0.75f) Accelerate(-1, -15f, MaxVel, dt);
-                else Accelerate(1, -15f, MaxVel, dt);
+                // nmeFighter.java case 0 (flank): always accelerate(1).  The old
+                // close-range brake here was a deviation from the original AI.
+                Accelerate(1, -15f, MaxVel, dt);
+                _wsadMotion = "IDLE";
             }
             else
             {
@@ -703,6 +831,7 @@ namespace DarkOrbitPort.Entities
                 if (tFloat < 15f && tFloat > -15f && clear)
                 {
                     _fireReleased = false;
+                    _wsadMotion = "ATTACK";
                     if (!beam) TryFireGun(gm);
                 }
                 else if (!_fireReleased)
@@ -713,6 +842,7 @@ namespace DarkOrbitPort.Entities
                 if (MathF.Abs(tFloat) >= 15f) StrafeDir((int)tFloat, dt);
                 else if (dist > Firing) Accelerate(1, -15f, MaxVel, dt);
                 else if (dist < Firing / Mathf.Sqrt(3f)) Accelerate(-1, -15f, MaxVel, dt);
+                if (MathF.Abs(tFloat) >= 15f || !clear) _wsadMotion = "IDLE";
             }
 
             if (beam && dist <= Firing && MathF.Abs(tFloat) < 22f && !TerrainBetween(gm, Pos, playerPos))
@@ -733,6 +863,14 @@ namespace DarkOrbitPort.Entities
         {
             Vector3 playerPos = gm.Player.Pos;
             float distSq = dist * dist;
+            _wsadMotion = _st switch
+            {
+                St.Idle => "SLEEP_IDLE",
+                St.Chase => "ATTACK_IDLE",
+                St.Charge => "ATTACK",
+                St.Recover => "RECOVER_TO_SLEEP",
+                _ => "SLEEP_IDLE",
+            };
             switch (_st)
             {
                 case St.Idle:
@@ -931,6 +1069,7 @@ namespace DarkOrbitPort.Entities
             switch (_st)
             {
                 case St.Hidden:
+                    _wsadMotion = "CLOSED";
                     Rise(false, gm, dt);
                     if (playerAlive && distSq <= Detection * Detection)
                     {
@@ -964,6 +1103,7 @@ namespace DarkOrbitPort.Entities
                     }
                     break;
                 case St.Waking:
+                    _wsadMotion = "OPEN";
                     Rise(false, gm, dt);
                     _desiredHeading = Heading;
                     _t -= dt;
@@ -975,12 +1115,14 @@ namespace DarkOrbitPort.Entities
                         _zapFiring = false;
                         _attackMotionTimer = 0f;
                         _zapVisualCd = 0f;
+                        _wsadMotion = "IDLE";
                         // Original nmeHider: soundFiles[1] + awaken motion as the shell opens.
                         PlayActivate(gm);
                         goto case St.Rising;
                     }
                     break;
                 case St.Rising:
+                    _wsadMotion = "IDLE";
                     if (distSq <= Chase * Chase)
                     {
                         Rise(true, gm, dt);
@@ -1018,19 +1160,25 @@ namespace DarkOrbitPort.Entities
                         bool aligned = tFloat > -30f && tFloat < 30f && clear;
                         if (_attackMotionTimer > 0f)
                         {
-                            // Attack windup (activating the lightning weapon): the shell
-                            // opens wide and the charge orb grows before any damage.
+                            // Attack windup / telegraph: nmeHider's EHider_OPEN frames
+                            // advance smoothly across the windup and reach full unfold
+                            // exactly when the windup ends, BEFORE the shock arc fires.
+                            _wsadMotion = "OPEN";
+                            _hiderOpen = Mathf.Lerp(_windupStartOpen, 1f, 1f - Mathf.Clamp(_attackMotionTimer / 0.6f, 0f, 1f));
                             _attackMotionTimer -= dt;
                             if (_attackMotionTimer <= 0f)
                             {
                                 _attackMotionTimer = 0f;
+                                _hiderOpen = 1f;
                                 _zapFiring = true;
                                 _zapVisualCd = 0f;
                                 _zapSoundCd = 0f;
+                                _wsadMotion = "ATTACK";
                             }
                         }
                         else if (_zapFiring)
                         {
+                            _wsadMotion = "ATTACK";
                             if (aligned)
                             {
                                 float dps = (Weapon != null ? Weapon.Damage : 20f) * 0.5f * DmgMult;
@@ -1058,11 +1206,19 @@ namespace DarkOrbitPort.Entities
                                 _attackMotionTimer = 0f;
                             }
                         }
-                        else if (_zapTimer < 0f && aligned)
+                        else if (_zapTimer < 0f && aligned && _hiderOpen >= 0.74f)
                         {
                             // Original attack motion: 0.6 s charge telegraph, then fire.
+                            // Start the unfold from the current open amount so the final
+                            // EHider_OPEN frames complete across the telegraph.
                             _attackMotionTimer = 0.6f;
+                            _windupStartOpen = _hiderOpen;
+                            _wsadMotion = "OPEN";
                             PlayAttackSound(gm);
+                        }
+                        else if (!_zapFiring)
+                        {
+                            _wsadMotion = "IDLE";
                         }
                     }
                     else
@@ -1070,12 +1226,14 @@ namespace DarkOrbitPort.Entities
                         _zapFiring = false;
                         _attackMotionTimer = 0f;
                         _st = St.Rising;
+                        _wsadMotion = "IDLE";
                     }
                     break;
                 case St.Sinking:
                     _desiredHeading = Heading;
                     _zapFiring = false;
                     _attackMotionTimer = 0f;
+                    _wsadMotion = "CLOSED";
                     Rise(false, gm, dt);
                     break;
             }
@@ -1087,20 +1245,26 @@ namespace DarkOrbitPort.Entities
             float desired = HeadingTo(Pos, gm.Player.Pos);
             float maxTurn = TurnVel * dt;
             Heading = Wrap360(Heading + Mathf.Clamp(DeltaAngle(Heading, desired), -maxTurn, maxTurn));
-            // Original nmeTurret: no wake radius of its own; it tracks the ship and
+        // Original nmeTurret: no wake radius of its own; it tracks the ship and
             // fires only inside sqrt(3000) ~ 54.8 units with a clear line to the ship.
             if (dist * dist > 3000f) return;
             if (Weapon != null && MathF.Abs(DeltaAngle(Heading, desired)) < 5f && _fireCd <= 0f && !TerrainBetween(gm, Pos, gm.Player.Pos))
             {
+                // Original nmeTurret/I_Weapon.fire (items.dat 705/715/725/735):
+                // WP_Projectile at w_velocity (60), TTL w_range (3.0 s), damage
+                // w_damage (10), and the weapon soundFile1 (plasmahose / turret2).
                 Vector3 from = Pos + Forward * (Radius * 0.7f + 0.6f);
-                float speed = Weapon.MaxVel > 5f ? Weapon.MaxVel : 55f;
-                float life = Mathf.Clamp(Weapon.Range, 0.8f, 4.5f);
+                float speed = Weapon.MaxVel > 0.1f ? Weapon.MaxVel : 60f;
+                float life = Weapon.Range > 0.05f ? Weapon.Range : 3f;
                 gm.SpawnEnemyProjectile(from, Forward, speed, Weapon.Damage * DmgMult, Weapon, 1.0f, life);
                 _fireCd = Mathf.Max(0.4f, (Weapon.Delay > 0f ? Weapon.Delay / 1000f : 1f));
                 _recoil = 1f;
-                string snd = Def != null ? Def.Sound("attack") : null;
+                _wsadMotion = "ATTACK";
+                string snd = Weapon.Sound1;
+                if (string.IsNullOrEmpty(snd) && Def != null) snd = Def.Sound("attack");
                 if (!string.IsNullOrEmpty(snd)) gm.PlayAt(snd, Pos, 1f, 0f);
             }
+            else if (_recoil <= 0.2f) _wsadMotion = "IDLE";
         }
 
         public void Hit(float damage, GameManager gm)
@@ -1147,6 +1311,7 @@ namespace DarkOrbitPort.Entities
                 _t = 0f;
                 _zapFiring = false;
                 _attackMotionTimer = 0f;
+                _wsadMotion = "CLOSED";
             }
             // Original nme.hitFor: pain sound only for hits over 2 damage, at most every 0.5 s.
             if (_painCd <= 0f && rawDamage > 2f && Def != null)
@@ -1173,30 +1338,54 @@ namespace DarkOrbitPort.Entities
             if (_vis == null) return;
             bool hider = Kind == EnemyKind.Hider;
             if (hider) _vis.Visible = true;
+            // Clip selection from the exported wsad catalog drives the procedural rig:
+            // *_ATTACK clips flap/chomp fast, *_SLEEP_IDLE / CLOSED clips are slow and tucked.
+            bool attackClip = _wsadMotion == "ATTACK" || _wsadMotion == "ATTACK_IDLE";
+            bool sleepClip = _wsadMotion == "SLEEP_IDLE" || _wsadMotion == "CLOSED";
             if (dt > 0f)
             {
                 _animTime += dt;
+                // Continuous flight bob: flying enemies follow the wsad wing/body cycle
+                // instead of sliding as rigid props.
+                float bobAmp = Kind == EnemyKind.Hider || Kind == EnemyKind.Turret ? 0f : Mathf.Min(0.22f, Radius * 0.035f);
+                if (bobAmp > 0f)
+                {
+                    float bobRate = attackClip ? 6.4f : sleepClip ? 1.6f : 3.1f;
+                    float bobScale = attackClip ? 1.35f : sleepClip ? 0.55f : 1f;
+                    _vis.Position = new Vector3(0f, Mathf.Sin(_animTime * bobRate) * bobAmp * bobScale, 0f);
+                }
                 // Roll into turns and pitch slightly with speed, like the original actor.
                 float maxStep = Mathf.Max(0.001f, TurnVel * dt);
                 float turnRatio = Mathf.Clamp(DeltaAngle(_lastHeading, Heading) / maxStep, -1f, 1f);
                 _lastHeading = Heading;
                 float bankTarget = Kind == EnemyKind.Turret ? 0f : -BankMaxDeg * turnRatio;
                 float pitchTarget = Kind == EnemyKind.Turret ? 0f : -5f * Mathf.Clamp(CurSpeed / Mathf.Max(1f, MaxVel), -1f, 1f);
+                if (attackClip && Kind == EnemyKind.Fighter) pitchTarget -= 3.5f;
                 _bank = Mathf.MoveToward(_bank, bankTarget, 170f * dt);
                 _pitch = Mathf.MoveToward(_pitch, pitchTarget, 55f * dt);
                 _recoil = Mathf.MoveToward(_recoil, 0f, 5.5f * dt);
                 if (hider)
                 {
-                    // Curled/closed only while dormant; unfolds on wake-up and attack.
-                    float openTarget = _st switch
+                    // Progressive shell unfold/close, mapped to the original EHider
+                    // wsad clips: closed (dormant) -> opening on wake -> resting half-open
+                    // -> EHider_OPEN across the 0.6 s telegraph -> EHider_ATTACK shock ->
+                    // closing frames over the sink back to dormant shell mode.
+                    if (_st == St.Hover && _attackMotionTimer > 0f)
                     {
-                        St.Waking => 0.18f,
-                        St.Rising => 1f,
-                        St.Hover => 1f,
-                        St.Sinking => 0.15f,
-                        _ => 0f,
-                    };
-                    _hiderOpen = Mathf.MoveToward(_hiderOpen, openTarget, (_hiderOpen < openTarget ? 2.6f : 1.8f) * dt);
+                        _hiderOpen = Mathf.Lerp(_windupStartOpen, 1f, 1f - Mathf.Clamp(_attackMotionTimer / 0.6f, 0f, 1f));
+                    }
+                    else
+                    {
+                        float openTarget = _st switch
+                        {
+                            St.Waking => 0.30f,
+                            St.Rising => 0.75f,
+                            St.Hover => _zapFiring ? 1f : 0.75f,
+                            _ => 0f,
+                        };
+                        float rate = _hiderOpen < openTarget ? 2.2f : 2.4f;
+                        _hiderOpen = Mathf.MoveToward(_hiderOpen, openTarget, rate * dt);
+                    }
                 }
             }
             _vis.Rotation = new Vector3(Mathf.DegToRad(_pitch), 0f, Mathf.DegToRad(_bank));
@@ -1218,16 +1407,20 @@ namespace DarkOrbitPort.Entities
             // geometry, following the original wsad/wt idle and attack motions.
             if (_wingL != null && _wingR != null)
             {
-                float glide = 4f + 7f * speedRatio;
-                float flap = Mathf.Sin(_animTime * (2.6f + 4.2f * speedRatio)) * glide;
-                float sweep = Mathf.Cos(_animTime * 1.7f) * 2.5f;
+                float glide = (attackClip ? 6f : 4f) + (attackClip ? 10f : 7f) * speedRatio;
+                float flapRate = attackClip ? 9.5f + 4f * speedRatio : 2.6f + 4.2f * speedRatio;
+                float flap = Mathf.Sin(_animTime * flapRate) * glide;
+                float sweep = Mathf.Cos(_animTime * (attackClip ? 3.2f : 1.7f)) * (attackClip ? 5.5f : 2.5f);
+                if (attackClip) flap += Mathf.Sin(_animTime * 19f) * 2.2f;
                 _wingL.RotationDegrees = new Vector3(sweep, 0f, flap);
                 _wingR.RotationDegrees = new Vector3(sweep, 0f, -flap);
             }
             if (_mandL != null && _mandR != null)
             {
-                float open = 5f + Mathf.Sin(_animTime * 3.2f) * 3f + (Awake ? 6f : 0f) + (_st == St.Charge ? 12f : 0f);
-                float bob = Mathf.Sin(_animTime * 2.1f) * 2f;
+                float chompRate = attackClip ? 9.5f : sleepClip ? 1.4f : 3.2f;
+                float chompAmp = attackClip ? 6f : sleepClip ? 1.5f : 3f;
+                float open = 5f + Mathf.Sin(_animTime * chompRate) * chompAmp + (Awake && !sleepClip ? 6f : 0f) + (_st == St.Charge ? 12f : 0f);
+                float bob = Mathf.Sin(_animTime * (attackClip ? 5.2f : 2.1f)) * (attackClip ? 3.2f : 2f);
                 _mandL.RotationDegrees = new Vector3(bob, open, 0f);
                 _mandR.RotationDegrees = new Vector3(bob, -open, 0f);
             }

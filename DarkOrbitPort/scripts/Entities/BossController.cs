@@ -34,6 +34,8 @@ namespace DarkOrbitPort.Entities
         public float DmgMult = 1f;
         public bool Awake;
         public bool Defeated;
+        /// <summary>Original EBossMain wsad clip for the current state (DFNS_IDLE / OFNS_IDLE / OFNS_CLAWATTACK1 / OFNS_DEATH).</summary>
+        public string WsadMotion = "EBossMain_DFNS_IDLE";
         public float Radius => 27f;
         public Vector3 Forward
         {
@@ -323,8 +325,17 @@ namespace DarkOrbitPort.Entities
             Rotation = new Vector3(0f, Mathf.DegToRad(Heading), 0f);
             if (_body != null)
             {
+                // Drive the body motion from the original IceBug boss wsad clips:
+                // dormant DFNS_IDLE sways slowly, active OFNS_IDLE sways, and
+                // OFNS_CLAWATTACK1 lunges with a fast vertical and forward sway.
+                string clip = Defeated ? "EBossMain_OFNS_DEATH"
+                    : !Awake ? "EBossMain_DFNS_IDLE"
+                    : _swipeCd > 1.2f ? "EBossMain_OFNS_CLAWATTACK1" : "EBossMain_OFNS_IDLE";
+                WsadMotion = clip;
+                bool atk = clip.EndsWith("CLAWATTACK1");
                 float t = Time.GetTicksMsec() / 1000f;
-                _body.Position = new Vector3(0f, Mathf.Sin(t * 1.6f) * 0.9f, 0f);
+                float sway = atk ? Mathf.Sin(t * 6.4f) * 1.5f : Mathf.Sin(t * (Awake ? 2.2f : 1.6f)) * (Awake ? 1.1f : 0.9f);
+                _body.Position = new Vector3(0f, sway, atk ? Mathf.Sin(t * 3.2f) * 1.2f : 0f);
                 _body.Scale = new Vector3(1f + _painCd * 0.4f, 1f, 1f);
             }
         }

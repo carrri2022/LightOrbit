@@ -274,6 +274,30 @@ namespace DarkOrbitPort.Core
             return mesh;
         }
 
+        /// <summary>Returns a copy of src with UVs projected planar 0..1 across its XZ bounds.</summary>
+        public static ArrayMesh RemapPlanarUV(ArrayMesh src)
+        {
+            if (src == null || src.GetSurfaceCount() == 0) return src;
+            var arrays = src.SurfaceGetArrays(0);
+            if (arrays.Count <= (int)Godot.Mesh.ArrayType.Vertex) return src;
+            Vector3[] verts = arrays[(int)Godot.Mesh.ArrayType.Vertex].AsVector3Array();
+            if (verts.Length == 0) return src;
+            Vector3 mn = verts[0], mx = verts[0];
+            foreach (var v in verts)
+            {
+                mn = new Vector3(Math.Min(mn.X, v.X), Math.Min(mn.Y, v.Y), Math.Min(mn.Z, v.Z));
+                mx = new Vector3(Math.Max(mx.X, v.X), Math.Max(mx.Y, v.Y), Math.Max(mx.Z, v.Z));
+            }
+            float sx = Mathf.Max(0.001f, mx.X - mn.X), sz = Mathf.Max(0.001f, mx.Z - mn.Z);
+            var uv = new Vector2[verts.Length];
+            for (int i = 0; i < verts.Length; i++)
+                uv[i] = new Vector2((verts[i].X - mn.X) / sx, (verts[i].Z - mn.Z) / sz);
+            arrays[(int)Godot.Mesh.ArrayType.TexUV] = uv;
+            var mesh = new ArrayMesh();
+            mesh.AddSurfaceFromArrays(Godot.Mesh.PrimitiveType.Triangles, arrays);
+            return mesh;
+        }
+
         /// <summary>
         /// Builds a new ArrayMesh from the triangles of src where keep() is true,
         /// with every vertex shifted by -pivot so a sub-part can rotate around its pivot.
@@ -379,6 +403,11 @@ namespace DarkOrbitPort.Core
                     PartFootprintHuge(part);
                 var mesh = ObjMesh(obj);
                 if (mesh == null) continue;
+                // The ModBay octagonal pad uses tiled UVs into pad.jpg; remap it to the
+                // full 0..1 RepairbayFloor plate so the floor artwork reads crisply.
+                bool bayPadPart = sceneName.Equals("modbay", StringComparison.OrdinalIgnoreCase) &&
+                    material.Equals("pad", StringComparison.OrdinalIgnoreCase);
+                if (bayPadPart) mesh = RemapPlanarUV(mesh);
                 var sceneMat = Models.SceneMat(tex, sceneName);
                 bool isBayHall = sceneName.Equals("modbay", StringComparison.OrdinalIgnoreCase) &&
                     material.Equals("Catwalk", StringComparison.OrdinalIgnoreCase);
@@ -404,7 +433,7 @@ namespace DarkOrbitPort.Core
                 }
                 var mi = new MeshInstance3D
                 {
-                    Name = (part.ContainsKey("mesh") ? part["mesh"].AsString() : "part") + "_" + (tex ?? "mat"),
+                    Name = bayPadPart ? "Pad_RepairbayFloor" : (part.ContainsKey("mesh") ? part["mesh"].AsString() : "part") + "_" + (tex ?? "mat"),
                     Mesh = mesh,
                     MaterialOverride = sceneMat,
                 };

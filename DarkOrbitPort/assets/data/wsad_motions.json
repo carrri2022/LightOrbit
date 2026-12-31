@@ -1,0 +1,136 @@
+{
+ "actors": {
+  "EBonker": {
+   "motions": [
+    "EBonker_SLEEP_IDLE",
+    "EBonker_SLEEP_TO_ATTACK",
+    "EBonker_ATTACK_IDLE",
+    "EBonker_RECOVER_TO_SLEEP",
+    "EBonker_DEATH"
+   ]
+  },
+  "EBossEggSac": {
+   "motions": [
+    "EBossEggSac_DFNS_IDLE",
+    "EBossEggSac_DFNS_SPAWN",
+    "EBossEggSac_DFNS_TO_OFNS",
+    "EBossEggSac_OFNS_CLAWATTACK1",
+    "EBossEggSac_OFNS_CLAWATTACK2",
+    "EBossEggSac_OFNS_DEATH",
+    "EBossEggSac_OFNS_HEADATTACK",
+    "EBossEggSac_OFNS_IDLE",
+    "EBossEggSac_OFNS_TO_DFNS"
+   ]
+  },
+  "EBossHead": {
+   "motions": [
+    "EBossHead_DFNS_IDLE",
+    "EBossHead_DFNS_SPAWN",
+    "EBossHead_DFNS_TO_OFNS",
+    "EBossHead_OFNS_CLAWATTACK1",
+    "EBossHead_OFNS_CLAWATTACK2",
+    "EBossHead_OFNS_DEATH",
+    "EBossHead_OFNS_HEADATTACK",
+    "EBossHead_OFNS_IDLE",
+    "EBossHead_OFNS_TO_DFNS"
+   ]
+  },
+  "EBossLeftClaw": {
+   "motions": [
+    "EBossLeftClaw_DFNS_IDLE",
+    "EBossLeftClaw_DFNS_TO_OFNS",
+    "EBossLeftClaw_DFNS_SPAWN",
+    "EBossLeftClaw_OFNS_CLAWATTACK1",
+    "EBossLeftClaw_OFNS_CLAWATTACK2",
+    "EBossLeftClaw_OFNS_DEATH",
+    "EBossLeftClaw_OFNS_GETHIT",
+    "EBossLeftClaw_OFNS_HEADATTACK",
+    "EBossLeftClaw_OFNS_IDLE",
+    "EBossLeftClaw_OFNS_TO_DFNS"
+   ]
+  },
+  "EBossLeftSpawnTube": {
+   "motions": [
+    "EBossLeftSpawnTube_DFNS_IDLE",
+    "EBossLeftSpawnTube_DFNS_SPAWN",
+    "EBossLeftSpawnTube_DFNS_TO_OFNS",
+    "EBossLeftSpawnTube_OFNS_CLAWATTACK1",
+    "EBossLeftSpawnTube_OFNS_CLAWATTACK2",
+    "EBossLeftSpawnTube_OFNS_DEATH",
+    "EBossLeftSpawnTube_OFNS_HEADATTACK",
+    "EBossLeftSpawnTube_OFNS_IDLE",
+    "EBossLeftSpawnTube_OFNS_TO_DFNS"
+   ]
+  },
+  "EBossMain": {
+   "motions": [
+    "EBossMain_DFNS_TO_OFNS",
+    "EBossMain_DFNS_IDLE",
+    "EBossMain_DFNS_SPAWN",
+    "EBossMain_OFNS_CLAWATTACK1",
+    "EBossMain_OFNS_CLAWATTACK2",
+    "EBossMain_OFNS_DEATH",
+    "EBossMain_OFNS_IDLE",
+    "EBossMain_OFNS_HEADATTACK",
+    "EBossMain_OFNS_TO_DFNS"
+   ]
+  },
+  "EBossRightClaw": {
+   "motions": [
+    "EBossRightClaw_DFNS_IDLE",
+    "EBossRightClaw_DFNS_TO_OFNS",
+    "EBossRightClaw_DFNS_SPAWN",
+    "EBossRightClaw_OFNS_CLAWATTACK1",
+    "EBossRightClaw_OFNS_CLAWATTACK2",
+    "EBossRightClaw_OFNS_DEATH",
+    "EBossRightClaw_OFNS_GETHIT",
+    "EBossRightClaw_OFNS_HEADATTACK",
+    "EBossRightClaw_OFNS_IDLE",
+    "EBossRightClaw_OFNS_TO_DFNS"
+   ]
+  },
+  "EBossRightSpawnTube": {
+   "motions": [
+    "EBossRightSpawnTube_DFNS_IDLE",
+    "EBossRightSpawnTube_DFNS_SPAWN",
+    "EBossRightSpawnTube_DFNS_TO_OFNS",
+    "EBossRightSpawnTube_OFNS_CLAWATTACK1",
+    "EBossRightSpawnTube_OFNS_CLAWATTACK2",
+    "EBossRightSpawnTube_OFNS_DEATH",
+    "EBossRightSpawnTube_OFNS_HEADATTACK",
+    "EBossRightSpawnTube_OFNS_IDLE",
+    "EBossRightSpawnTube_OFNS_TO_DFNS"
+   ]
+  },
+  "ECarrier": {
+   "motions": [
+    "ECarrier_IDLE",
+    "ECarrier_SPAWN",
+    "ECarrier_DEATH"
+   ]
+  },
+  "EFighter": {
+   "motions": [
+    "EFighter_IDLE",
+    "EFighter_ATTACK",
+    "EFighter_DEATH"
+   ]
+  },
+  "EHider": {
+   "motions": [
+    "EHider_CLOSED",
+    "EHider_OPEN",
+    "EHider_IDLE",
+    "EHider_ATTACK",
+    "EHider_DEATH"
+   ]
+  },
+  "ETurret": {
+   "motions": [
+    "ETurret_IDLE",
+    "ETurret_ATTACK"
+   ]
+  }
+ },
+ "source": "Wildtangent_Dark_Orbit_1.0_Setup.zip localver/models/enemies/*.wsad"
+}

@@ -24,6 +24,12 @@ namespace DarkOrbitPort.World
         public bool Fired;
         public bool Enabled = true;
 
+        /// <summary>
+        /// Horizontal exit/arrival offset from TMAPOBJECT miscVec (action 13 base1
+        /// triggers: ice base1 miscVec=(24,0,0), maze/ravines/boss base1 (0,16,0)).
+        /// </summary>
+        public Vector2 ExitOffsetXZ => new Vector2(VecX, VecZ);
+
         // Trigger actions from dark.Trigger
         public const int ActDestroy = 1;
         public const int ActDoorOpen = 6;

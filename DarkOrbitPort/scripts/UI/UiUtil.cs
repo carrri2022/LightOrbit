@@ -101,8 +101,135 @@ namespace DarkOrbitPort.UI
             }
             c.DrawRect(r, fill, true);
             c.DrawRect(r, border, false, hover && enabled ? 2f : 1.5f);
+            // Classic gold top trim shared with the HUD/bay panels.
+            if (enabled && r.Size.Y > 8f)
+                c.DrawRect(new Rect2(r.Position.X + 2f, r.Position.Y + 2f, Mathf.Max(0f, r.Size.X - 4f), 1.8f),
+                    new Color(1f, 0.82f, 0.42f, primary ? 0.85f : hover ? 0.75f : 0.32f), true);
             float ty = r.Position.Y + r.Size.Y * 0.5f + fontSize * 0.36f;
             c.DrawString(Font, new Vector2(r.Position.X, ty), label, HorizontalAlignment.Center, r.Size.X, fontSize, text);
+        }
+
+        // ------------------------------------------------------------------ modern-classic theme
+        // Shared dark-translucent panels with crisp borders, sharp vector type and
+        // the classic Dark Orbit gold top trim + green accent brackets (used by the
+        // HUD briefing, status notifications, death banner and RepairBayUI panels).
+        public static readonly Color ThemeGold = new Color(1f, 0.82f, 0.42f);
+        public static readonly Color ThemeGreen = new Color(0.42f, 0.9f, 0.6f);
+        public static readonly Color ThemeBorder = new Color(0.4f, 0.6f, 0.85f, 0.85f);
+
+        public static void ModernPanel(CanvasItem c, Rect2 r, float alpha = 1f, Color? border = null, Color? trim = null, bool brackets = true)
+        {
+            Color bd = border ?? ThemeBorder;
+            Color tm = trim ?? ThemeGold;
+            bd.A *= alpha;
+            tm.A *= alpha;
+            // soft drop shadow
+            c.DrawRect(new Rect2(r.Position + new Vector2(3f, 4f), r.Size), new Color(0f, 0f, 0f, 0.32f * alpha), true);
+            // dark translucent body with a subtle top sheen
+            c.DrawRect(r, new Color(0.04f, 0.08f, 0.16f, 0.90f * alpha), true);
+            float sheenH = Mathf.Min(16f, r.Size.Y * 0.28f);
+            if (sheenH > 0.5f)
+                c.DrawRect(new Rect2(r.Position + new Vector2(2f, 2f), new Vector2(Mathf.Max(0f, r.Size.X - 4f), sheenH)),
+                    new Color(0.24f, 0.42f, 0.68f, 0.16f * alpha), true);
+            // crisp double border
+            c.DrawRect(r, bd, false, 2f);
+            if (r.Size.X > 8f && r.Size.Y > 8f)
+                c.DrawRect(r.Grow(-2.5f), new Color(0.7f, 0.88f, 1f, 0.13f * alpha), false, 1f);
+            // classic gold trim along the top edge
+            if (r.Size.X > 8f)
+                c.DrawRect(new Rect2(r.Position.X + 2f, r.Position.Y + 2f, r.Size.X - 4f, 2.5f), tm, true);
+            // classic green corner brackets (bottom-left and top-right)
+            if (brackets && r.Size.X > 20f && r.Size.Y > 16f)
+            {
+                Color g = ThemeGreen; g.A *= alpha * 0.95f;
+                float len = Mathf.Min(12f, Mathf.Min(r.Size.X, r.Size.Y) * 0.22f);
+                float wid = 2f;
+                c.DrawLine(new Vector2(r.Position.X + 3f, r.End.Y - 3f), new Vector2(r.Position.X + 3f + len, r.End.Y - 3f), g, wid);
+                c.DrawLine(new Vector2(r.Position.X + 3f, r.End.Y - 3f), new Vector2(r.Position.X + 3f, r.End.Y - 3f - len), g, wid);
+                c.DrawLine(new Vector2(r.End.X - 3f, r.Position.Y + 3f), new Vector2(r.End.X - 3f - len, r.Position.Y + 3f), g, wid);
+                c.DrawLine(new Vector2(r.End.X - 3f, r.Position.Y + 3f), new Vector2(r.End.X - 3f, r.Position.Y + 3f + len), g, wid);
+            }
+        }
+
+        /// <summary>Modern header band inside a panel: crisp vector title, divider line and green accent tick.</summary>
+        public static void ModernHeader(CanvasItem c, Rect2 r, string title, int fontSize, Color textColor, float alpha = 1f)
+        {
+            c.DrawRect(r, new Color(0.06f, 0.11f, 0.2f, 0.82f * alpha), true);
+            c.DrawRect(new Rect2(r.Position.X + r.Size.X * 0.18f, r.End.Y - 1.5f, r.Size.X * 0.64f, 1.5f), new Color(0.45f, 0.68f, 0.95f, 0.55f * alpha), true);
+            c.DrawRect(new Rect2(r.Position.X + 4f, r.Position.Y + r.Size.Y * 0.5f - 5f, 2.5f, 10f), new Color(ThemeGreen.R, ThemeGreen.G, ThemeGreen.B, 0.9f * alpha), true);
+            if (string.IsNullOrEmpty(title)) return;
+            float th = Font.GetHeight(fontSize);
+            float by = r.Position.Y + (r.Size.Y - th) * 0.5f + Font.GetAscent(fontSize);
+            c.DrawString(Font, new Vector2(r.Position.X, by + 1f), title, HorizontalAlignment.Center, r.Size.X, fontSize, new Color(0f, 0f, 0f, 0.75f * alpha));
+            Color tc = textColor; tc.A *= alpha;
+            c.DrawString(Font, new Vector2(r.Position.X, by), title, HorizontalAlignment.Center, r.Size.X, fontSize, tc);
+        }
+
+        /// <summary>Modern button used by HUD/RepairBay panels; same palette as Ui.Button plus gold/green trim.</summary>
+        public static void ModernButton(CanvasItem c, Rect2 r, string label, bool hover, bool enabled = true, bool active = false, bool primary = false, int fontSize = 12)
+        {
+            Color fill, border, text, trim;
+            if (!enabled)
+            {
+                fill = new Color(0.12f, 0.14f, 0.18f, 0.85f);
+                border = new Color(0.3f, 0.33f, 0.4f);
+                text = new Color(0.5f, 0.53f, 0.6f);
+                trim = new Color(0.3f, 0.34f, 0.4f, 0.5f);
+            }
+            else if (active || primary)
+            {
+                fill = hover || active ? new Color(0.18f, 0.55f, 0.85f, 0.98f) : new Color(0.1f, 0.38f, 0.65f, 0.95f);
+                border = hover || active ? new Color(0.75f, 0.95f, 1f) : new Color(0.45f, 0.8f, 1f);
+                text = Colors.White;
+                trim = ThemeGold;
+            }
+            else if (hover)
+            {
+                fill = new Color(0.2f, 0.32f, 0.48f, 0.97f);
+                border = new Color(0.65f, 0.88f, 1f);
+                text = Colors.White;
+                trim = ThemeGold;
+            }
+            else
+            {
+                fill = new Color(0.08f, 0.13f, 0.22f, 0.92f);
+                border = new Color(0.3f, 0.45f, 0.62f);
+                text = new Color(0.86f, 0.92f, 1f);
+                trim = new Color(0.45f, 0.68f, 0.95f, 0.55f);
+            }
+            c.DrawRect(r, fill, true);
+            c.DrawRect(r, border, false, hover || active ? 2f : 1.5f);
+            if (r.Size.Y > 8f)
+                c.DrawRect(new Rect2(r.Position.X + 2f, r.Position.Y + 2f, Mathf.Max(0f, r.Size.X - 4f), 1.8f), trim, true);
+            if (active)
+                c.DrawRect(new Rect2(r.Position.X + 2f, r.End.Y - 3.5f, Mathf.Max(0f, r.Size.X - 4f), 2f), ThemeGreen, true);
+            if (!string.IsNullOrEmpty(label))
+            {
+                float th = Font.GetHeight(fontSize);
+                float by = r.Position.Y + (r.Size.Y - th) * 0.5f + Font.GetAscent(fontSize);
+                c.DrawString(Font, new Vector2(r.Position.X, by + 1f), label, HorizontalAlignment.Center, r.Size.X, fontSize, new Color(0f, 0f, 0f, 0.7f));
+                c.DrawString(Font, new Vector2(r.Position.X, by), label, HorizontalAlignment.Center, r.Size.X, fontSize, text);
+            }
+        }
+
+        /// <summary>Modern slim scroll button with a crisp vector triangle.</summary>
+        public static void ModernArrow(CanvasItem c, Rect2 r, bool up, bool hover, bool enabled)
+        {
+            Color fill = !enabled ? new Color(0.03f, 0.045f, 0.075f, 0.6f)
+                : hover ? new Color(0.12f, 0.26f, 0.44f, 0.95f) : new Color(0.05f, 0.09f, 0.16f, 0.88f);
+            Color bd = !enabled ? new Color(0.26f, 0.3f, 0.38f, 0.45f)
+                : hover ? new Color(0.72f, 0.92f, 1f, 0.95f) : new Color(0.36f, 0.52f, 0.72f, 0.8f);
+            Color ic = !enabled ? new Color(0.38f, 0.42f, 0.5f, 0.65f)
+                : hover ? new Color(1f, 0.9f, 0.55f) : new Color(0.75f, 0.9f, 1f, 0.92f);
+            c.DrawRect(r, fill, true);
+            c.DrawRect(r, bd, false, 1.5f);
+            Vector2 ctr = r.Position + r.Size * 0.5f;
+            float hw = Mathf.Min(r.Size.X * 0.26f, 6f);
+            float hh = Mathf.Min(r.Size.Y * 0.28f, 5f);
+            Vector2[] tri = up
+                ? new[] { new Vector2(ctr.X - hw, ctr.Y + hh * 0.6f), new Vector2(ctr.X + hw, ctr.Y + hh * 0.6f), new Vector2(ctr.X, ctr.Y - hh * 0.7f) }
+                : new[] { new Vector2(ctr.X - hw, ctr.Y - hh * 0.6f), new Vector2(ctr.X + hw, ctr.Y - hh * 0.6f), new Vector2(ctr.X, ctr.Y + hh * 0.7f) };
+            c.DrawColoredPolygon(tri, ic);
         }
 
         public static void Cursor(CanvasItem c, Vector2 mouse)
