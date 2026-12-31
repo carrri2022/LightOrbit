@@ -118,7 +118,7 @@ namespace DarkOrbitPort.Entities
             var mesh = Assets.ObjMesh(meshRel);
             if (mesh == null) return;
             // Original skin plus rim light and subtle self-glow for dark snow contrast.
-            var mat = Models.EnemyMat(tex, tint, new Color(0.34f, 0.32f, 0.44f));
+            var mat = Models.EnemyMat(tex, tint);
             var mi = new MeshInstance3D
             {
                 Name = meshRel,

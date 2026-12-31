@@ -73,6 +73,28 @@ namespace DarkOrbitPort.UI
         private int ShieldTier => Mathf.Clamp((Gm?.Player?.ShieldId ?? 401) - 400, 1, 4);
         private int EngineTier => Mathf.Clamp((Gm?.Player?.EngineId ?? 501) - 500, 1, 4);
 
+        private bool _enterWasDown;
+
+        /// <summary>Exact briefing advance prompt text (Enter label instead of the raw key token).</summary>
+        public static string BriefingPrompt(int queued)
+            => "Press ENTER to continue";
+
+        /// <summary>
+        /// Advances one briefing page or dequeues the next queued message. Enter, left
+        /// click, and gamepad A all reach this through _Process. Returns true when the
+        /// briefing pane is open (so the click is consumed and does not toggle a gun).
+        /// </summary>
+        public bool TryAdvanceBriefing(float k, bool pressed)
+        {
+            if (Gm == null || Gm.BriefingTimer <= 0f || !pressed) return false;
+            if (Gm.BriefingAge <= 0.3f) return true;
+            EnsureBriefText(k);
+            int pages = _briefLines != null ? Mathf.Max(1, (_briefLines.Count + 2) / 3) : 1;
+            if (_briefPage + 1 < pages) _briefPage++;
+            else Gm.AdvanceBriefing();
+            return true;
+        }
+
         public void ResetMinimap()
         {
             _mmName = null;
@@ -85,15 +107,15 @@ namespace DarkOrbitPort.UI
             if (Gm.State != GameState.Playing) return;
 
             float k = Mathf.Max(0.1f, K);
+            // Physical Enter is always accepted in addition to the rebindable advance
+            // action (which also carries gamepad A / flight button 3).
+            bool enterNow = Input.IsKeyPressed(Key.Enter) || Input.IsKeyPressed(Key.KpEnter);
+            bool enterPressed = enterNow && !_enterWasDown;
+            _enterWasDown = enterNow;
             // Original hud.advanceText(): every press shows the next page or the next queued
             // message; the pane stays open until the queue is empty and the player advances.
-            if (Gm.BriefingTimer > 0f && Gm.BriefingAge > 0.3f && Gm.Controls.JustPressed(Controls.AdvanceText))
-            {
-                EnsureBriefText(k);
-                int pages = _briefLines != null ? Mathf.Max(1, (_briefLines.Count + 2) / 3) : 1;
-                if (_briefPage + 1 < pages) _briefPage++;
-                else Gm.AdvanceBriefing();
-            }
+            bool advPressed = Gm.Controls.JustPressed(Controls.AdvanceText) || enterPressed || Gm.Controls.UiLeftClicked;
+            if (TryAdvanceBriefing(k, advPressed)) return;
 
             if (Gm.Controls.UiLeftClicked && Gm.Player != null)
             {
@@ -205,12 +227,47 @@ namespace DarkOrbitPort.UI
             DrawCompass();
             if (flightHud)
             {
+                DrawEnemyHealthBars();
                 DrawBriefing();
                 DrawNotifications(s);
                 if (p.IsDead) DrawDeathOverlay(s);
                 DrawReticle(mouse);
             }
             if (drawCursor) Ui.CursorAt(this, mouse, k);
+        }
+
+        /// <summary>
+        /// Screen-projected enemy health bars (original fx_hpBar): screenX/10 wide,
+        /// screenY/64 high, black backing with a blue frame, fill width = Hp/MaxHp and
+        /// green -> yellow -> red colour from EnemyAI.HpColor. Drawn above awake or
+        /// damaged enemies that are on screen.
+        /// </summary>
+        private void DrawEnemyHealthBars()
+        {
+            if (Gm?.Camera == null || Gm.Enemies == null || Gm.Player == null || Gm.Player.IsDead) return;
+            var cam = Gm.Camera;
+            float w = Mathf.Clamp(Mathf.Round(Size.X / 12f), 64f, 132f);
+            float h = Mathf.Max(8f, Mathf.Round(Size.Y / 64f));
+            foreach (var e in Gm.Enemies)
+            {
+                if (e == null || !e.ShowHealthBar) continue;
+                Vector3 wp = e.Pos + Vector3.Up * (e.Radius + 2.8f);
+                if (cam.IsPositionBehind(wp)) continue;
+                Vector2 sp = cam.UnprojectPosition(wp);
+                if (sp.X < -w || sp.Y < -h || sp.X > Size.X + w || sp.Y > Size.Y + h) continue;
+                if (Gm.Player.Pos.DistanceTo(e.Pos) > 230f) continue;
+                float frac = Mathf.Clamp(e.HealthFrac, 0f, 1f);
+                float x = Mathf.Clamp(Mathf.Round(sp.X - w * 0.5f), 4f, Mathf.Max(4f, Size.X - w - 4f));
+                float y = Mathf.Clamp(Mathf.Round(sp.Y - h), 4f, Mathf.Max(4f, Size.Y - h - 4f));
+                DrawRect(new Rect2(x, y, w, h), new Color(0f, 0f, 0f, 0.82f), true);
+                float fw = (w - 4f) * frac;
+                if (fw > 0.5f)
+                {
+                    DrawRect(new Rect2(x + 2f, y + 2f, fw, h - 4f), EnemyAI.HpColor(frac), true);
+                    DrawRect(new Rect2(x + 2f, y + 2f, fw, Mathf.Max(1f, (h - 4f) * 0.28f)), new Color(1f, 1f, 1f, 0.25f), true);
+                }
+                DrawRect(new Rect2(x + 0.75f, y + 0.75f, w - 1.5f, h - 1.5f), new Color(50f / 255f, 100f / 255f, 1f, 0.95f), false, 1.5f);
+            }
         }
 
         private void DrawHudStrip()
@@ -502,14 +559,13 @@ namespace DarkOrbitPort.UI
 
             int pages = Mathf.Max(1, (_briefLines.Count + 2) / 3);
             int left = pages - _briefPage - 1 + Gm.BriefingQueued;
-            string key = Gm.Controls.Label(Controls.AdvanceText);
-            string adv1 = Gm.Scripts.HudText("advtext1"); if (string.IsNullOrEmpty(adv1)) adv1 = "-Press <";
-            string adv2 = Gm.Scripts.HudText("advtext2"); if (string.IsNullOrEmpty(adv2)) adv2 = "> to continue-";
-            string adv3 = Gm.Scripts.HudText("advtext3"); if (string.IsNullOrEmpty(adv3)) adv3 = "> to continue- Queued: ";
-            string suffix = left > 0 ? adv3 + left : adv2;
-            string prompt = adv1 + key + suffix;
+            // Exact prompt: "Press ENTER to continue" (plus the original Queued count).
+            const string adv1 = "Press ";
+            const string key = "ENTER";
+            const string suffix = " to continue";
+            string prompt = BriefingPrompt(left);
             int spx = SmallPx;
-            // Prompt bar: modern pill inside the banner with the key in classic gold
+            // Prompt bar: modern pill inside the banner with ENTER in classic gold
             // and the rest of the 2001 prompt string in pale green-white.
             float promptW = Mathf.Max(Ui.Measure(prompt, spx).X + 26f, 190f * k);
             float pillH = spx + 12f;
@@ -527,6 +583,12 @@ namespace DarkOrbitPort.UI
             Ui.TextShadow(this, new Vector2(tx, ty), key, spx, cKey);
             tx += Ui.Measure(key, spx).X;
             Ui.TextShadow(this, new Vector2(tx, ty), suffix, spx, cPre);
+            // Queued count is a separate dim label so the prompt string itself stays exact.
+            if (left > 0)
+            {
+                tx += Ui.Measure(suffix, spx).X + 12f;
+                Ui.TextShadow(this, new Vector2(tx, ty), "Queued: " + left, spx, new Color(0.78f, 0.92f, 1f, 0.8f));
+            }
         }
 
         private void DrawNotifications(Vector2 s)

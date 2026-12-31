@@ -98,9 +98,27 @@ namespace DarkOrbitPort.Entities
         private bool _engineLit;
         private Color _engineCol;
         private float _bank, _pitch, _lastHeading, _animTime, _recoil;
-        private Node3D _barRoot;
-        private MeshInstance3D _barFill;
-        private float _barWidth = 5f;
+        private Vector3 _patrolTarget;
+        private float _patrolTimer;
+        private bool _hasPatrolTarget;
+
+        public float HealthFrac => MaxHp > 0f ? Mathf.Clamp(Hp / MaxHp, 0f, 1f) : 0f;
+        /// <summary>Original fx_hpBar: show the HUD bar only once the enemy has taken damage.</summary>
+        public bool ShowHealthBar => Alive && Targetable && Hp < MaxHp - 0.01f;
+        public float HiderVisualWidth => _vis != null ? _vis.Scale.X : 0f;
+        public float HiderVisualHeight => _vis != null ? _vis.Scale.Y : 0f;
+
+        /// <summary>
+        /// Original fx_hpBar fill colour: red = min((1-pct)*511,255), green = min(pct*511,255),
+        /// blue = 0, so full health is green, 50% is yellow and low health is red.
+        /// </summary>
+        public static Color HpColor(float frac)
+        {
+            frac = Mathf.Clamp(frac, 0f, 1f);
+            float r = Mathf.Clamp((1f - frac) * 511f, 0f, 255f) / 255f;
+            float g = Mathf.Clamp(frac * 511f, 0f, 255f) / 255f;
+            return new Color(r, g, 0f, 1f);
+        }
 
         // Group aggro: when one squadmate spots the player (or is hit), every nearby
         // idle squadmate wakes and joins the hunt (Bloodwasp packs in the canyon).
@@ -111,7 +129,8 @@ namespace DarkOrbitPort.Entities
         public float HiderOpen => _hiderOpen;
         public int TerrainAvoidCount => _terrainAvoidCount;
         public int StrafeEvents => _strafeEvents;
-        public Node3D BarRootNode => _barRoot;
+        /// <summary>Test hook: disable idle patrol so a probe can measure straight-line terrain avoidance.</summary>
+        public bool PatrolDisabled;
         public bool HiderWindup => Kind == EnemyKind.Hider && _attackMotionTimer > 0f;
         public bool HiderShocking => Kind == EnemyKind.Hider && _zapFiring;
         public string HiderState => _st.ToString();
@@ -297,14 +316,6 @@ namespace DarkOrbitPort.Entities
             };
         }
 
-        private Color EnemyGlowTint() => Kind switch
-        {
-            EnemyKind.Fighter => new Color(0.34f, 0.27f, 0.28f),
-            EnemyKind.Bonker => new Color(0.32f, 0.27f, 0.36f),
-            EnemyKind.Hider => new Color(0.24f, 0.30f, 0.44f),
-            _ => new Color(0.35f, 0.33f, 0.38f),
-        };
-
         private void BuildVisual(GameManager gm)
         {
             _vis = new Node3D { Name = "Visual" };
@@ -315,7 +326,7 @@ namespace DarkOrbitPort.Entities
             // as its Model in objects.cfg (e.g. IFighter -> Icefighter.wsad -> EFighter_pink).
             string skinRel = SkinFor(Def != null ? Def.Name : Desc, Kind);
             Texture2D skin = Assets.Texture(skinRel);
-            var mBody = Models.EnemyMat(skin, Colors.White, EnemyGlowTint());
+            var mBody = Models.EnemyMat(skin, Colors.White);
             var mDark = Models.Mat(skin, new Color(0.35f, 0.3f, 0.35f), 0.7f);
             var mEye = Models.Flat(new Color(1f, 0.2f, 0.15f), true);
             var mGlow = Models.Flat(Kind == EnemyKind.Hider ? new Color(0.75f, 0.5f, 1f) : new Color(1f, 0.55f, 0.2f), true);
@@ -332,9 +343,8 @@ namespace DarkOrbitPort.Entities
             var origMesh = Assets.ObjMesh(origMeshName);
             if (origMesh != null)
             {
-                // Original skin plus rim light and low self-glow so enemy silhouettes
-                // and facing angles read clearly against the dark snow.
-                var mat = Models.EnemyMat(skin, Colors.White, EnemyGlowTint());
+                // Original 2001 skin, unlit by any override, with only scene lights on it.
+                var mat = Models.EnemyMat(skin, Colors.White);
                 // Original WSAD enemy models face -Z in raw model space; rotate 180
                 // degrees around Y so they face +Z like the game heading / forward vector.
                 _bodyRoot = new Node3D { Name = "ModelPivot", RotationDegrees = new Vector3(0f, 180f, 0f) };
@@ -444,24 +454,7 @@ namespace DarkOrbitPort.Entities
 
             AddEngineFx();
 
-            _barWidth = Mathf.Max(4.5f, Radius * 1.25f);
-            _barRoot = new Node3D { Name = "HpBar" };
-            gm.WorldRoot.AddChild(_barRoot);
-            var bg = Models.Part(_barRoot, new QuadMesh { Size = new Vector2(1f, 1f) }, Vector3.Zero,
-                Models.Mat(null, new Color(0f, 0f, 0f, 0.65f), 1f, true, true, false, true, true), null, new Vector3(_barWidth, 0.55f, 1f));
-            bg.Name = "Bg";
-            Color fillCol = Kind switch
-            {
-                EnemyKind.Fighter => new Color(1f, 0.75f, 0.2f),
-                EnemyKind.Bonker => new Color(1f, 0.35f, 0.2f),
-                EnemyKind.Hider => new Color(0.85f, 0.35f, 1f),
-                _ => new Color(1f, 0.55f, 0.25f),
-            };
-            _barFill = Models.Part(_barRoot, new QuadMesh { Size = new Vector2(1f, 1f) }, Vector3.Zero,
-                Models.Mat(null, fillCol, 1f, true, true, false, true, true), null, new Vector3(_barWidth, 0.36f, 1f));
-            _barFill.Name = "Fill";
-            _barRoot.Position = Pos + new Vector3(0f, Radius + 3.2f, 0f);
-            _barRoot.Visible = false;
+            // Health bars are drawn by HudLayer from HealthFrac / ShowHealthBar; no 3D bar nodes.
         }
 
         public void UpdateEnemy(GameManager gm, float dt)
@@ -505,7 +498,6 @@ namespace DarkOrbitPort.Entities
                 Awake = _st != St.Hidden && _st != St.Waking;
                 Pos = gm.KeepEnemiesOutOfBays(Pos);
                 ApplyTransform(dt);
-                UpdateBar();
                 return;
             }
             if (Kind == EnemyKind.Bonker)
@@ -515,7 +507,6 @@ namespace DarkOrbitPort.Entities
                 FinishKinematics(gm, dt);
                 Pos = gm.KeepEnemiesOutOfBays(Pos);
                 ApplyTransform(dt);
-                UpdateBar();
                 return;
             }
             if (Kind == EnemyKind.Turret)
@@ -528,7 +519,6 @@ namespace DarkOrbitPort.Entities
                     UpdateTurret(gm, dt, dist, playerAlive);
                 }
                 ApplyTransform(dt);
-                UpdateBar();
                 return;
             }
 
@@ -545,12 +535,13 @@ namespace DarkOrbitPort.Entities
                 }
                 else
                 {
+                    // Idle Bloodwasp patrols at cruise speed around its home until the
+                    // player enters detection range, banking into every turn.
                     _st = St.Idle;
-                    _desiredHeading = Heading;
+                    UpdateFighterPatrol(gm, dt);
                     FinishKinematics(gm, dt);
                     Pos = gm.KeepEnemiesOutOfBays(Pos);
                     ApplyTransform(dt);
-                    UpdateBar();
                     return;
                 }
             }
@@ -583,7 +574,6 @@ namespace DarkOrbitPort.Entities
             }
             Pos = gm.KeepEnemiesOutOfBays(Pos);
             ApplyTransform(dt);
-            UpdateBar();
         }
 
         private static bool TerrainBetween(GameManager gm, Vector3 a, Vector3 b)
@@ -790,6 +780,45 @@ namespace DarkOrbitPort.Entities
 
         // ------------------------------------------------------------ nmeFighter
 
+        /// <summary>Idle patrol: fly a looping circuit of random points around Home.</summary>
+        private void UpdateFighterPatrol(GameManager gm, float dt)
+        {
+            if (PatrolDisabled)
+            {
+                _desiredHeading = Heading;
+                return;
+            }
+            _patrolTimer -= dt;
+            bool reached = _hasPatrolTarget && (Pos - _patrolTarget).LengthSquared() < 64f;
+            if (!_hasPatrolTarget || _patrolTimer <= 0f || reached)
+            {
+                _patrolTarget = PickPatrolPoint(gm);
+                _patrolTimer = 5f + GD.Randf() * 4f;
+                _hasPatrolTarget = true;
+            }
+            _desiredHeading = HeadingTo(Pos, _patrolTarget);
+            float td = DeltaAngle(Heading, _desiredHeading);
+            float patrolVel = Mathf.Max(6f, MaxVel * 0.45f);
+            if (MathF.Abs(td) < 45f) Accelerate(1, -25f, patrolVel, dt);
+            else Accelerate(-1, -25f, patrolVel, dt);
+            _wsadMotion = "IDLE";
+        }
+
+        private Vector3 PickPatrolPoint(GameManager gm)
+        {
+            for (int k = 0; k < 8; k++)
+            {
+                float a = GD.Randf() * Mathf.Tau;
+                float d = 18f + GD.Randf() * 36f;
+                float x = Mathf.Clamp(Home.X + MathF.Cos(a) * d, 12f, gm.Map.WorldWidth - 12f);
+                float z = Mathf.Clamp(Home.Z + MathF.Sin(a) * d, 12f, gm.Map.WorldHeight - 12f);
+                if (gm.PointBlockedForShip(new Vector3(x, gm.Map.PlayHeight, z), Radius + 2f)) continue;
+                if (gm.Map.TerrainBlockedPoint(x, z, gm.Map.PlayHeight, Mathf.Max(2.5f, Radius * 0.7f))) continue;
+                return new Vector3(x, gm.Map.PlayHeight, z);
+            }
+            return Home;
+        }
+
         private void UpdateFighter(GameManager gm, float dt, float dist, bool playerAlive)
         {
             if (!playerAlive) { _desiredHeading = Heading; return; }
@@ -927,6 +956,7 @@ namespace DarkOrbitPort.Entities
                             _targetLoc = playerPos;
                             _gasTimer = 1.5f;
                             _recoil = -0.6f; // forward lunge into the charge rush
+                            PlayAttackSound(gm); // nmeBonker soundFiles[2] attack sound on the charge
                             break;
                         }
                         _desiredHeading = Wrap360(HeadingTo(Pos, playerPos) + _flankOffset);
@@ -1327,7 +1357,6 @@ namespace DarkOrbitPort.Entities
             if (!Alive) return;
             Alive = false;
             Visible = false;
-            if (_barRoot != null) _barRoot.Visible = false;
             gm.OnEnemyKilled(this);
         }
 
@@ -1396,8 +1425,12 @@ namespace DarkOrbitPort.Entities
                 // Egg tremor while dormant/waking, then pop open as the shell unfolds.
                 float shake = _st == St.Waking ? Mathf.Sin(_animTime * 40f) * 4f : 0f;
                 _vis.Rotation = new Vector3(Mathf.DegToRad(_pitch + shake), 0f, Mathf.DegToRad(_bank + shake * 0.6f));
-                float curl = 1f - _hiderOpen;
-                _vis.Scale = new Vector3(hs * (1f + 0.22f * curl), hs * (1f - 0.42f * curl), hs * (1f + 0.22f * curl));
+                // Compact curled egg shell when dormant (0.60 wide, 0.50 tall) opens
+                // into the full wide-legged stance (1.32 wide, 1.06 tall) before the shock.
+                float openK = Mathf.Clamp(_hiderOpen, 0f, 1f);
+                float sxz = Mathf.Lerp(0.60f, 1.32f, openK) * hs;
+                float sy = Mathf.Lerp(0.50f, 1.06f, openK) * hs;
+                _vis.Scale = new Vector3(sxz, sy, sxz);
             }
             float speedRatio = MaxVel > 0.01f ? Mathf.Clamp(Mathf.Abs(CurSpeed) / MaxVel, 0f, 1f) : 0f;
 
@@ -1431,7 +1464,7 @@ namespace DarkOrbitPort.Entities
                 float windup = _st == St.Hover && _attackMotionTimer > 0f
                     ? 10f * (1f - Mathf.Clamp(_attackMotionTimer / 0.6f, 0f, 1f)) : 0f;
                 float firing = _zapFiring ? 6f + Mathf.Sin(_animTime * 46f) * 3f : 0f;
-                float open = 26f * _hiderOpen + (_st == St.Waking ? Mathf.Sin(_animTime * 36f) * 2f : 0f) + windup + firing;
+                float open = 32f * _hiderOpen + (_st == St.Waking ? Mathf.Sin(_animTime * 36f) * 2f : 0f) + windup + firing;
                 _shellL.RotationDegrees = new Vector3(0f, 0f, open);
                 _shellR.RotationDegrees = new Vector3(0f, 0f, -open);
             }
@@ -1662,16 +1695,6 @@ namespace DarkOrbitPort.Entities
             _engineLit = true;
         }
 
-        private void UpdateBar()
-        {
-            if (_barRoot == null) return;
-            bool show = Alive && Awake && Targetable && Hp < MaxHp - 0.01f;
-            _barRoot.Visible = show;
-            if (!show) return;
-            _barRoot.Position = Pos + new Vector3(0f, Radius + 3.2f, 0f);
-            float frac = MaxHp > 0f ? Mathf.Clamp(Hp / MaxHp, 0f, 1f) : 0f;
-            if (_barFill != null) _barFill.Scale = new Vector3(Mathf.Max(0.001f, _barWidth * frac), 0.36f, 1f);
-        }
 
         public Vector3 Center => Pos + new Vector3(0f, 1.2f, 0f);
     }

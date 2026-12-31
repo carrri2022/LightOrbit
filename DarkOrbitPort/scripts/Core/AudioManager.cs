@@ -19,6 +19,10 @@ namespace DarkOrbitPort.Core
         private AudioStreamPlayer _bgLoop;
         private AudioStreamPlayer _engine;
         private AudioStreamPlayer _fxLoop;
+        private AudioStreamPlayer _beamLoop;
+        private string _beamKey = "";
+        private AudioStreamPlayer _mineLoop;
+        private string _mineKey = "";
         private AudioStreamPlayer _music;
         private int _next;
         private string _ambientKey = "";
@@ -59,6 +63,10 @@ namespace DarkOrbitPort.Core
             AddChild(_engine);
             _fxLoop = new AudioStreamPlayer();
             AddChild(_fxLoop);
+            _beamLoop = new AudioStreamPlayer();
+            AddChild(_beamLoop);
+            _mineLoop = new AudioStreamPlayer();
+            AddChild(_mineLoop);
             _music = new AudioStreamPlayer();
             AddChild(_music);
         }
@@ -198,6 +206,68 @@ namespace DarkOrbitPort.Core
             _fxLoop.Stop();
             _fxLoop.Stream = null;
         }
+
+        /// <summary>
+        /// Original I_Weapon beam loop: player primary beam weapons (Fusion Beam, mining
+        /// laser) loop soundFile1 continuously while the trigger is held.
+        /// </summary>
+        public void StartBeamLoop(string rel, float volume = 0.45f)
+        {
+            if (string.IsNullOrEmpty(rel)) return;
+            if (_beamLoop.Playing && _beamKey == rel)
+            {
+                _beamLoop.VolumeDb = Mathf.LinearToDb(Mathf.Clamp(volume * SfxVolume, 0.0001f, 1.2f));
+                return;
+            }
+            var st = Assets.SoundLoop(rel);
+            if (st == null) return;
+            _beamKey = rel;
+            _beamLoop.Stop();
+            _beamLoop.Stream = st;
+            _beamLoop.VolumeDb = Mathf.LinearToDb(Mathf.Clamp(volume * SfxVolume, 0.0001f, 1.2f));
+            _beamLoop.PitchScale = 1f;
+            _beamLoop.Play();
+        }
+
+        public void StopBeamLoop()
+        {
+            if (!_beamLoop.Playing && _beamKey == "") return;
+            _beamLoop.Stop();
+            _beamLoop.Stream = null;
+            _beamKey = "";
+        }
+
+        public bool BeamLoopPlaying => _beamLoop != null && _beamLoop.Playing && _beamKey != "";
+        public float EnginePitch => _engine != null ? _engine.PitchScale : 0f;
+
+        /// <summary>Continuous ground-resource mining beam hum (orbit.cfg /Sounds/Effects/miningLaser).</summary>
+        public void StartMiningLoop(string rel, float volume = 0.32f)
+        {
+            if (string.IsNullOrEmpty(rel)) return;
+            if (_mineLoop.Playing && _mineKey == rel)
+            {
+                _mineLoop.VolumeDb = Mathf.LinearToDb(Mathf.Clamp(volume * SfxVolume, 0.0001f, 1.2f));
+                return;
+            }
+            var st = Assets.SoundLoop(rel);
+            if (st == null) return;
+            _mineKey = rel;
+            _mineLoop.Stop();
+            _mineLoop.Stream = st;
+            _mineLoop.VolumeDb = Mathf.LinearToDb(Mathf.Clamp(volume * SfxVolume, 0.0001f, 1.2f));
+            _mineLoop.PitchScale = 1f;
+            _mineLoop.Play();
+        }
+
+        public void StopMiningLoop()
+        {
+            if (!_mineLoop.Playing && _mineKey == "") return;
+            _mineLoop.Stop();
+            _mineLoop.Stream = null;
+            _mineKey = "";
+        }
+
+        public bool MiningLoopPlaying => _mineLoop != null && _mineLoop.Playing && _mineKey != "";
 
         public void Play(string rel, float volume = 1f, float pitchJitter = 0f)
         {

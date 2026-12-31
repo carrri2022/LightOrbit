@@ -61,6 +61,14 @@ namespace DarkOrbitPort.Core
             new List<(Node3D, Vector3)>();
         private readonly List<MapObject> _transporters = new List<MapObject>();
         private float _repairArmTime;
+        private int _repairArmMode; // 0 idle, 1 enter, 2 exit
+        private float _repairArmModeTime;
+        private float _repairArmStartDeg;
+        private float _repairArmCurrentDeg;
+        private float _repairArmPause;
+        private int _repairArmIdleAlt;
+        private string _repairArmMotion = "idle1";
+        public string RepairArmMotion => _repairArmMotion;
         public readonly List<TriggerZone> Triggers = new List<TriggerZone>();
 
         // progression
@@ -105,6 +113,15 @@ namespace DarkOrbitPort.Core
         private Vector3 _dockFromPos;
         private float _dockFromHeading;
         private const float DockAnimTime = 0.8f;
+        // Bidirectional teleporter link (original Trigger.pressed + findTargetObject):
+        // action 13 return pad remembers the last action 12 field transporter used.
+        private TriggerZone _lastFieldTp;
+        private TriggerZone _returnPad;
+        private bool _returnArmed;
+        private TriggerZone _warpLocalZone;
+        public TriggerZone LastFieldTeleporter => _lastFieldTp;
+        public TriggerZone ReturnPadZone => _returnPad;
+        public bool ReturnArmed => _returnArmed;
         private Vector3 _camBase = new Vector3(-18.9f, 49f, -28f);
         private Vector3 _camLook;
         private bool _camLookInit;
@@ -156,6 +173,13 @@ namespace DarkOrbitPort.Core
             public bool Ring;
             public float RingRadius;
             public bool Explosion;
+            public bool Flash;
+            public bool Sheet;
+            public int SheetFrames = 16;
+            public float SheetCols = 4f, SheetRows = 4f;
+            public float Delay;
+            public OmniLight3D Light;
+            public float LightBase;
             public bool Tumble;
             public bool Crystal;
             public Vector3 Vel;
@@ -368,7 +392,7 @@ namespace DarkOrbitPort.Core
                 {
                     bool s = SaveGame();
                     GD.Print($"[Smoke] save={s} exists={SaveSystem.Exists()} state={State} time={GameTime:0.0} projectiles={Projectiles.Count} fx={_fx.Count}");
-                    bool roofChecked = false, modBayChecked = false;
+                    bool roofChecked = false, modBayChecked = false, armsChecked = false;
                     for (int lvl = 2; lvl <= 5; lvl++)
                     {
                         LoadLevel(lvl);
@@ -404,6 +428,35 @@ namespace DarkOrbitPort.Core
                                 GD.Print($"[Smoke] modbay bay: level={lvl} pad={padMi != null} padTex={padTex} additiveLights={addLights} warmOmnis={warmOmnis} arms={_repairArms.Count} railing={railing} scenePad={scenePad} overlaySkipped={overlaySkipped} roofCanopy={_bayRoofs.Count > 0}");
                                 if (padMi == null || padTex != "RepairbayFloor" || addLights == 0 || warmOmnis == 0 || !railing || !scenePad || !overlaySkipped) GD.PrintErr("[Smoke] modbay bay check failed");
                             }
+                        }
+                        if (!armsChecked && _repairArms.Count > 0)
+                        {
+                            // RepairBayArm state machine: enter -> idle1/idle2 -> exit -> rest.
+                            armsChecked = true;
+                            var savedArmState = State;
+                            State = GameState.RepairBay;
+                            var armNode = _repairArms[0].Node;
+                            Quaternion baseQ = _repairArms[0].Base.Basis.GetRotationQuaternion();
+                            RepairArmsEnter();
+                            string mEnter = RepairArmMotion;
+                            bool sIdle1 = false, sIdle2 = false;
+                            float maxSwing = 0f;
+                            for (int a = 0; a < 520; a++)
+                            {
+                                UpdateRepairArms(1f / 60f);
+                                if (RepairArmMotion == "idle1") sIdle1 = true;
+                                if (RepairArmMotion == "idle2") sIdle2 = true;
+                                if (armNode != null && IsInstanceValid(armNode))
+                                    maxSwing = Mathf.Max(maxSwing, Mathf.RadToDeg(baseQ.AngleTo(armNode.Transform.Basis.GetRotationQuaternion())));
+                            }
+                            RepairArmsExit();
+                            string mExit = RepairArmMotion;
+                            for (int a = 0; a < 70; a++) UpdateRepairArms(1f / 60f);
+                            string mRest = RepairArmMotion;
+                            State = savedArmState;
+                            bool armsOk2 = mEnter == "enter" && sIdle1 && sIdle2 && mExit == "exit" && mRest == "idle1" && maxSwing > 10f;
+                            GD.Print($"[Smoke] modbay arms: count={_repairArms.Count} enter={mEnter} idle1={sIdle1} idle2={sIdle2} exit={mExit} rest={mRest} maxSwing={maxSwing:0.0} ok={armsOk2}");
+                            if (!armsOk2) GD.PrintErr("[Smoke] modbay arm motion check failed");
                         }
                         if (!roofChecked && _bayRoofs.Count > 0 && Bays.Count > 0)
                         {
@@ -701,9 +754,8 @@ namespace DarkOrbitPort.Core
         {
             GameTime += dt;
             TimePlayed += dt;
-            // Enter / gamepad A / flight button 3 advances queued briefing messages.
-            if (BriefingTimer > 0f && (Controls.JustPressed(Controls.AdvanceText) || Controls.UiLeftClicked))
-                AdvanceBriefing();
+            // Briefing pages and queued messages are advanced by HudLayer._Process
+            // (Enter, left click and gamepad A with the original 0.3 s input gate).
             Shake = Mathf.MoveToward(Shake, 0f, 2.2f * dt);
             Audio.UpdateWorldAmbient(dt);
             if (Audio.WorldShake > 0.001f) Shake = Mathf.Max(Shake, Audio.WorldShake);
@@ -1078,6 +1130,17 @@ namespace DarkOrbitPort.Core
             DroppedPickups.Clear();
             Resources.Clear();
             _dockingBay = null;
+            _lastFieldTp = null;
+            _returnPad = null;
+            _returnArmed = false;
+            _warpLocalZone = null;
+            _repairArmMode = 0;
+            _repairArmModeTime = 0f;
+            _repairArmStartDeg = 0f;
+            _repairArmCurrentDeg = 0f;
+            _repairArmPause = 0f;
+            _repairArmMotion = "idle1";
+            Audio.StopMiningLoop();
             Bays.Clear();
             _catwalkRooms.Clear();
             _slidingDoors.Clear();
@@ -1510,12 +1573,15 @@ namespace DarkOrbitPort.Core
                 {
                     d.Open = true;
                     foreach (var t in d.ColliderTris) _worldColliderTris.Remove(t);
-                    Audio.PlayAt("sounds/base/hydraulic", d.ClosedPos, Player.Pos, 0.55f, 0.02f);
+                    // orbit.cfg /Sounds/Effects/door1 = sounds/base/hydraulic2 (door opens).
+                    Audio.PlayAt("sounds/base/hydraulic2", d.ClosedPos, Player.Pos, 0.55f, 0.02f);
                 }
                 else if (!wantOpen && d.Open && dist > 68f)
                 {
                     d.Open = false;
                     foreach (var t in d.ColliderTris) if (!_worldColliderTris.Contains(t)) _worldColliderTris.Add(t);
+                    // orbit.cfg /Sounds/Effects/shutdown = sounds/base/hydraulic (door closes).
+                    Audio.PlayAt("sounds/base/hydraulic", d.ClosedPos, Player.Pos, 0.45f, 0.02f);
                 }
                 d.OpenT = Mathf.MoveToward(d.OpenT, d.Open ? 1f : 0f, dt * 2.2f);
                 d.Node.Position = d.ClosedPos + d.ClosedBasis * (d.SlideLocal * d.OpenT);
@@ -1618,19 +1684,88 @@ namespace DarkOrbitPort.Core
             return NearestTransporter(p.X, p.Z, TransporterGate.PadZoneRadius + margin, out _) != null;
         }
 
-        /// <summary>Gentle idle sweep of the three original RepairBayArm actors.</summary>
+        private void RepairArmsEnter()
+        {
+            _repairArmStartDeg = _repairArmCurrentDeg;
+            _repairArmMode = 1;
+            _repairArmModeTime = 0f;
+            _repairArmMotion = "enter";
+        }
+
+        private void RepairArmsExit()
+        {
+            _repairArmStartDeg = _repairArmCurrentDeg;
+            _repairArmMode = 2;
+            _repairArmModeTime = 0f;
+            _repairArmMotion = "exit";
+        }
+
+        /// <summary>
+        /// Original repairBay motion set (objects.cfg RepairBay Motions enter/exit/idle1/idle2):
+        /// enter swings the three RepairBayArm actors in over 1.1 s, exit swings them back out,
+        /// and while docked idle1/idle2 alternate with random pauses.
+        /// </summary>
         private void UpdateRepairArms(float dt)
         {
             if (_repairArms.Count == 0) return;
             _repairArmTime += dt;
+            _repairArmModeTime += dt;
+            float swing;
+            float lift = 0f;
+            if (_repairArmMode == 1)
+            {
+                float t = Mathf.Clamp(_repairArmModeTime / 1.1f, 0f, 1f);
+                float e = t * t * (3f - 2f * t);
+                swing = Mathf.DegToRad(Mathf.Lerp(_repairArmStartDeg, 24f, e));
+                lift = Mathf.Sin(t * Mathf.Pi) * 0.9f;
+                if (t >= 1f)
+                {
+                    _repairArmMode = 0;
+                    _repairArmModeTime = 0f;
+                    _repairArmPause = 0.6f;
+                    _repairArmIdleAlt = 0;
+                    _repairArmMotion = "idle1";
+                }
+            }
+            else if (_repairArmMode == 2)
+            {
+                float t = Mathf.Clamp(_repairArmModeTime / 0.9f, 0f, 1f);
+                float e = t * t * (3f - 2f * t);
+                swing = Mathf.DegToRad(Mathf.Lerp(_repairArmStartDeg, 0f, e));
+                lift = Mathf.Sin(t * Mathf.Pi) * 0.6f;
+                if (t >= 1f)
+                {
+                    _repairArmMode = 0;
+                    _repairArmModeTime = 0f;
+                    _repairArmTime = 0f;
+                    _repairArmMotion = "idle1";
+                }
+            }
+            else if (State == GameState.RepairBay)
+            {
+                if (_repairArmPause > 0f) _repairArmPause -= dt;
+                else if (_repairArmModeTime > 2.2f)
+                {
+                    _repairArmIdleAlt ^= 1;
+                    _repairArmMotion = _repairArmIdleAlt == 0 ? "idle1" : "idle2";
+                    _repairArmModeTime = 0f;
+                    _repairArmPause = 0.25f + GD.Randf() * 1.1f;
+                }
+                bool idle2 = _repairArmMotion == "idle2";
+                swing = Mathf.DegToRad(24f + Mathf.Sin(_repairArmTime * (idle2 ? 2.3f : 1.2f)) * (idle2 ? 12f : 7f));
+            }
+            else
+            {
+                swing = Mathf.DegToRad(_repairArmStartDeg);
+            }
+            _repairArmCurrentDeg = Mathf.RadToDeg(swing);
             for (int i = 0; i < _repairArms.Count; i++)
             {
                 var (node, baseXf) = _repairArms[i];
                 if (node == null || !GodotObject.IsInstanceValid(node)) continue;
-                float yaw = Mathf.DegToRad(Mathf.Sin(_repairArmTime * 1.15f + i * 2.094f) * 7f);
-                float lift = Mathf.Sin(_repairArmTime * 0.85f + i * 1.3f) * 0.35f;
+                float yaw = -swing * (1f + 0.12f * i) + Mathf.DegToRad(Mathf.Sin(_repairArmTime * 0.9f + i * 2.094f) * 2.5f) * (_repairArmMode == 0 && State == GameState.RepairBay ? 1f : 0f);
                 var q = new Quaternion(Vector3.Up, yaw) * baseXf.Basis.GetRotationQuaternion();
-                node.Transform = new Transform3D(new Basis(q), baseXf.Origin + new Vector3(0f, lift, 0f));
+                node.Transform = new Transform3D(new Basis(q), baseXf.Origin + new Vector3(0f, lift + (_repairArmMode == 0 && State == GameState.RepairBay ? Mathf.Sin(_repairArmTime * 1.4f + i * 1.3f) * 0.25f : 0f), 0f));
             }
         }
 
@@ -1776,6 +1911,10 @@ namespace DarkOrbitPort.Core
             if (State == GameState.Warp || State == GameState.Transition) return;
             _warpTarget = target;
             _warpLocal = false;
+            _lastFieldTp = null;
+            _returnPad = null;
+            _returnArmed = false;
+            _warpLocalZone = null;
             _warpTimer = 0f;
             WarpFade = 0f;
             State = GameState.Warp;
@@ -1882,6 +2021,7 @@ namespace DarkOrbitPort.Core
             if (dest == null || State == GameState.Warp || State == GameState.Transition) return;
             _warpLocal = true;
             _warpLocalDest = LocalTeleportArrival(dest);
+            _warpLocalZone = dest;
             _warpTimer = 0f;
             WarpFade = 0f;
             State = GameState.Warp;
@@ -1971,6 +2111,15 @@ namespace DarkOrbitPort.Core
                     Player.Velocity = Vector3.Zero;
                     Player.CurSpeed = 0f;
                     State = GameState.Playing;
+                    var arrived = _warpLocalZone;
+                    _warpLocalZone = null;
+                    // Original Trigger.pressed: the pad we land on is latched until the ship leaves.
+                    MarkTeleportTriggersPressedAt(Player.Pos);
+                    if (arrived != null && arrived.Action == TriggerZone.ActTeleportEnd)
+                    {
+                        _returnPad = arrived;
+                        _returnArmed = false;
+                    }
                 }
                 else
                 {
@@ -2104,9 +2253,22 @@ namespace DarkOrbitPort.Core
                     UpdateBays(1f / 60f);
                 }
                 bool docked = State == GameState.RepairBay && _dockingBay == null;
+                string armDock = RepairArmMotion;
+                bool sawIdle1 = false, sawIdle2 = false;
+                for (int a = 0; a < 480 && State == GameState.RepairBay; a++)
+                {
+                    UpdateRepairArms(1f / 60f);
+                    if (RepairArmMotion == "idle1") sawIdle1 = true;
+                    if (RepairArmMotion == "idle2") sawIdle2 = true;
+                }
                 LeaveRepairBay();
+                string armExit = RepairArmMotion;
+                for (int a = 0; a < 70; a++) UpdateRepairArms(1f / 60f);
+                string armAfter = RepairArmMotion;
+                bool armsOk = _repairArms.Count == 0 || (armDock == "enter" && sawIdle1 && sawIdle2 && armExit == "exit" && armAfter == "idle1");
                 bool left = State == GameState.Playing && _dockingBay == null;
-                GD.Print($"[Smoke] auto-dock flow: docked={docked} state={State} left={left} pos={Player.Pos}");
+                GD.Print($"[Smoke] auto-dock flow: docked={docked} state={State} left={left} pos={Player.Pos} arms={_repairArms.Count} enter={armDock} idle1={sawIdle1} idle2={sawIdle2} exit={armExit} rest={armAfter} ok={armsOk}");
+                if (!armsOk) GD.PrintErr("[Smoke] repair arm motion check failed");
                 _dockCooldown = 0f;
             }
             bool meshesOk = Assets.HasModel("enemies/efighter") && Assets.HasModel("enemies/ehider") &&
@@ -2161,8 +2323,31 @@ namespace DarkOrbitPort.Core
                     GD.Print($"[Smoke] transporter altitude: gate={gateProbe.Desc} y={gateProbe.Position.Y:0.0} rim={topY:0.00} hover={hoverY:0.00} clearance={hoverY - topY:0.00} flightAtGate={TransporterFlightYAt(gateProbe.Position.X, gateProbe.Position.Z):0.00}");
                     var gateProbeNode = new TransporterGate(this, gateProbe, TransporterGate.PlacedY(gateProbe));
                     int railParts = gateProbeNode.GetNodeOrNull<Node3D>("GuardRail")?.GetChildCount() ?? 0;
-                    GD.Print($"[Smoke] transporter guardrail: parts={railParts}");
+                    // Base teleporter placement audit: every ModTransporter on ice must sit on
+                    // an action 12 gate trigger at the exact map X,Z from TMAPOBJECT.
+                    var gateChecks = new List<string>();
+                    int gatesPaired = 0, gatesTotal = 0;
+                    void CheckGatePair(MapObject o)
+                    {
+                        if (o == null || !(o.Desc ?? "").StartsWith("ModTransporter", StringComparison.Ordinal)) return;
+                        gatesTotal++;
+                        float best = float.MaxValue;
+                        string tname = "none";
+                        foreach (var tt in Triggers)
+                        {
+                            if (tt.Action != TriggerZone.ActTeleportStart) continue;
+                            float d = new Vector2(tt.Pos.X - o.Position.X, tt.Pos.Z - o.Position.Z).Length();
+                            if (d < best) { best = d; tname = tt.Name; }
+                        }
+                        if (best <= 2.5f) gatesPaired++;
+                        gateChecks.Add($"{o.Desc}@({o.Position.X:0.0},{o.Position.Z:0.0})->{tname}:{best:0.00}");
+                    }
+                    foreach (var o in Map.GlobalObjects) CheckGatePair(o);
+                    foreach (var o in Map.Objects) CheckGatePair(o);
+                    bool gatePlaceOk = gatesTotal > 0 && gatesPaired == gatesTotal;
+                    GD.Print($"[Smoke] transporter guardrail: parts={railParts} paints=Catwalk/DAM2/paintB3 baseGates={gatesPaired}/{gatesTotal} [{string.Join(" ", gateChecks)}]");
                     if (railParts < 50) GD.PrintErr("[Smoke] transporter guardrail parts missing");
+                    if (!gatePlaceOk) GD.PrintErr("[Smoke] ModTransporter placement check failed");
                     gateProbeNode.Free();
                 }
             }
@@ -2226,6 +2411,52 @@ namespace DarkOrbitPort.Core
                 GD.Print($"[Smoke] local teleport arrival: trigger={ltDest.Name} exit=({ltDest.VecX:0},{ltDest.VecZ:0}) want=({want.X:0.0},{want.Y:0.0},{want.Z:0.0}) got=({Player.Pos.X:0.0},{Player.Pos.Y:0.0},{Player.Pos.Z:0.0}) clear={localClear} exact={exact} canLeave={canLeave} terrainBlocked={Map.TerrainBlocks(Player.Pos.X, Player.Pos.Z, Player.Pos.Y)}");
                 if (!localTp) GD.PrintErr("[Smoke] local teleport arrival probe failed");
             }
+            // Bidirectional return teleporter probe: action 12 gate -> action 13 base pad;
+            // fly off and back onto the base pad -> warps back to the field gate; the field
+            // gate latches on arrival and fires again after leaving and re-entering it.
+            if (lt != null && ltDest != null)
+            {
+                foreach (var tt in Triggers) { tt.Pressed = false; tt.Fired = false; }
+                _lastFieldTp = null; _returnPad = null; _returnArmed = false; _warpLocalZone = null;
+                State = GameState.Playing;
+                Player.Pos = new Vector3(lt.Pos.X, Map.PlayHeight, lt.Pos.Z);
+                Player.Velocity = Vector3.Zero; Player.CurSpeed = 0f;
+                UpdateTriggers(1f / 60f);
+                int bs = 0;
+                while (State == GameState.Warp && bs++ < 240) UpdateWarp(1f / 60f);
+                Vector3 baseArr = LocalTeleportArrival(ltDest);
+                bool arrivedBase = State == GameState.Playing && new Vector2(Player.Pos.X - baseArr.X, Player.Pos.Z - baseArr.Z).Length() < 1.5f;
+                bool linked = ReferenceEquals(_lastFieldTp, lt) && ReferenceEquals(_returnPad, ltDest);
+                UpdateTriggers(1f / 60f);
+                bool noInstant = State == GameState.Playing;
+                // Leave the base pad radius, then fly back onto its centre.
+                Player.Pos = new Vector3(ltDest.Pos.X + 80f, Map.PlayHeight, ltDest.Pos.Z + 40f);
+                UpdateTriggers(1f / 60f);
+                bool armed = _returnArmed && !ltDest.Pressed;
+                Player.Pos = new Vector3(ltDest.Pos.X, Map.PlayHeight, ltDest.Pos.Z);
+                UpdateTriggers(1f / 60f);
+                bs = 0;
+                while (State == GameState.Warp && bs++ < 240) UpdateWarp(1f / 60f);
+                Vector3 fieldArr = LocalTeleportArrival(lt);
+                bool backAtField = State == GameState.Playing && new Vector2(Player.Pos.X - fieldArr.X, Player.Pos.Z - fieldArr.Z).Length() < 1.5f && ReferenceEquals(_lastFieldTp, lt) && ReferenceEquals(_returnPad, ltDest);
+                UpdateTriggers(1f / 60f);
+                bool fieldLatched = State == GameState.Playing;
+                Player.Pos = new Vector3(lt.Pos.X + 70f + lt.Range, Map.PlayHeight, lt.Pos.Z);
+                UpdateTriggers(1f / 60f);
+                bool gateRearmed = !lt.Pressed;
+                Player.Pos = new Vector3(lt.Pos.X, Map.PlayHeight, lt.Pos.Z);
+                UpdateTriggers(1f / 60f);
+                bs = 0;
+                while (State == GameState.Warp && bs++ < 240) UpdateWarp(1f / 60f);
+                bool baseAgain = State == GameState.Playing && new Vector2(Player.Pos.X - baseArr.X, Player.Pos.Z - baseArr.Z).Length() < 1.5f;
+                bool biOk = arrivedBase && linked && noInstant && armed && backAtField && fieldLatched && gateRearmed && baseAgain;
+                GD.Print($"[Smoke] bidirectional teleport: gate={lt.Name} base={ltDest.Name} arrivedBase={arrivedBase} linked={linked} noInstant={noInstant} armed={armed} backAtField={backAtField} fieldLatched={fieldLatched} gateRearmed={gateRearmed} baseAgain={baseAgain} ok={biOk}");
+                if (!biOk) GD.PrintErr("[Smoke] bidirectional teleport probe failed");
+                foreach (var tt in Triggers) tt.Pressed = false;
+                _lastFieldTp = null; _returnPad = null; _returnArmed = false; _warpLocalZone = null;
+                State = GameState.Playing;
+                while (BriefingTimer > 0f) AdvanceBriefing();
+            }
             GD.Print($"[Smoke] original assets: meshes={meshesOk} gates={GateCount} musicFiles={musicFiles} musicTrigger={musicBefore}->{musicAfter} localTeleport={localTp} dist={localDist:0.0} clear={localClear}");
             // WSAD actor/motion catalog exported by tools/ws_anim.py from the setup zip.
             {
@@ -2277,9 +2508,12 @@ namespace DarkOrbitPort.Core
                     float openAtShock = -1f, windupMin = 1f, windupMax = -1f;
                     int firstShockFrame = -1;
                     bool sawClosing = false;
+                    float closedW = hider.HiderVisualWidth;
+                    float openW = 0f;
                     for (int f = 0; f < 480 && hider.Alive; f++)
                     {
                         hider.UpdateEnemy(this, 1f / 60f);
+                        openW = Mathf.Max(openW, hider.HiderVisualWidth);
                         if (hider.HiderOpen > 0.6f) sawOpen = true;
                         if (hider.HiderWindup)
                         {
@@ -2336,8 +2570,10 @@ namespace DarkOrbitPort.Core
                     float closedOpen = hider.HiderOpen;
                     bool unfoldedBeforeShock = sawWindup && firstShockFrame > 0 && openAtShock >= 0.99f;
                     bool closedAgain = returnedDormant && closedOpen < 0.25f && sawClosing;
-                    GD.Print($"[Smoke] hider shock: open={sawOpen} windup={sawWindup} shock={sawShock} lightning={sawLightning} arcAtShip={arcAtShip} dmg={dmg:0.0} firstDmgFrame={firstDmgFrame} shockFrame={firstShockFrame} shockOpen={openAtShock:0.00} windupOpen={windupMin:0.00}->{windupMax:0.00} unfoldedBeforeShock={unfoldedBeforeShock} dormant={returnedDormant} closeOpen={closedOpen:0.00} closedAgain={closedAgain} closeFrames={closeFrames} motion={hider.WsadMotion} state={hider.HiderState}");
-                    if (!sawOpen || !sawWindup || !sawShock || !sawLightning || !arcAtShip || dmg <= 0f || firstDmgFrame < 0 || !unfoldedBeforeShock || !closedAgain)
+                    float closedWAgain = hider.HiderVisualWidth;
+                    bool stanceOk = closedW <= 0.72f && openW >= 1.22f && closedWAgain <= 0.72f;
+                    GD.Print($"[Smoke] hider shock: open={sawOpen} windup={sawWindup} shock={sawShock} lightning={sawLightning} arcAtShip={arcAtShip} dmg={dmg:0.0} firstDmgFrame={firstDmgFrame} shockFrame={firstShockFrame} shockOpen={openAtShock:0.00} windupOpen={windupMin:0.00}->{windupMax:0.00} unfoldedBeforeShock={unfoldedBeforeShock} stanceWidth={closedW:0.00}->{openW:0.00}->{closedWAgain:0.00} stanceOk={stanceOk} dormant={returnedDormant} closeOpen={closedOpen:0.00} closedAgain={closedAgain} closeFrames={closeFrames} motion={hider.WsadMotion} state={hider.HiderState}");
+                    if (!sawOpen || !sawWindup || !sawShock || !sawLightning || !arcAtShip || dmg <= 0f || firstDmgFrame < 0 || !unfoldedBeforeShock || !closedAgain || !stanceOk)
                         GD.PrintErr("[Smoke] hider shock probe failed");
                     Player.Pos = oldPos;
                     Player.Heading = oldHeading;
@@ -2384,6 +2620,7 @@ namespace DarkOrbitPort.Core
                     probe.Pos = start;
                     probe.Heading = EnemyAI.HeadingTo(start, ridge);
                     probe.Awake = true;
+                    probe.PatrolDisabled = true;
                     probe.CurSpeed = probe.MaxVel;
                     float h0 = probe.Heading;
                     bool everInside = false;
@@ -2401,7 +2638,6 @@ namespace DarkOrbitPort.Core
                     GD.Print($"[Smoke] terrain avoid: ridge=({ridge.X:0},{ridge.Z:0}) h={map.GetHeight(ridge.X, ridge.Z):0.0} play={map.PlayHeight:0.0} start=({start.X:0},{start.Z:0}) end=({probe.Pos.X:0},{probe.Pos.Z:0}) avoidCount={avoided} turned={maxTurn:0.0} insideEver={everInside} blockedEnd={blockedEnd}");
                     if (avoided <= 0 || blockedEnd || everInside) GD.PrintErr("[Smoke] terrain avoidance probe failed");
                     probe.QueueFree();
-                    if (probe.BarRootNode != null && IsInstanceValid(probe.BarRootNode)) probe.BarRootNode.QueueFree();
                 }
                 else GD.Print($"[Smoke] terrain avoid: probe skipped found={found} def={tdef != null}");
             }
@@ -2567,6 +2803,191 @@ namespace DarkOrbitPort.Core
                     Player.Hull = oldHull;
                     Player.IsDead = oldDead;
                 }
+            }
+            // Briefing prompt text + Enter/click/gamepad advance through queued messages.
+            {
+                while (BriefingTimer > 0f) AdvanceBriefing();
+                string p0 = HudLayer.BriefingPrompt(0), p2 = HudLayer.BriefingPrompt(2);
+                bool promptOk = p0 == "Press ENTER to continue" && p2 == "Press ENTER to continue";
+                ShowBriefing("probe one");
+                ShowBriefing("probe two");
+                float hk = Mathf.Max(0.1f, Hud.Size.Y / 480f);
+                BriefingAge = 0.1f;
+                bool earlyConsumed = Hud.TryAdvanceBriefing(hk, true);
+                bool earlyNoAdv = BriefingText == "probe one" && BriefingQueued == 1;
+                BriefingAge = 1f;
+                bool idleIgnore = !Hud.TryAdvanceBriefing(hk, false);
+                bool adv1 = Hud.TryAdvanceBriefing(hk, true);
+                string t1 = BriefingText; int q1 = BriefingQueued;
+                BriefingAge = 1f;
+                bool adv2 = Hud.TryAdvanceBriefing(hk, true);
+                bool cleared = BriefingTimer <= 0f && string.IsNullOrEmpty(BriefingText) && BriefingQueued == 0;
+                bool briefOk = promptOk && earlyConsumed && earlyNoAdv && idleIgnore && adv1 && t1 == "probe two" && q1 == 0 && adv2 && cleared;
+                GD.Print($"[Smoke] briefing prompt: p0='{p0}' p2='{p2}' earlyGate={earlyConsumed && earlyNoAdv} adv1={adv1} next='{t1}' q1={q1} adv2={adv2} cleared={cleared} ok={briefOk}");
+                if (!briefOk) GD.PrintErr("[Smoke] briefing prompt/advance probe failed");
+            }
+            // Enemy health bar data: original green -> yellow -> red colour curve and Hp/MaxHp scale.
+            {
+                EnemyAI target = null;
+                foreach (var e in Enemies) { if (e != null && e.Alive && e.Kind == EnemyKind.Fighter) { target = e; break; } }
+                Color cg = EnemyAI.HpColor(1f), cy = EnemyAI.HpColor(0.5f), cr = EnemyAI.HpColor(0.1f);
+                bool colOk = cg.G > 0.99f && cg.R < 0.01f && cg.B < 0.01f && Mathf.Abs(cy.R - 1f) < 0.01f && Mathf.Abs(cy.G - 1f) < 0.01f && cy.B < 0.01f && cr.R > 0.99f && cr.G < 0.25f;
+                bool fracOk = false, showOk = false, hidden3d = true, fullHidden = false, halfShow = false;
+                float fracHalf = -1f;
+                if (target != null)
+                {
+                    float oldHp = target.Hp; bool oldAwake = target.Awake; bool oldAlive = target.Alive;
+                    target.Hp = target.MaxHp * 0.5f;
+                    fracHalf = target.HealthFrac;
+                    fracOk = Mathf.Abs(fracHalf - 0.5f) < 0.01f;
+                    halfShow = target.ShowHealthBar;
+                    target.Hp = target.MaxHp; target.Awake = false;
+                    fullHidden = !target.ShowHealthBar;
+                    target.Hp = oldHp; target.Awake = oldAwake; target.Alive = oldAlive;
+                    showOk = halfShow && fullHidden;
+                }
+                bool hpOk = colOk && fracOk && showOk && hidden3d;
+                GD.Print($"[Smoke] health bar: green=({cg.R:0.00},{cg.G:0.00},{cg.B:0.00}) mid=({cy.R:0.00},{cy.G:0.00},{cy.B:0.00}) low=({cr.R:0.00},{cr.G:0.00},{cr.B:0.00}) frac50={fracHalf:0.00} damagedShow={halfShow} fullShow={!fullHidden} flat3dHidden={hidden3d} ok={hpOk}");
+                if (!hpOk) GD.PrintErr("[Smoke] health bar data probe failed");
+            }
+            // Idle Bloodwasp patrol probe: an unawake fighter must cruise around Home and bank.
+            {
+                var pdef = Scripts.Obj("IFighter");
+                if (pdef != null)
+                {
+                    Vector3 start = Player.Pos;
+                    Vector3 oldPos = Player.Pos;
+                    var src = new MapObject { Position = start, Rotation = Vector3.Zero };
+                    src.Data["itemDescriptor"] = "IFighter";
+                    var probe = new EnemyAI { Name = "PatrolProbe" };
+                    EntityRoot.AddChild(probe);
+                    probe.Setup(this, src, pdef, EnemyKind.Fighter, 1, 1f, 1f, 1f);
+                    probe.Home = start; probe.Pos = start; probe.Awake = false;
+                    Player.Pos = new Vector3(Mathf.Clamp(start.X + probe.Detection + 120f, 20f, Map.WorldWidth - 20f), Player.Pos.Y, start.Z);
+                    Vector3 p0 = probe.Pos; float maxMove = 0f, maxTurn = 0f;
+                    for (int f = 0; f < 150 && probe.Alive; f++)
+                    {
+                        probe.UpdateEnemy(this, 1f / 60f);
+                        maxMove = Mathf.Max(maxMove, probe.Pos.DistanceTo(p0));
+                        maxTurn = Mathf.Max(maxTurn, Mathf.Abs(EnemyAI.DeltaAngle(0f, probe.Heading)));
+                    }
+                    bool patrolOk = maxMove > 8f && probe.CurSpeed > 4f && !probe.Awake;
+                    GD.Print($"[Smoke] fighter patrol: moved={maxMove:0.0} speed={probe.CurSpeed:0.0} headingTurn={maxTurn:0.0} awake={probe.Awake} motion={probe.WsadMotion} ok={patrolOk}");
+                    if (!patrolOk) GD.PrintErr("[Smoke] fighter patrol probe failed");
+                    Player.Pos = oldPos;
+                    probe.QueueFree();
+                }
+            }
+            // Multi-stage explosion FX probe: 4x4 fireball sprite sheets, ignition flash,
+            // delayed outer blast, embers, warm light, debris and Malidium crystals.
+            {
+                bool texturesOk = Assets.Texture("art/effects/exp1_fire") != null && Assets.Texture("art/effects/exp2_fire") != null &&
+                    Assets.Texture("art/effects/exp3_fire") != null && Assets.Texture("art/effects/flash") != null;
+                int fxBase = _fx.Count;
+                DebrisFx(Player.Pos + new Vector3(4f, 10f, 20f), 7f, 6);
+                MalidiumBurstFx(Player.Pos + new Vector3(4f, 11f, 20f), 3);
+                int fxMid = _fx.Count;
+                ExplosionFx(Player.Pos + new Vector3(0f, 12f, 20f), 7f, 0.8f);
+                int sheets = 0, delayed = 0, embers = 0, flashes = 0, lights = 0, debris = 0, crystals = 0, sheetUv = 0;
+                StandardMaterial3D sheetMat = null; OmniLight3D lightRef = null; float light0 = 0f; Vector3 uv0 = Vector3.Zero;
+                for (int i = fxBase; i < _fx.Count; i++)
+                {
+                    if (i < fxMid && _fx[i].Crystal) crystals++;
+                    if (i < fxMid && _fx[i].Tumble) debris++;
+                    if (i >= fxMid && _fx[i].Sheet)
+                    {
+                        sheets++;
+                        if (_fx[i].Mat != null && Mathf.Abs(_fx[i].Mat.Uv1Scale.X - 0.25f) < 0.001f) sheetUv++;
+                        if (_fx[i].Delay > 0f) delayed++;
+                        if (sheetMat == null && _fx[i].Light == null) sheetMat = _fx[i].Mat;
+                        if (_fx[i].Light != null) { lightRef = _fx[i].Light; light0 = _fx[i].LightBase; }
+                    }
+                    if (i >= fxMid && _fx[i].Tumble) embers++;
+                    if (i >= fxMid && _fx[i].Flash) flashes++;
+                    if (_fx[i].Light != null) { lights++; if (lightRef == null) { lightRef = _fx[i].Light; light0 = _fx[i].LightBase; } }
+                }
+                if (sheetMat != null) uv0 = sheetMat.Uv1Offset;
+                for (int s = 0; s < 15; s++) UpdateFx(1f / 60f);
+                bool uvAdvanced = sheetMat != null && sheetMat.Uv1Offset != uv0;
+                bool lightFaded = lightRef != null && IsInstanceValid(lightRef) && lightRef.LightEnergy < light0;
+                UpdateFx(3f);
+                bool fxOk = texturesOk && sheets == 2 && sheetUv == 2 && delayed == 1 && flashes == 1 && embers == 6 && lights == 1 && debris > 0 && crystals > 0 && uvAdvanced && lightFaded;
+                GD.Print($"[Smoke] explosion fx: textures={texturesOk} sheets={sheets} uvSheets={sheetUv} delayed={delayed} flash={flashes} embers={embers} lights={lights} debris={debris} crystals={crystals} uvAdvanced={uvAdvanced} lightFaded={lightFaded} ok={fxOk}");
+                if (!fxOk) GD.PrintErr("[Smoke] explosion fx probe failed");
+            }
+            // Thruster ribbon contrail probe: curved flight path produces a tapered, fading ribbon.
+            {
+                Vector3 sp = Player.Pos; float sh = Player.Heading, sc = Player.CurSpeed;
+                Vector3 sv = Player.Velocity; bool sdead = Player.IsDead; GameState sstate = State;
+                State = GameState.Playing; Player.IsDead = false;
+                Player.Pos = new Vector3(Map.WorldWidth * 0.5f, Map.PlayHeight + 40f, Map.WorldHeight * 0.5f);
+                Player.Velocity = Vector3.Zero; Player.CurSpeed = Player.TopSpeed * 0.8f; Player.Heading = 0f;
+                Player.ResetContrail();
+                Vector3 pp = Player.Pos; float hh = 0f;
+                for (int f = 0; f < 60; f++)
+                {
+                    hh += 2.4f; Player.Heading = hh;
+                    float hr = Mathf.DegToRad(hh);
+                    pp += new Vector3(Mathf.Sin(hr), 0f, Mathf.Cos(hr)) * (Player.TopSpeed * 0.8f / 60f);
+                    Player.Pos = pp; Player.CurSpeed = Player.TopSpeed * 0.8f;
+                    Player.UpdateVisuals(this, 1f / 60f);
+                }
+                int segs = Player.ContrailSegments;
+                bool ribbonOk = Player.ContrailVisible && segs >= 4 && Player.ContrailVertexCount == (segs - 1) * 12 &&
+                    Player.ContrailHeadWidth > Player.ContrailTailWidth * 3f && Player.ContrailTailWidth <= 0.06f &&
+                    Player.ContrailCurvedDeg > 15f;
+                GD.Print($"[Smoke] contrail ribbon: visible={Player.ContrailVisible} segments={segs} verts={Player.ContrailVertexCount} headW={Player.ContrailHeadWidth:0.00} tailW={Player.ContrailTailWidth:0.00} curveDeg={Player.ContrailCurvedDeg:0.0} ok={ribbonOk}");
+                if (!ribbonOk) GD.PrintErr("[Smoke] contrail ribbon probe failed");
+                Player.ResetContrail();
+                Player.Pos = sp; Player.Heading = sh; Player.CurSpeed = sc; Player.Velocity = sv; Player.IsDead = sdead; State = sstate;
+                Player.UpdateVisuals(this, 0f);
+            }
+            // Audio map audit: every orbit.cfg sound key, enemy/boss cue and beam loop resolves to a .wav.
+            {
+                var needed = new List<string>();
+                foreach (string k in new[] { "/Sounds/Player/engine", "/Sounds/Player/powerup", "/Sounds/Player/shieldHit1", "/Sounds/Player/shieldHit2", "/Sounds/Player/hullHit1", "/Sounds/Player/hullHit2", "/Sounds/Player/hullHit3", "/Sounds/Player/hullHit4", "/Sounds/Player/ammoWarning", "/Sounds/Player/missileLock", "/Sounds/Effects/explosion1", "/Sounds/Effects/explosion2", "/Sounds/Effects/explosion3", "/Sounds/Effects/explosion4", "/Sounds/Effects/explosion5", "/Sounds/Effects/miningLaser", "/Sounds/Effects/teleport", "/Sounds/Effects/door1", "/Sounds/Effects/shutdown", "/Sounds/Effects/telering", "/Sounds/Effects/telehum", "/Sounds/Effects/telepop", "/Sounds/Effects/stonewall", "/Sounds/Bay/select", "/Sounds/Bay/buy", "/Sounds/Bay/menu", "/Sounds/Bay/sell", "/Sounds/Bay/equip", "/Sounds/Bay/unequip", "/Sounds/Bay/startup", "/Sounds/Menu/select", "/Sounds/Menu/highlight", "/Sounds/Menu/enter", "/Sounds/Menu/exit" })
+                    needed.Add(Scripts.Sound(k, ""));
+                foreach (var id in new[] { 102, 201 })
+                {
+                    var it = Items.Get(id);
+                    if (it != null) { needed.Add(it.Sound1); needed.Add(it.Sound2); }
+                }
+                foreach (string dn in new[] { "IFighter", "IHider", "IBonker", "ITurret", "MiniBonker", "L3HiderBoss", "L4BonkerBoss" })
+                {
+                    var od = Scripts.Obj(dn);
+                    if (od == null) continue;
+                    foreach (string sk in new[] { "activate", "attack", "pain", "die", "chatter" }) needed.Add(od.Sound(sk));
+                }
+                foreach (string bp in new[] { "sounds/nme/boss/active", "sounds/nme/boss/chatter", "sounds/nme/boss/sharpen", "sounds/nme/boss/gethit", "sounds/nme/boss/gethit2", "sounds/nme/boss/death", "sounds/effects/crystalbeam", "sounds/world/abandoned/fillup" }) needed.Add(bp + ".wwv");
+                bool HasWav(string rel)
+                {
+                    if (string.IsNullOrEmpty(rel)) return false;
+                    string w = Assets.StripExt(rel).Replace('\\', '/').TrimStart('/').ToLowerInvariant();
+                    return FileAccess.FileExists("res://assets/audio/" + w + ".wav");
+                }
+                int checkedN = 0, missingN = 0;
+                var miss = new List<string>();
+                foreach (string rel in needed)
+                {
+                    if (string.IsNullOrEmpty(rel)) continue;
+                    checkedN++;
+                    if (!HasWav(rel)) { missingN++; if (miss.Count < 8) miss.Add(Assets.StripExt(rel)); }
+                }
+                // Beam loop and mining hum channels start/stop.
+                Audio.StartBeamLoop(Assets.StripExt(Items.Get(102)?.Sound1 ?? "sounds/weapons/beam"), 0.4f);
+                bool loopOn = Audio.BeamLoopPlaying;
+                Audio.StopBeamLoop();
+                bool loopOff = !Audio.BeamLoopPlaying;
+                Audio.StartMiningLoop("sounds/effects/crystalbeam", 0.32f);
+                bool mineOn = Audio.MiningLoopPlaying;
+                Audio.StopMiningLoop();
+                bool mineOff = !Audio.MiningLoopPlaying;
+                Audio.SetEngine(1f);
+                Audio._Process(0.5);
+                bool audioOk = missingN == 0 && loopOn && loopOff && mineOn && mineOff;
+                GD.Print($"[Smoke] audio map: sounds={checkedN} missing={missingN} [{string.Join(",", miss)}] beamLoopPlaying={loopOn}->{!loopOff} miningLoopPlaying={mineOn}->{!mineOff} enginePitch={Audio.EnginePitch:0.00} ok={audioOk}");
+                if (!audioOk) GD.PrintErr("[Smoke] audio map probe failed");
+                Audio.SetEngine(0f);
             }
             var lsIntro = Scripts.LoadScreen(-1, 1);
             var ls12 = Scripts.LoadScreen(1, 2);
@@ -3430,6 +3851,7 @@ namespace DarkOrbitPort.Core
         private void UpdateResources(float dt)
         {
             _resourceSoundCd -= dt;
+            bool miningNow = false;
             foreach (var r in Resources)
             {
                 if (r.Amount <= 0f) continue;
@@ -3449,13 +3871,16 @@ namespace DarkOrbitPort.Core
                     }
                     continue;
                 }
+                float before = r.Amount;
                 take = Mathf.Min(take, room);
                 r.Amount -= take;
                 Player.Cargo += take;
+                miningNow = true;
+                // Malidium chunk depleted: original fillup/powercell pickup chime.
+                if (before > 0f && r.Amount <= 0f) Audio.Play("sounds/world/abandoned/fillup", 0.6f, 0.03f);
                 if (_resourceSoundCd <= 0f)
                 {
                     _resourceSoundCd = 0.85f;
-                    Audio.Play("sounds/effects/crystalbeam", 0.22f, 0.1f);
                     TriggerRumble(0.22f, 0.12f, 0.12f);
                 }
                 if (_mineRumbleCd <= 0f)
@@ -3464,20 +3889,56 @@ namespace DarkOrbitPort.Core
                     TriggerRumble(0.16f, 0.08f, 0.1f);
                 }
             }
+            // Continuous miningLaser beam hum while a ground resource is being extracted.
+            if (miningNow) Audio.StartMiningLoop("sounds/effects/crystalbeam", 0.32f);
+            else Audio.StopMiningLoop();
+        }
+
+        /// <summary>Latches teleporter pad triggers under the arrival point so they do not
+        /// fire again until the ship has left their radius (original Trigger.pressed).</summary>
+        private void MarkTeleportTriggersPressedAt(Vector3 pos)
+        {
+            foreach (var t in Triggers)
+            {
+                if (t.Action != TriggerZone.ActTeleportStart && t.Action != TriggerZone.ActTeleportEnd) continue;
+                float dx = pos.X - t.Pos.X, dz = pos.Z - t.Pos.Z;
+                float r = (t.Range > 0.01f ? t.Range : 6f) + 1f;
+                if (dx * dx + dz * dz <= r * r) t.Pressed = true;
+            }
         }
 
         private void UpdateTriggers(float dt)
         {
             foreach (var t in Triggers)
             {
-                if (t.Fired || !t.Enabled) continue;
-                if (Player.IsDead) continue;
+                if (!t.Enabled || Player.IsDead) continue;
                 float dx = Player.Pos.X - t.Pos.X, dz = Player.Pos.Z - t.Pos.Z;
                 // Original Trigger: use the map activationRange when set; kill-floor for the
                 // final launch trigger (ActScriptedSeq) keeps it easy to enter.
                 float r = t.Range > 0.01f ? t.Range : 6f;
                 if (t.Action == TriggerZone.ActScriptedSeq) r = Mathf.Max(r, 11f);
-                if (dx * dx + dz * dz > r * r) continue;
+                bool inside = dx * dx + dz * dz <= r * r;
+                bool tele = t.Action == TriggerZone.ActTeleportStart || t.Action == TriggerZone.ActTeleportEnd;
+                if (tele)
+                {
+                    // Original Trigger.update: pressed clears as soon as the ship leaves the
+                    // radius, so the same pad re-fires on the next entry (bidirectional warps).
+                    if (!inside)
+                    {
+                        t.Pressed = false;
+                        if (ReferenceEquals(t, _returnPad)) _returnArmed = true;
+                        continue;
+                    }
+                    if (t.Pressed) continue;
+                    t.Pressed = true;
+                    // An action 13 pad only warps back once linked to a used action 12 pad.
+                    if (t.Action == TriggerZone.ActTeleportEnd &&
+                        (_lastFieldTp == null || !ReferenceEquals(t, _returnPad))) continue;
+                    FireTrigger(t);
+                    continue;
+                }
+                if (t.Fired) continue;
+                if (!inside) continue;
                 FireTrigger(t);
             }
         }
@@ -3555,7 +4016,8 @@ namespace DarkOrbitPort.Core
                 case TriggerZone.ActTeleportStart:
                 {
                     // Original paired gate teleport: action 12 -> matching action 13
-                    // destination trigger with the same trigLink.
+                    // destination trigger with the same trigLink. Remember the field pad
+                    // so the action 13 pad can warp back to it after re-arming.
                     TriggerZone dest = null;
                     foreach (var other in Triggers)
                     {
@@ -3566,11 +4028,22 @@ namespace DarkOrbitPort.Core
                             break;
                         }
                     }
-                    if (dest != null) StartLocalTeleport(dest);
+                    if (dest != null)
+                    {
+                        _lastFieldTp = t;
+                        _returnArmed = false;
+                        StartLocalTeleport(dest);
+                    }
                     break;
                 }
                 case TriggerZone.ActTeleportEnd:
-                    // Destination marker only; the action 12 trigger moves the ship here.
+                    // Return teleporter: an action 13 pad linked to the last action 12
+                    // field transporter warps back once the ship has left and re-entered it.
+                    if (_lastFieldTp != null && ReferenceEquals(t, _returnPad) && _returnArmed)
+                    {
+                        _returnArmed = false;
+                        StartLocalTeleport(_lastFieldTp);
+                    }
                     break;
                 case TriggerZone.ActUberTrigger:
                     foreach (var other in Triggers)
@@ -3677,6 +4150,7 @@ namespace DarkOrbitPort.Core
 
         private void DockAtBay(RepairBayPad bay)
         {
+            Audio.StopMiningLoop();
             _currentBay = bay;
             _dockingBay = null;
             _dockTimer = 0f;
@@ -3706,6 +4180,7 @@ namespace DarkOrbitPort.Core
             BayNotice = "";
             BayNoticeTimer = 0f;
             BayUi.Open();
+            RepairArmsEnter();
             Audio.Play("sounds/base/startup", 0.6f, 0.03f);
             Audio.Play("sounds/bay/menu", 0.5f);
             GD.Print($"[DarkOrbit] Docked. banked={LastBanked} stash={Stash} hull={Player.Hull}/{Player.MaxHull} shield={Player.Shield}/{Player.MaxShield}");
@@ -3751,6 +4226,7 @@ namespace DarkOrbitPort.Core
             }
             _dockCooldown = 2.5f;
             _camSnap = true;
+            RepairArmsExit();
             Audio.Play("sounds/base/hydraulic", 0.6f, 0.03f);
             SaveGame();
         }
@@ -3981,10 +4457,13 @@ namespace DarkOrbitPort.Core
 
         public void ExplosionFx(Vector3 pos, float size, float life = 0.7f)
         {
-            string texName = size >= 9f ? "art/effects/exp3_image" : size >= 4.5f ? "art/effects/exp2_image" : "art/effects/exp1_image";
-            Texture2D tex = Assets.Texture(texName);
-            var mat = Models.Mat(tex, new Color(1f, 1f, 1f, 1f), 1f, true, true, true, true, false);
-            mat.BlendMode = BaseMaterial3D.BlendModeEnum.Add;
+            // Original fx_explosion: 16-frame 4x4 sprite sheets (exp1/exp2/exp3 image x alpha
+            // merged as *_fire.png) for the orange-yellow multi-stage fireball, with an
+            // ignition flash, a delayed outer fireball roll, flying embers and the original
+            // warm point light 255,225,0 that fades with the blast.
+            string atlasName = size >= 9f ? "art/effects/exp3_fire" : size >= 4.5f ? "art/effects/exp2_fire" : "art/effects/exp1_fire";
+            Texture2D atlas = Assets.Texture(atlasName) ?? Assets.Texture("art/effects/exp1_fire");
+            Vector3 origin = pos + new Vector3(0f, 1.2f, 0f);
             if (Player != null && size >= 4f)
             {
                 float dist = MathF.Sqrt((pos.X - Player.Pos.X) * (pos.X - Player.Pos.X) + (pos.Z - Player.Pos.Z) * (pos.Z - Player.Pos.Z));
@@ -3992,13 +4471,127 @@ namespace DarkOrbitPort.Core
                 if (att > 0.02f)
                     TriggerRumble(0.18f * att, Mathf.Clamp(size / 14f, 0f, 1f) * 0.75f * att, 0.18f + 0.12f * att);
             }
-            var node = new Node3D { Name = "Explosion", Position = pos + new Vector3(0f, 1.2f, 0f) };
-            FxRoot.AddChild(node);
-            var quad = Models.Part(node, new QuadMesh { Size = new Vector2(1f, 1f) }, Vector3.Zero, mat);
-            quad.Name = "Quad";
             float baseScale = size * 2.2f;
-            node.Scale = Vector3.One * baseScale * 0.4f;
-            _fx.Add(new FxItem { Node = node, Mat = mat, Age = 0f, Life = Mathf.Max(0.12f, life), BaseScale = baseScale, Grow = 0.6f, Color = Colors.White, Alpha = 1f, Explosion = true });
+            bool big = size >= 4.5f;
+            int activeLights = 0;
+            foreach (var fi in _fx) if (fi.Light != null) activeLights++;
+            bool withLight = big && activeLights < 6;
+            if (atlas != null)
+            {
+                var mat = SpriteSheetMat(atlas, Colors.White);
+                var core = new MeshInstance3D
+                {
+                    Name = "ExplosionCore",
+                    Mesh = new QuadMesh { Size = new Vector2(1f, 1f) },
+                    MaterialOverride = mat,
+                    Position = origin,
+                    Scale = Vector3.One * (baseScale * 0.4f),
+                    CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
+                };
+                FxRoot.AddChild(core);
+                OmniLight3D light = null;
+                if (withLight)
+                {
+                    light = new OmniLight3D
+                    {
+                        Name = "ExplosionLight",
+                        LightColor = new Color(1f, 0.88f, 0f),
+                        LightEnergy = 3.2f + size * 0.28f,
+                        OmniRange = size * 9f + 10f,
+                        OmniAttenuation = 1.2f,
+                        ShadowEnabled = false,
+                    };
+                    core.AddChild(light);
+                }
+                _fx.Add(new FxItem
+                {
+                    Node = core, Mat = mat, Age = 0f, Life = Mathf.Max(0.12f, life), BaseScale = baseScale, Grow = 0.65f,
+                    Color = Colors.White, Alpha = 1f, Explosion = true, Sheet = true, SheetFrames = 16,
+                    Light = light, LightBase = light != null ? light.LightEnergy : 0f,
+                });
+                if (big)
+                {
+                    // Secondary delayed outer fireball: rolls and expands slower for depth.
+                    var mat2 = SpriteSheetMat(atlas, new Color(1f, 0.72f, 0.36f, 1f));
+                    var outer = new MeshInstance3D
+                    {
+                        Name = "ExplosionOuter",
+                        Mesh = new QuadMesh { Size = new Vector2(1f, 1f) },
+                        MaterialOverride = mat2,
+                        Position = origin + new Vector3(0f, 0.2f, 0f),
+                        Scale = Vector3.One * 0.01f,
+                        CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
+                        Visible = false,
+                    };
+                    FxRoot.AddChild(outer);
+                    _fx.Add(new FxItem
+                    {
+                        Node = outer, Mat = mat2, Age = 0f, Life = Mathf.Max(0.18f, life * 1.18f), Delay = 0.06f,
+                        BaseScale = baseScale * 1.16f, Grow = 0.9f, Color = new Color(1f, 0.72f, 0.36f), Alpha = 0.92f,
+                        Explosion = true, Sheet = true, SheetFrames = 16,
+                    });
+                    // Glowing embers thrown out of the fireball.
+                    var sparkTex = Assets.Texture("art/effects/spark_image");
+                    for (int i = 0; i < 6; i++)
+                    {
+                        var emat = Models.Mat(sparkTex, new Color(1f, 0.72f, 0.25f, 0.9f), 1f, true, true, false, true, false);
+                        emat.BlendMode = BaseMaterial3D.BlendModeEnum.Add;
+                        float es = Mathf.Clamp(size * 0.16f, 0.55f, 2.4f);
+                        var sp = new MeshInstance3D
+                        {
+                            Name = "ExplosionEmber",
+                            Mesh = new QuadMesh { Size = new Vector2(0.9f * es, 0.9f * es) },
+                            MaterialOverride = emat,
+                            Position = origin,
+                            CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
+                        };
+                        FxRoot.AddChild(sp);
+                        float ang = GD.Randf() * Mathf.Tau;
+                        float spd = (6f + GD.Randf() * 10f) * Mathf.Clamp(size / 6f, 0.6f, 2.2f);
+                        _fx.Add(new FxItem
+                        {
+                            Node = sp, Mat = emat, Age = 0f, Life = 0.35f + GD.Randf() * 0.35f,
+                            Color = new Color(1f, 0.7f, 0.25f), Alpha = 0.9f, Tumble = true,
+                            Vel = new Vector3(Mathf.Cos(ang) * spd, 2f + GD.Randf() * 7f, Mathf.Sin(ang) * spd),
+                            Spin = new Vector3(GD.Randf() * 360f, GD.Randf() * 360f, 0f), Gravity = 10f, Drag = 1.6f,
+                        });
+                    }
+                }
+            }
+            // Ignition flash frame (original flash texture) at the centre of the blast.
+            var flashTex = Assets.Texture("art/effects/flash");
+            if (big && flashTex != null)
+            {
+                var fmat = Models.Mat(flashTex, new Color(1f, 0.97f, 0.86f, 1f), 1f, true, true, true, true, false);
+                fmat.BlendMode = BaseMaterial3D.BlendModeEnum.Add;
+                fmat.BillboardKeepScale = true;
+                var flash = new MeshInstance3D
+                {
+                    Name = "ExplosionFlash",
+                    Mesh = new QuadMesh { Size = new Vector2(1f, 1f) },
+                    MaterialOverride = fmat,
+                    Position = origin,
+                    Scale = Vector3.One * (baseScale * 0.55f),
+                    CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
+                };
+                FxRoot.AddChild(flash);
+                _fx.Add(new FxItem
+                {
+                    Node = flash, Mat = fmat, Age = 0f, Life = Mathf.Max(0.09f, life * 0.3f), BaseScale = baseScale * 1.4f,
+                    Grow = 0.4f, Color = new Color(1f, 0.97f, 0.86f), Alpha = 1f, Explosion = true, Flash = true,
+                });
+            }
+        }
+
+        /// <summary>Billboard material that samples one 4x4 frame of an explosion sprite sheet.</summary>
+        private static StandardMaterial3D SpriteSheetMat(Texture2D atlas, Color tint)
+        {
+            var m = Models.Mat(atlas, tint, 1f, true, true, true, true, false);
+            m.BlendMode = BaseMaterial3D.BlendModeEnum.Add;
+            m.BillboardKeepScale = true;
+            m.Uv1Scale = new Vector3(0.25f, 0.25f, 1f);
+            m.TextureFilter = BaseMaterial3D.TextureFilterEnum.LinearWithMipmaps;
+            return m;
         }
 
         /// <summary>Short bright spark flash on weapon impacts (original fx_Spark).</summary>
@@ -4200,12 +4793,31 @@ namespace DarkOrbitPort.Core
                     continue;
                 }
                 f.Age += dt;
-                float t = f.Age / f.Life;
-                if (t >= 1f)
+                if (f.Age >= f.Life)
                 {
                     f.Node.QueueFree();
                     _fx.RemoveAt(i);
                     continue;
+                }
+                float localAge = f.Age - f.Delay;
+                if (localAge < 0f)
+                {
+                    if (f.Node.Visible) f.Node.Visible = false;
+                    continue;
+                }
+                if (f.Delay > 0f && !f.Node.Visible) f.Node.Visible = true;
+                float t = Mathf.Clamp(localAge / Mathf.Max(0.01f, f.Life - f.Delay), 0f, 1f);
+                if (f.Light != null && GodotObject.IsInstanceValid(f.Light))
+                    f.Light.LightEnergy = f.LightBase * Mathf.Pow(1f - t, 2f);
+                if (f.Sheet && f.Mat != null)
+                {
+                    // Advance through the 4x4 sprite sheet frames over the effect lifetime.
+                    int frame = Mathf.Clamp((int)(t * f.SheetFrames), 0, f.SheetFrames - 1);
+                    int cols = Mathf.Max(1, (int)f.SheetCols);
+                    int rows = Mathf.Max(1, (int)f.SheetRows);
+                    int col = frame % cols;
+                    int row = (frame / cols) % rows;
+                    f.Mat.Uv1Offset = new Vector3(col / (float)cols, row / (float)rows, 0f);
                 }
                 if (f.Tumble || f.Crystal)
                 {
@@ -4234,13 +4846,21 @@ namespace DarkOrbitPort.Core
                 }
                 else if (f.Explosion)
                 {
-                    float s = f.BaseScale * (0.45f + f.Grow * Mathf.Min(1f, t * 1.7f));
+                    float s = f.Flash
+                        ? f.BaseScale * (0.55f + 0.45f * t)
+                        : f.BaseScale * (0.45f + f.Grow * Mathf.Min(1f, t * 1.7f));
                     f.Node.Scale = new Vector3(s, s, s);
                 }
                 if (f.Mat != null)
                 {
                     float a;
-                    if (f.Explosion) a = (t < 0.12f ? t / 0.12f : 1f) * (1f - t) * 0.95f;
+                    if (f.Explosion)
+                    {
+                        a = f.Flash
+                            ? (1f - t) * (1f - t) * 0.95f
+                            : (t < 0.12f ? t / 0.12f : 1f) * (1f - t) * 0.98f;
+                        a *= f.Alpha;
+                    }
                     else a = f.Alpha * (1f - t);
                     f.Mat.AlbedoColor = new Color(f.Color.R, f.Color.G, f.Color.B, Mathf.Clamp(a, 0f, 1f));
                 }
@@ -4309,7 +4929,10 @@ namespace DarkOrbitPort.Core
             }
             string s1 = e.Def != null ? e.Def.Sound("die") : null;
             if (!string.IsNullOrEmpty(s1)) Audio.PlayAt(s1, e.Pos, Player.Pos, 1f, 0f);
+            // Multi-layered explosion SFX: two random explosion1..5 samples at slightly
+            // different pitches, matching fx_explosion's double blast.
             Audio.PlayAt(ExplosionSounds[(int)(GD.Randf() * ExplosionSounds.Length) % ExplosionSounds.Length], e.Pos, Player.Pos, 1f, 0f);
+            Audio.PlayAt(ExplosionSounds[(int)(GD.Randf() * ExplosionSounds.Length) % ExplosionSounds.Length], e.Pos + new Vector3(1.5f, 0f, -1.5f), Player.Pos, 0.6f, 0.08f);
         }
 
         private void SpawnEnemyDrop(string name, Vector3 pos)

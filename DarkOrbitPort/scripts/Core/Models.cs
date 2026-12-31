@@ -78,23 +78,16 @@ namespace DarkOrbitPort.Core
             => Mat(null, c, 1f, unshaded, transparent);
 
         /// <summary>
-        /// Enemy ship material: original skin plus rim light and a low self-glow from the
-        /// same skin so enemy silhouettes and facing angles read clearly against dark snow.
+        /// Enemy ship material: the original dark chitin/armour skin rendered as-is, with
+        /// no rim light and no self-glow override (the 2001 models were lit only by the
+        /// scene lights and read as dark metallic insects against the snow).
         /// </summary>
-        public static StandardMaterial3D EnemyMat(Texture2D tex, Color tint, Color? glow = null)
+        public static StandardMaterial3D EnemyMat(Texture2D tex, Color tint)
         {
-            var m = Mat(tex, tint, 0.45f, false, false, true);
+            var m = Mat(tex, tint, 0.62f, false, false, true);
             m.CullMode = BaseMaterial3D.CullModeEnum.Disabled;
-            m.RimEnabled = true;
-            m.Rim = 0.7f;
-            m.RimTint = 0.55f;
-            if (tex != null)
-            {
-                m.EmissionEnabled = true;
-                m.EmissionTexture = tex;
-                m.Emission = glow ?? new Color(0.30f, 0.33f, 0.44f);
-                m.EmissionEnergyMultiplier = 1f;
-            }
+            m.Metallic = 0.35f;
+            m.MetallicSpecular = 0.45f;
             return m;
         }
 

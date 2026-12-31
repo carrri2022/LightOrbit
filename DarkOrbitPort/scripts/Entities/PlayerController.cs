@@ -66,6 +66,7 @@ namespace DarkOrbitPort.Entities
         private Vector3 _shieldBase = Vector3.One;
         private float _hitSoundCd;
         private float _beamSoundCd;
+        private readonly bool[] _beamFiring = new bool[4];
         private float _thrustSoundCd;
         private float _ammoWarnCd;
         private int _gunCycle = -1;
@@ -76,7 +77,28 @@ namespace DarkOrbitPort.Entities
         private OmniLight3D _shipPointLight;
         private Node3D _visual;
         private MeshInstance3D _engineGlow;
-        private MeshInstance3D _contrailL, _contrailR;
+        private Node3D _contrailNode;
+        private ImmediateMesh _contrailMesh;
+        private StandardMaterial3D _contrailMat;
+        private readonly List<Vector3> _trailL = new List<Vector3>();
+        private readonly List<Vector3> _trailR = new List<Vector3>();
+        private const int ContrailSamples = 18;
+        private const float ContrailSpacing = 0.75f;
+        private float _rearNozzleZ = -2.35f;
+        private Color _trailColor = new Color(0.45f, 0.8f, 1f);
+        private float _contrailFade;
+        private int _contrailSegmentsCache;
+        private int _contrailRibbonVerts;
+        private int _contrailVertexCount;
+        private float _contrailHeadWidth;
+        private float _contrailTailWidth;
+        private float _contrailCurvedDeg;
+        public int ContrailSegments => _contrailSegmentsCache;
+        public int ContrailVertexCount => _contrailVertexCount;
+        public float ContrailHeadWidth => _contrailHeadWidth;
+        public float ContrailTailWidth => _contrailTailWidth;
+        public float ContrailCurvedDeg => _contrailCurvedDeg;
+        public bool ContrailVisible => _contrailNode != null && GodotObject.IsInstanceValid(_contrailNode) && _contrailNode.Visible;
         private Vector3 _glowBase = Vector3.One;
         private MeshInstance3D _shieldBubble;
         private readonly MeshInstance3D[] _mounts = new MeshInstance3D[4];
@@ -217,27 +239,191 @@ namespace DarkOrbitPort.Entities
             _glowBase = _engineGlow != null ? _engineGlow.Scale : Vector3.One;
             _shieldBase = _shieldBubble != null ? _shieldBubble.Scale : Vector3.One;
             _shieldFlash = 0f;
-            _contrailL = null;
-            _contrailR = null;
-            // Original fx_Contrail: twin glowing additive ribbons behind the engine nozzles.
-            float rear = HullId switch { 602 => -3.6f, 603 => -2.4f, 604 => -3.5f, _ => -2.35f };
-            Color trailCol = HullId switch
+            // Original fx_Contrail: twin additive ribbons trailing from the engine nozzles.
+            _rearNozzleZ = HullId switch { 602 => -3.6f, 603 => -2.4f, 604 => -3.5f, _ => -2.35f };
+            _trailColor = HullId switch
             {
-                602 => new Color(0.35f, 0.72f, 1f, 0.55f),
-                603 => new Color(0.3f, 0.95f, 1f, 0.55f),
-                604 => new Color(0.7f, 0.45f, 1f, 0.55f),
-                _ => new Color(0.45f, 0.8f, 1f, 0.55f),
+                602 => new Color(0.35f, 0.72f, 1f),
+                603 => new Color(0.3f, 0.95f, 1f),
+                604 => new Color(0.7f, 0.45f, 1f),
+                _ => new Color(0.45f, 0.8f, 1f),
             };
-            _contrailL = Models.Part(_visual, new BoxMesh { Size = new Vector3(0.32f, 0.12f, 12f) }, new Vector3(-0.62f, 0.05f, rear - 5.6f), Models.Flat(trailCol, true, true), null, Vector3.One);
-            _contrailL.Name = "ContrailL";
-            var tl = _contrailL.MaterialOverride as StandardMaterial3D;
-            if (tl != null) tl.BlendMode = BaseMaterial3D.BlendModeEnum.Add;
-            _contrailR = Models.Part(_visual, new BoxMesh { Size = new Vector3(0.32f, 0.12f, 12f) }, new Vector3(0.62f, 0.05f, rear - 5.6f), Models.Flat(trailCol, true, true), null, Vector3.One);
-            _contrailR.Name = "ContrailR";
-            var tr = _contrailR.MaterialOverride as StandardMaterial3D;
-            if (tr != null) tr.BlendMode = BaseMaterial3D.BlendModeEnum.Add;
+            ResetContrail();
             AddChild(_visual);
+            EnsureContrailNode(gm);
             RebuildMounts(gm);
+        }
+
+        private void EnsureContrailNode(GameManager gm)
+        {
+            if (_contrailNode != null && GodotObject.IsInstanceValid(_contrailNode)) return;
+            _contrailMesh = new ImmediateMesh();
+            _contrailMat = Models.Flat(Colors.White, true, true);
+            _contrailMat.BlendMode = BaseMaterial3D.BlendModeEnum.Add;
+            _contrailMat.VertexColorUseAsAlbedo = true;
+            _contrailMat.CullMode = BaseMaterial3D.CullModeEnum.Disabled;
+            _contrailNode = new MeshInstance3D
+            {
+                Name = "ThrusterRibbon",
+                Mesh = _contrailMesh,
+                MaterialOverride = _contrailMat,
+                CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
+                Visible = false,
+            };
+            Node host = (Node)gm.FxRoot ?? gm;
+            host.AddChild(_contrailNode);
+        }
+
+        public void ResetContrail()
+        {
+            _trailL.Clear();
+            _trailR.Clear();
+            _contrailFade = 0f;
+            _contrailSegmentsCache = 0;
+            _contrailVertexCount = 0;
+            _contrailHeadWidth = 0f;
+            _contrailTailWidth = 0f;
+            _contrailCurvedDeg = 0f;
+            if (_contrailMesh != null) _contrailMesh.ClearSurfaces();
+            if (_contrailNode != null && GodotObject.IsInstanceValid(_contrailNode)) _contrailNode.Visible = false;
+        }
+
+        /// <summary>
+        /// Original fx_Contrail: record nozzle world positions, then build two tapered,
+        /// fading triangle ribbons that keep the ship's curved flight path behind them.
+        /// </summary>
+        private void UpdateContrail(GameManager gm, float dt)
+        {
+            if (gm == null) return;
+            if (_contrailNode == null || !GodotObject.IsInstanceValid(_contrailNode)) EnsureContrailNode(gm);
+            if (_contrailNode == null) return;
+            if (IsDead || gm.State != GameState.Playing)
+            {
+                if (_trailL.Count > 0 || _contrailNode.Visible) ResetContrail();
+                return;
+            }
+            float thr = Mathf.Clamp(Mathf.Max(ThrottlePct, Velocity.Length() / Mathf.Max(1f, TopSpeed)), 0f, 1f);
+            if (CurSpeed > 1f) thr = Mathf.Max(thr, Mathf.Clamp(Mathf.Abs(CurSpeed) / Mathf.Max(1f, TopSpeed), 0f, 1f) * 0.85f);
+            Basis basis = Basis.FromEuler(new Vector3(0f, Mathf.DegToRad(Heading), 0f)) * Basis.FromEuler(new Vector3(0f, 0f, Mathf.DegToRad(Bank)));
+            Vector3 nl = Pos + basis * new Vector3(-0.62f, 0.05f, _rearNozzleZ + 0.15f);
+            Vector3 nr = Pos + basis * new Vector3(0.62f, 0.05f, _rearNozzleZ + 0.15f);
+            bool moved = _trailL.Count == 0 || nl.DistanceTo(_trailL[0]) >= ContrailSpacing;
+            if (_trailL.Count == 0)
+            {
+                _trailL.Add(nl);
+                _trailR.Add(nr);
+            }
+            else if (moved)
+            {
+                _trailL.Insert(0, nl);
+                _trailR.Insert(0, nr);
+                while (_trailL.Count > ContrailSamples)
+                {
+                    _trailL.RemoveAt(_trailL.Count - 1);
+                    _trailR.RemoveAt(_trailR.Count - 1);
+                }
+            }
+            else
+            {
+                // Head follows the nozzle smoothly between distance samples.
+                _trailL[0] = nl;
+                _trailR[0] = nr;
+            }
+            if (thr < 0.05f && !moved)
+            {
+                _contrailFade += dt;
+                if (_contrailFade >= 0.05f)
+                {
+                    _contrailFade = 0f;
+                    if (_trailL.Count > 1)
+                    {
+                        _trailL.RemoveAt(_trailL.Count - 1);
+                        _trailR.RemoveAt(_trailR.Count - 1);
+                    }
+                }
+            }
+            else _contrailFade = 0f;
+
+            int n = Mathf.Min(_trailL.Count, _trailR.Count);
+            if (n < 2 || (thr < 0.02f && n < 3))
+            {
+                _contrailMesh.ClearSurfaces();
+                _contrailNode.Visible = false;
+                _contrailVertexCount = 0;
+                _contrailSegmentsCache = 0;
+                _contrailHeadWidth = 0f;
+                _contrailTailWidth = 0f;
+                _contrailCurvedDeg = 0f;
+                return;
+            }
+            _contrailSegmentsCache = n;
+            float headHalf = 0.26f + 0.30f * thr;
+            const float tailHalf = 0.02f;
+            float amp = Mathf.Clamp(0.32f + 0.68f * thr, 0f, 1f);
+            _contrailMesh.ClearSurfaces();
+            _contrailMesh.SurfaceBegin(Mesh.PrimitiveType.Triangles, _contrailMat);
+            _contrailRibbonVerts = 0;
+            BuildRibbonStrip(_trailL, n, headHalf, tailHalf, amp);
+            BuildRibbonStrip(_trailR, n, headHalf, tailHalf, amp);
+            _contrailMesh.SurfaceEnd();
+            _contrailNode.Visible = true;
+            _contrailHeadWidth = headHalf * 2f;
+            _contrailTailWidth = tailHalf * 2f;
+            _contrailVertexCount = _contrailRibbonVerts;
+            Vector3 t0 = _trailL[0] - _trailL[1];
+            Vector3 t1 = _trailL[n - 2] - _trailL[n - 1];
+            t0.Y = 0f; t1.Y = 0f;
+            _contrailCurvedDeg = t0.LengthSquared() > 1e-5f && t1.LengthSquared() > 1e-5f
+                ? Mathf.RadToDeg(Mathf.Acos(Mathf.Clamp(t0.Normalized().Dot(t1.Normalized()), -1f, 1f))) : 0f;
+        }
+
+        private void BuildRibbonStrip(List<Vector3> pts, int n, float headHalf, float tailHalf, float amp)
+        {
+            // ImmediateMesh has no index buffer, so build the two triangle edges per
+            // sample and emit each ribbon quad as two triangles (6 vertices).
+            Color head = _trailColor;
+            var vL = new Vector3[n];
+            var vR = new Vector3[n];
+            var cL = new Color[n];
+            var cR = new Color[n];
+            for (int i = 0; i < n; i++)
+            {
+                Vector3 p = pts[i];
+                Vector3 a = i == 0 ? pts[0] : pts[i - 1];
+                Vector3 b = i == 0 ? pts[1] : p;
+                Vector3 tan = a - b;
+                tan.Y = 0f;
+                if (tan.LengthSquared() < 1e-6f) tan = new Vector3(0f, 0f, -1f);
+                tan = tan.Normalized();
+                Vector3 side = tan.Cross(Vector3.Up).Normalized();
+                if (side.LengthSquared() < 1e-6f) side = Vector3.Right;
+                float t = n > 1 ? i / (float)(n - 1) : 0f;
+                float half = Mathf.Lerp(headHalf, tailHalf, Mathf.Pow(t, 0.8f));
+                float alpha = Mathf.Clamp(Mathf.Pow(1f - t, 1.45f) * amp, 0f, 1f);
+                float cr = Mathf.Lerp(head.R, head.R * 0.4f, t);
+                float cg = Mathf.Lerp(head.G, head.G * 0.55f, t);
+                float cb = head.B;
+                vL[i] = p + side * half;
+                vR[i] = p - side * half;
+                cL[i] = new Color(cr, cg, cb, alpha);
+                cR[i] = new Color(cr, cg, cb, alpha * 0.62f);
+            }
+            for (int i = 0; i < n - 1; i++)
+            {
+                EmitRibbonVert(vL[i], cL[i]);
+                EmitRibbonVert(vR[i], cR[i]);
+                EmitRibbonVert(vL[i + 1], cL[i + 1]);
+                EmitRibbonVert(vR[i], cR[i]);
+                EmitRibbonVert(vR[i + 1], cR[i + 1]);
+                EmitRibbonVert(vL[i + 1], cL[i + 1]);
+                _contrailRibbonVerts += 6;
+            }
+        }
+
+        private void EmitRibbonVert(Vector3 v, Color c)
+        {
+            _contrailMesh.SurfaceSetColor(c);
+            _contrailMesh.SurfaceAddVertex(v);
         }
 
         public void RebuildMounts(GameManager gm)
@@ -560,6 +746,14 @@ namespace DarkOrbitPort.Entities
                 if (item == null || !PrimaryEnabled[i] || !SlotAllowed(i))
                 {
                     EndCharge(gm, i, false);
+                    if (_beamFiring[i])
+                    {
+                        int bid = Primary[i];
+                        var bi = bid != 0 ? gm.Items.Get(bid) : null;
+                        string ss = bi != null ? Assets.StripExt(bi.Sound2) : "";
+                        if (!string.IsNullOrEmpty(ss)) gm.Audio.Play(ss, 0.4f, 0.05f);
+                    }
+                    _beamFiring[i] = false;
                     if (_mountRoots[i] != null) _mountRoots[i].Visible = false;
                     continue;
                 }
@@ -569,6 +763,12 @@ namespace DarkOrbitPort.Entities
                 {
                     UpdateBeam(gm, i, item, dt, fireHeld);
                     continue;
+                }
+                if (_beamFiring[i])
+                {
+                    _beamFiring[i] = false;
+                    string stopSnd = Assets.StripExt(item.Sound2);
+                    if (!string.IsNullOrEmpty(stopSnd)) gm.Audio.Play(stopSnd, 0.4f, 0.05f);
                 }
                 if (item.IsChargeWeapon)
                 {
@@ -656,6 +856,9 @@ namespace DarkOrbitPort.Entities
                     }
                 }
             }
+            bool anyBeam = false;
+            for (int k = 0; k < 4; k++) if (_beamFiring[k]) anyBeam = true;
+            if (!anyBeam) gm.Audio.StopBeamLoop();
         }
 
         public float ChargeFraction(int slot)
@@ -695,9 +898,18 @@ namespace DarkOrbitPort.Entities
 
         private void UpdateBeam(GameManager gm, int slot, ItemDef item, float dt, bool fireHeld)
         {
-            if (!fireHeld) return;
+            if (!fireHeld || Mana <= 1f)
+            {
+                // Release: stop the looped fire sound and play the item's Sound2 (cook).
+                if (_beamFiring[slot])
+                {
+                    _beamFiring[slot] = false;
+                    string stopSnd = Assets.StripExt(item.Sound2);
+                    if (!string.IsNullOrEmpty(stopSnd)) gm.Audio.Play(stopSnd, 0.4f, 0.05f);
+                }
+                return;
+            }
             float drain = item.Energy * 2.2f * dt;
-            if (Mana <= 1f) return;
             Mana = Mathf.Max(0f, Mana - drain);
             Vector3 from = MuzzlePos(slot);
             Vector3 dir = AimDir(gm);
@@ -713,11 +925,11 @@ namespace DarkOrbitPort.Entities
             Color col = item.Id == 102 ? new Color(1f, 0.55f, 0.2f) : new Color(0.55f, 0.78f, 1f);
             float dmg = item.Damage * (pierce ? 0.9f : 1.6f) * dt;
             gm.BeamTick(from, dir, range, pierce ? 7f : 30f, dmg, col, pierce);
-            if (_beamSoundCd <= 0f)
-            {
-                _beamSoundCd = item.Id == 102 ? 0.45f : 0.3f;
-                gm.Audio.Play(item.Id == 102 ? "sounds/weapons/beam" : "sounds/weapons/lightning", 0.4f, 0.08f);
-            }
+            _beamFiring[slot] = true;
+            // Exact items.dat Sound1 looped for the held beam (I_Weapon.currentSound).
+            string loopSnd = Assets.StripExt(item.Sound1);
+            if (string.IsNullOrEmpty(loopSnd)) loopSnd = item.Id == 102 ? "sounds/weapons/beam" : "sounds/weapons/lightning";
+            gm.Audio.StartBeamLoop(loopSnd, 0.4f);
         }
 
         private void UpdateCharge(GameManager gm, int slot, ItemDef item, float dt, bool fireHeld, float manaScale)
@@ -731,7 +943,8 @@ namespace DarkOrbitPort.Entities
                     Vector3 dir = AimDir(gm);
                     Vector3 at = MuzzlePos(slot) + dir * 2.5f;
                     _chargeProj[slot] = gm.SpawnPlayerProjectile(at, dir, 0f, item.Damage * 0.25f, 1.5f, 999f, item, kind: ProjectileKind.ChargeBall);
-                    gm.Audio.Play("sounds/weapons/plasmoid", 0.45f, 0.1f);
+                    string csnd = Assets.StripExt(item.Sound1);
+                    gm.Audio.Play(string.IsNullOrEmpty(csnd) ? "sounds/weapons/plasmoid" : csnd, 0.45f, 0.1f);
                 }
                 return;
             }
@@ -792,7 +1005,8 @@ namespace DarkOrbitPort.Entities
                 float sc = 0.7f + power * 0.7f;
                 ball.Visual.Scale = new Vector3(sc, sc, sc);
             }
-            gm.Audio.Play("sounds/weapons/plasfire", 0.6f, 0.08f);
+            string rsnd = Assets.StripExt(item.Sound2);
+            gm.Audio.Play(string.IsNullOrEmpty(rsnd) ? "sounds/weapons/plasfire" : rsnd, 0.6f, 0.08f);
             gm.ExplosionFx(ball.Pos, 2.2f + power * 2f, 0.35f);
         }
 
@@ -998,6 +1212,9 @@ namespace DarkOrbitPort.Entities
             CurSpeed = 0f;
             if (_visual != null) _visual.Visible = false;
             gm.Audio.SetEngine(0f);
+            gm.Audio.StopBeamLoop();
+            for (int i = 0; i < 4; i++) _beamFiring[i] = false;
+            ResetContrail();
             gm.OnPlayerDied();
         }
 
@@ -1014,7 +1231,8 @@ namespace DarkOrbitPort.Entities
             IsDead = false;
             DeathTimer = 0f;
             _shieldDelay = 0f;
-            for (int i = 0; i < 4; i++) { _charging[i] = false; _chargeProj[i] = null; _chargeTime[i] = 0f; _slotCd[i] = 0f; }
+            for (int i = 0; i < 4; i++) { _charging[i] = false; _chargeProj[i] = null; _chargeTime[i] = 0f; _slotCd[i] = 0f; _beamFiring[i] = false; }
+            ResetContrail();
             if (_visual != null) _visual.Visible = true;
             RecomputeStats(gm, true);
             gm.ExplosionFx(Pos, 3.5f, 0.5f);
@@ -1040,21 +1258,7 @@ namespace DarkOrbitPort.Entities
                 _engineGlow.Visible = !IsDead;
                 _engineGlow.Scale = new Vector3(_glowBase.X * p, _glowBase.Y * p, _glowBase.Z * p);
             }
-            if (_contrailL != null && _contrailR != null)
-            {
-                float thr = Mathf.Max(ThrottlePct, Mathf.Clamp(Velocity.Length() / Mathf.Max(1f, TopSpeed), 0f, 1f));
-                bool show = !IsDead && thr > 0.04f;
-                _contrailL.Visible = show;
-                _contrailR.Visible = show;
-                if (show)
-                {
-                    float len = 0.35f + thr * 1.35f;
-                    float wob = 1f + Mathf.Sin(gm.GameTime * 37f) * 0.05f;
-                    var s = new Vector3(1f + thr * 0.4f, 1f, len * wob);
-                    _contrailL.Scale = s;
-                    _contrailR.Scale = s;
-                }
-            }
+            UpdateContrail(gm, dt);
             if (_shieldBubble != null)
             {
                 float flash = Mathf.Clamp(_shieldFlash, 0f, 1f);

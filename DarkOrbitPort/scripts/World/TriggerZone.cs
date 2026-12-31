@@ -23,6 +23,9 @@ namespace DarkOrbitPort.World
         public int TrigLink;
         public bool Fired;
         public bool Enabled = true;
+        /// <summary>Original Trigger.pressed latch: set while the ship is inside the radius,
+        /// cleared after leaving so teleporter pads fire again on re-entry.</summary>
+        public bool Pressed;
 
         /// <summary>
         /// Horizontal exit/arrival offset from TMAPOBJECT miscVec (action 13 base1
