@@ -223,6 +223,7 @@ namespace DarkOrbitPort.Core
                 "panel_128" => bay || gate ? new Color(0.72f, 0.80f, 0.94f) : new Color(0.55f, 0.62f, 0.78f),
                 "dam2" => bay || gate ? new Color(0.86f, 0.90f, 1f) : new Color(0.68f, 0.72f, 0.8f),
                 "pad" => new Color(0.80f, 0.84f, 0.95f),
+                "rubber" => new Color(0.20f, 0.21f, 0.24f),
                 _ => new Color(0.75f, 0.8f, 0.92f),
             };
             var mat = Mat(tex, tint, 0.78f, false, false, true);

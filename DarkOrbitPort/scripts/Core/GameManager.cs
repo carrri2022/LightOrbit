@@ -1394,11 +1394,11 @@ namespace DarkOrbitPort.Core
         /// Single-pad Repair Bay assembly for a map RepairBay that has no ModBay
         /// building (Sector 1 ice.wdat: Repair Bay at 279,18,148).  Uses the
         /// original landing pad.wsgo (RepairbayFloor plate) at 1:1 scale flush on a
-        /// dark-green Catwalk deck, the ModBay.wssc Railing/grill_64 guard rail,
-        /// three RepairBayArm actors and corner light_64 fixtures with warm omnis.
-        /// The giant Default/Catwalk hall, DAM2 tower, gdoor superstructure, raised
-        /// light_64 collar and grey panel_128 slab are omitted so no station assembly
-        /// juts out of the snow canyon.
+        /// low dark-green Catwalk deck plate, the ModBay.wssc Railing/grill_64 guard
+        /// rail, three RepairBayArm actors and corner light_64 fixtures with warm
+        /// omnis.  The giant Default/Catwalk hall, DAM2 tower, gdoor superstructure,
+        /// raised light_64 collar and grey panel_128 slab are omitted so the bay
+        /// sits flush inside the restored BaseAlpha station interior.
         /// </summary>
         private Node3D SpawnSinglePadModBay(Vector3 bayPos, Vector3 rotDeg, string desc)
         {
@@ -1462,7 +1462,7 @@ namespace DarkOrbitPort.Core
         /// <summary>
         /// A map RepairBay without a nearby ModBay object (the Sector 1 ice BaseAlpha
         /// repair bay) gets the single-pad ModBay assembly centred at the exact
-        /// RepairBay map coordinates on the canyon floor.
+        /// RepairBay map coordinates, flush on the BaseAlpha station deck floor.
         /// </summary>
         private void EnsureRepairBayShells()
         {
@@ -1485,12 +1485,24 @@ namespace DarkOrbitPort.Core
                     bay.UsesScenePad = true;
                     continue;
                 }
-                // Ice RepairBay sits at map (279, 18, 148) and docks the ship at
-                // bay.Y+5 = 23.  The compact ModBay pad assembly's pad plane is
-                // local y=+0.10, so bay.Y+2.50 puts RepairbayFloor at 20.6 (2.4 m
-                // under the docked ship) on a compact octagonal catwalk deck rooted
-                // on the canyon floor (no 88 m panel_128 slab, no Catwalk hall walls).
-                float shellY = bay.Pos.Y + 2.50f;
+                // Ice RepairBay sits at map (279, 18, 148), docks the ship at
+                // bay.Y+5 = 23, and the restored BaseAlpha station deck floor (paintW /
+                // pad platforms, local y=+3) is at world y 20.0.  The compact
+                // ModBay assembly's Catwalk deck top is local y=+0.08 and the
+                // RepairbayFloor pad plane is +0.10, so placing the bay origin at
+                // floorY - 0.08 puts the ribbed deck top exactly flush at 20.00 and
+                // the pad 2 cm proud at 20.02, with only a low 0.45 m rim skirt (no
+                // tall octagonal cylinder drum, no 88 m panel_128 slab).
+                float stationFloorY = bay.Pos.Y + 2.00f;
+                foreach (Node n in WorldRoot.GetChildren())
+                {
+                    if (n is Node3D n3 && n.Name.ToString() == "BaseAlpha")
+                    {
+                        stationFloorY = n3.Position.Y + Assets.BaseAlphaFloorLocalY;
+                        break;
+                    }
+                }
+                float shellY = stationFloorY - Assets.ModBayDeckTopY;
                 var bayPos = new Vector3(bay.Pos.X, shellY, bay.Pos.Z);
                 var shell = SpawnSinglePadModBay(bayPos, bay.Src.Rotation, "ModBay");
                 if (shell == null) continue;
@@ -1516,17 +1528,6 @@ namespace DarkOrbitPort.Core
             string desc = o.Desc;
             if (string.IsNullOrEmpty(desc)) return;
             if (desc == "Player" || desc == "PlayerStart") return;
-            if (desc == "BaseAlpha" && Map.Objects.Exists(x => x != null && x.Desc == "RepairBay") &&
-                !Map.Objects.Exists(x => x != null && x.Desc == "ModBay"))
-            {
-                // ice.wdat (TMAPOBJECT): RepairBay sits at (279,18,148) with no ModBay
-                // object; BaseAlpha sits 81 m away at (207.4,17,186.1) and its Stonejade
-                // floor slab (world x155..313, z160..240, top y7) plus plat/WallT towers,
-                // BaseAlpha2 shell and roof would cut into the bay pad radius and across
-                // the open snow canyon.  Omit the whole BaseAlpha scene on this map; the
-                // bay renders ModBay's own compact pad assembly instead.
-                return;
-            }
 
             if (desc == "ModBay")
             {
@@ -1662,11 +1663,13 @@ namespace DarkOrbitPort.Core
                                 ShadowEnabled = false,
                             });
                         }
-                        // Subtle warm light pools over the yellow reactor grates.
+                        // Subtle warm light pools over the yellow reactor glow strips on
+                        // the east side (world 317..320, y 0..6, z 206..240), just above
+                        // the teal cyanlight doorway terrace (world y 1..3).
                         var reactorLights = new (Vector3 pos, float energy, float range)[]
                         {
-                            (new Vector3(-26f, -2f, 40f), 2.1f, 48f),
-                            (new Vector3(106f, 1f, 37f), 1.9f, 44f),
+                            (new Vector3(109f, -8f, 25f), 2.1f, 48f),
+                            (new Vector3(111f, -8f, 50f), 1.9f, 44f),
                         };
                         int ri = 0;
                         foreach (var rl in reactorLights)
@@ -2525,11 +2528,12 @@ namespace DarkOrbitPort.Core
                 bool lightOk = ambE >= 0.150f && ambE <= 0.165f && keyE >= 0.160f && keyE <= 0.175f;
                 GD.Print($"[Smoke] ambient lift: ambient={ambE:0.000} key={keyE:0.000} ok={lightOk}");
                 if (!lightOk) GD.PrintErr("[Smoke] ambient light lift check failed");
-                // Sector 1 repair bay uses the compact ModBay pad assembly on the canyon
-                // floor: open 1:1 landing pad.wsgo (RepairbayFloor) flush on the dark-green
-                // ribbed Catwalk deck, Railing/grill_64, corner light_64 fixtures + warm
-                // omnis and three RepairBayArm arms.  No grey panel_128 rim/collar, no
-                // 88 m slab, no Catwalk hall, no DAM2/gdoor, no BaseAlpha slab or wall.
+                // Sector 1 repair bay uses the compact ModBay pad assembly flush on the
+                // restored BaseAlpha station floor: open 1:1 landing pad.wsgo
+                // (RepairbayFloor) on the dark-green ribbed Catwalk deck, Railing/grill_64,
+                // corner light_64 fixtures + warm omnis and three RepairBayArm arms,
+                // with BaseAlpha's interior station parts around it.  No grey panel_128
+                // rim/collar, no 88 m slab, no Catwalk hall, no DAM2/gdoor drum.
                 var shell = WorldRoot.GetNodeOrNull<Node3D>("ModBay");
                 var shellRoom = shell?.GetNodeOrNull<Node3D>("Scene_modbay");
                 var padMi = shellRoom?.GetNodeOrNull<MeshInstance3D>("Pad_RepairbayFloor");
@@ -2539,7 +2543,7 @@ namespace DarkOrbitPort.Core
                     pm.CullMode == BaseMaterial3D.CullModeEnum.Disabled && pm.EmissionEnergyMultiplier <= 0.2f;
                 int partCount = 0, addLights = 0, bayOmnis = 0, deckParts = 0;
                 bool hasWalls = false, hasDam2 = false, hasGdoor = false, hasPanel = false, hasRailing = false, hasLightRing = false, deckCatwalk = false;
-                float deckSpanX = 0f, deckSpanZ = 0f, deckTopY = 999f, lightTopY = -999f, lightMinR = 999f;
+                float deckSpanX = 0f, deckSpanZ = 0f, deckTopY = 999f, deckBottomY = 999f, lightTopY = -999f, lightMinR = 999f;
                 if (shellRoom != null)
                 {
                     foreach (Node ch in shellRoom.GetChildren())
@@ -2558,8 +2562,9 @@ namespace DarkOrbitPort.Core
                             deckSpanX = da.Size.X;
                             deckSpanZ = da.Size.Z;
                             deckTopY = bmi.Position.Y + da.End.Y;
+                            deckBottomY = shell.Position.Y + bmi.Position.Y + da.Position.Y;
                             deckCatwalk = bmi.MaterialOverride is StandardMaterial3D dm &&
-                                dm.AlbedoTexture == Assets.Texture("models/catwalk") &&
+                                dm.AlbedoTexture != null && dm.AlbedoTexture == Assets.Texture("models/catwalk") &&
                                 dm.AlbedoColor.G > dm.AlbedoColor.R && dm.AlbedoColor.G > dm.AlbedoColor.B;
                         }
                         if (cn.Contains("grill_64")) hasRailing = true;
@@ -2583,6 +2588,17 @@ namespace DarkOrbitPort.Core
                 float dockY = Bays.Count > 0 ? Bays[0].Pos.Y + Bays[0].ShipPosOffset.Y : 0f;
                 float groundY = Bays.Count > 0 ? Map.MaxTerrainAround(Bays[0].Pos.X, Bays[0].Pos.Z, Terrain.MapData.BayFootprintRadius) : 0f;
                 bool elevOk = shell != null && padPlaneY > groundY + 0.5f && padPlaneY <= dockY - 1f && padPlaneY >= dockY - 4.5f;
+                // Flush with the restored BaseAlpha station deck: the Catwalk deck
+                // top sits on the BaseAlpha floor (paintW/pad top, world y 20.00),
+                // the RepairbayFloor pad is 2 cm proud of it, and the lowered rim
+                // skirt is a thin 0.45 m edge (no tall octagonal cylinder drum).
+                var bayBaseNode = WorldRoot.GetNodeOrNull<Node3D>("BaseAlpha");
+                float stationFloorY = bayBaseNode != null ? bayBaseNode.Position.Y + Assets.BaseAlphaFloorLocalY : 0f;
+                float skirtDepth = padPlaneY - deckBottomY;
+                bool flushOk = bayBaseNode != null && shell != null && stationFloorY > 0f &&
+                    Mathf.Abs(shell.Position.Y + Assets.ModBayDeckTopY - stationFloorY) <= 0.02f &&
+                    Mathf.Abs(padPlaneY - stationFloorY) <= 0.06f &&
+                    skirtDepth >= 0.1f && skirtDepth <= 1.0f;
                 float bayY = Bays.Count > 0 ? Bays[0].Pos.Y : 0f;
                 var spawn2Room = WorldRoot.GetNodeOrNull<Node3D>("ModSpawn_ModSpawn2/Scene_modspawn2/CatwalkRoom");
                 bool roomHiddenDocked = true, roomHiddenPlaying = true;
@@ -2665,9 +2681,9 @@ namespace DarkOrbitPort.Core
                 bool singlePad = !hasWalls && !hasDam2 && !hasGdoor && !roofCanopy;
                 bool shellOk = shell != null && partCount >= 10 && singlePad && compactDeckOk && cornerLightsOk &&
                     hasRailing && bayOmnis > 0 && padTex && iceScenePad &&
-                    overlaySkipped && elevOk && alignOk && _repairArms.Count == 3 && bayY > 0f &&
+                    overlaySkipped && elevOk && alignOk && flushOk && _repairArms.Count == 3 && bayY > 0f &&
                     roomHiddenDocked && roomHiddenPlaying;
-                GD.Print($"[Smoke] sector1 bay shell: shell={shell != null} singlePad={singlePad} parts={partCount} walls={hasWalls} dam2={hasDam2} gdoor={hasGdoor} panel={hasPanel} deckCatwalk={deckCatwalk} deckSpan={deckSpanX:0.0}x{deckSpanZ:0.0} compactDeck={compactDeckOk} railing={hasRailing} lightRing={hasLightRing} cornerLights={addLights} cornerMinR={lightMinR:0.0} lightTopY={lightTopY:0.00} omnis={bayOmnis} arms={_repairArms.Count} repairbayFloor={padTex} roof={roofCanopy} scenePad={iceScenePad} overlaySkipped={overlaySkipped} spawnRoomHiddenDocked={roomHiddenDocked} spawnRoomHiddenPlaying={roomHiddenPlaying} padPlaneY={padPlaneY:0.00} dockY={dockY:0.00} groundY={groundY:0.00} elevationOk={elevOk} alignOk={alignOk} ok={shellOk}");
+                GD.Print($"[Smoke] sector1 bay shell: shell={shell != null} singlePad={singlePad} parts={partCount} walls={hasWalls} dam2={hasDam2} gdoor={hasGdoor} panel={hasPanel} deckCatwalk={deckCatwalk} deckSpan={deckSpanX:0.0}x{deckSpanZ:0.0} compactDeck={compactDeckOk} railing={hasRailing} lightRing={hasLightRing} cornerLights={addLights} cornerMinR={lightMinR:0.0} lightTopY={lightTopY:0.00} omnis={bayOmnis} arms={_repairArms.Count} repairbayFloor={padTex} roof={roofCanopy} scenePad={iceScenePad} overlaySkipped={overlaySkipped} spawnRoomHiddenDocked={roomHiddenDocked} spawnRoomHiddenPlaying={roomHiddenPlaying} padPlaneY={padPlaneY:0.00} dockY={dockY:0.00} groundY={groundY:0.00} deckTopY={(shell != null ? shell.Position.Y + Assets.ModBayDeckTopY : 0f):0.00} baseFloorY={stationFloorY:0.00} skirtDepth={skirtDepth:0.00} flush={flushOk} elevationOk={elevOk} alignOk={alignOk} ok={shellOk}");
                 if (!shellOk) GD.PrintErr("[Smoke] sector1 compact ModBay bay check failed");
                 }
             }
@@ -2743,6 +2759,59 @@ namespace DarkOrbitPort.Core
                 bool projOk = lowPx < highPx && lowPy > highPy; // +X right, +Z up
                 if (!uvOrientOk || !square || !projOk) mmOk = false;
                 mmNotes.Add($"terrainUVtopZ={quadsOk}/{quads},square={square},world2mm(Xright,Zup)={projOk}");
+                // Landmark audit: the original ice_mm art icons must sit where the live
+                // TMAPOBJECT world coordinates project through the same hud.exposeMapArea
+                // formula (px = X/size*149, py = (1-Z/size)*106).  A transposed X<->Z
+                // mapping would move the blue transporter fields and the ModTower ring
+                // 40-110 px off their icons; the shipped 1:1 mapping lands on them.
+                int lmHits = 0, lmTotal = 0, lmSwapHits = 0;
+                var lmNotes = new List<string>();
+                var mmArt = Assets.Texture("maps/ice_mm");
+                if (mmArt != null && Map != null)
+                {
+                    Image im = mmArt.GetImage();
+                    if (im != null)
+                    {
+                        if (im.IsCompressed()) im.Decompress();
+                        if (im.GetFormat() != Image.Format.Rgba8) im.Convert(Image.Format.Rgba8);
+                        int iw = im.GetWidth(), ih = im.GetHeight();
+                        bool Near(int cx, int cy, int rad, Func<Color, bool> pred)
+                        {
+                            for (int yy = Mathf.Max(0, cy - rad); yy <= Mathf.Min(ih - 1, cy + rad); yy++)
+                                for (int xx = Mathf.Max(0, cx - rad); xx <= Mathf.Min(iw - 1, cx + rad); xx++)
+                                    if (pred(im.GetPixel(xx, yy))) return true;
+                            return false;
+                        }
+                        bool Magenta(Color c) => c.R > 0.58f && c.B > 0.58f && c.G < 0.40f;
+                        bool Blue(Color c) => c.B > 0.58f && c.R < 0.32f && c.G < 0.47f;
+                        bool DarkGreen(Color c) => c.R < 0.28f && c.G > 0.155f && c.G < 0.435f && c.B < 0.28f && c.G > c.R + 0.03f;
+                        void Landmark(string desc, Func<Color, bool> pred, int rad, bool expectSwapMiss)
+                        {
+                            MapObject mo = null;
+                            foreach (var o in Map.GlobalObjects) if (mo == null && o != null && o.Desc == desc) mo = o;
+                            foreach (var o in Map.Objects) if (mo == null && o != null && o.Desc == desc) mo = o;
+                            if (mo == null) { lmNotes.Add(desc + ":missing"); return; }
+                            lmTotal++;
+                            int px = Mathf.Clamp(Mathf.RoundToInt(mo.Position.X / mapSize * 149f), 0, 148);
+                            int py = Mathf.Clamp(Mathf.RoundToInt((1f - mo.Position.Z / mapSize) * 106f), 0, 105);
+                            int tx = Mathf.Clamp(Mathf.RoundToInt(mo.Position.Z / mapSize * 149f), 0, 148);
+                            int ty = Mathf.Clamp(Mathf.RoundToInt((1f - mo.Position.X / mapSize) * 106f), 0, 105);
+                            bool hit = Near(px, py, rad, pred);
+                            bool swapHit = expectSwapMiss && Near(tx, ty, 2, pred);
+                            if (hit) lmHits++;
+                            if (swapHit) lmSwapHits++;
+                            lmNotes.Add($"{desc}({px},{py})={(hit ? "hit" : "MISS")}{(expectSwapMiss ? (swapHit ? ",swapHit" : ",swapMiss") : "")}");
+                        }
+                        Landmark("ModSpawn", Magenta, 2, false);
+                        Landmark("ModTransporter3", Blue, 3, true);
+                        Landmark("ModTransporter2", Blue, 4, true);
+                        Landmark("ModTransporter4", Blue, 3, true);
+                        Landmark("ModTower", DarkGreen, 3, true);
+                    }
+                }
+                bool landmarkOk = lmTotal == 5 && lmHits == 5 && lmSwapHits == 0;
+                if (!landmarkOk) mmOk = false;
+                mmNotes.Add($"landmarks={lmHits}/{lmTotal} swapHits={lmSwapHits} [{string.Join(" ", lmNotes)}]");
                 for (int i = 0; i < Scripts.Levels.Count; i++)
                 {
                     var ld = Scripts.Levels[i];
@@ -2796,23 +2865,68 @@ namespace DarkOrbitPort.Core
                     }
                 }
             }
-            bool baseSlabTowersOmitted = true, baseYellow = false, baseCyan = false, baseCatwalk = false;
+            // BaseAlpha interior station audit: all 13 interior parts of the 2001
+            // BaseAlpha.wssc scene are back (Stonejade hull, crate walls, gdoor doorway
+            // pillars, pad platforms, paintW, rubber, yellow reactor grates, plat*/
+            // WallT + cyanlight energy doorways with emissive glow); only the outer
+            // enclosure shell (BaseAlpha2, BaseAlphaRoof, outer Default WallT block)
+            // stays hidden.  The scene is spawned in the ice world at its map position
+            // with the bay deck flush on its station floor (paintW/pad top, world y 20).
+            int basePartCount = 0, baseEmissiveCount = 0, baseCyanCount = 0;
+            bool baseOuterHidden = true, baseHasStone = false, baseHasCrate = false, baseHasGdoor = false,
+                baseHasPad = false, baseHasPaint = false, baseHasRubber = false, basePlatWall = false,
+                baseYellowGlow = false, baseCyanGlow = false, baseCatwalk = false;
             if (probeBase != null)
             {
                 foreach (Node ch in probeBase.GetChildren())
                 {
                     if (ch is not MeshInstance3D bmi) continue;
+                    basePartCount++;
                     string bn = bmi.Name.ToString();
+                    var bm = bmi.MaterialOverride as StandardMaterial3D;
                     if (bn.Contains("Catwalk")) baseCatwalk = true;
-                    if (bn.Contains("Stonejade") || bn.Contains("WallT") || bn.Contains("cyanlight")) baseSlabTowersOmitted = false;
-                    if (bn.Contains("yellow")) baseYellow = true;
-                    if (bn.Contains("cyanlight")) baseCyan = true;
+                    if (bn.Contains("BaseAlpha2") || bn.Contains("BaseAlphaRoof") || bn == "Default_WallX") baseOuterHidden = false;
+                    if (bn == "Default_Stonejade") baseHasStone = true;
+                    if (bn == "Default_crate") baseHasCrate = true;
+                    if (bn == "Default_gdoor") baseHasGdoor = true;
+                    if (bn == "Default_pad") baseHasPad = true;
+                    if (bn == "Default_paintW") baseHasPaint = true;
+                    if (bn == "Default_rubber") baseHasRubber = true;
+                    if (bn.StartsWith("plat", StringComparison.Ordinal) && bn.EndsWith("_WallX", StringComparison.Ordinal)) basePlatWall = true;
+                    if (bn == "Default_yellow" && bm != null && bm.EmissionEnabled &&
+                        bm.EmissionTexture == Assets.Texture("models/yellow") && bm.EmissionEnergyMultiplier >= 1.0f)
+                    { baseYellowGlow = true; baseEmissiveCount++; }
+                    if (bn.EndsWith("_cyanlight", StringComparison.Ordinal))
+                    {
+                        baseCyanCount++;
+                        if (bm != null && bm.BlendMode == BaseMaterial3D.BlendModeEnum.Add && bm.EmissionEnabled &&
+                            bm.EmissionTexture == Assets.Texture("models/cyanlight") && bm.EmissionEnergyMultiplier >= 1.0f)
+                        { baseCyanGlow = true; baseEmissiveCount++; }
+                    }
                 }
             }
-            bool baseAlphaWorldOmitted = WorldRoot.GetNodeOrNull<Node3D>("BaseAlpha") == null;
-            bool baseShellOk = baseSlabTowersOmitted && !baseCatwalk && baseYellow && !baseCyan && baseAlphaWorldOmitted && hiderOpenBoundsOk;
-            GD.Print($"[Smoke] basealpha shell: parts={probeBase?.GetChildCount() ?? 0} slabTowersOmitted={baseSlabTowersOmitted} yellowPits={baseYellow} worldOmittedOnIce={baseAlphaWorldOmitted} hiderOpenBounds={hiderOpenBoundsOk} ok={baseShellOk}");
-            if (!baseShellOk) GD.PrintErr("[Smoke] basealpha slab/tower omission check failed");
+            MapObject baseMapObj = null;
+            foreach (var bo in Map.GlobalObjects) if (baseMapObj == null && bo != null && bo.Desc == "BaseAlpha") baseMapObj = bo;
+            foreach (var bo in Map.Objects) if (baseMapObj == null && bo != null && bo.Desc == "BaseAlpha") baseMapObj = bo;
+            var baseWorldNode = WorldRoot.GetNodeOrNull<Node3D>("BaseAlpha");
+            var baseWorldScene = baseWorldNode?.GetNodeOrNull<Node3D>("Scene_basealpha");
+            bool baseWorldOk = baseWorldNode != null && baseWorldScene != null && baseWorldScene.Visible &&
+                baseMapObj != null && (baseWorldNode.Position - baseMapObj.Position).Length() < 0.5f &&
+                baseWorldScene.GetNodeOrNull<MeshInstance3D>("Default_Stonejade") != null &&
+                baseWorldScene.GetNodeOrNull<MeshInstance3D>("Default_gdoor") != null &&
+                baseWorldScene.GetNodeOrNull<MeshInstance3D>("plat_cyanlight") != null &&
+                baseWorldScene.GetNodeOrNull<MeshInstance3D>("Default_WallX") == null;
+            var platCyanProbe = probeBase?.GetNodeOrNull<MeshInstance3D>("plat_cyanlight");
+            float platCyanWorldY = platCyanProbe?.Mesh != null && baseWorldNode != null
+                ? baseWorldNode.Position.Y + platCyanProbe.Position.Y + platCyanProbe.Mesh.GetAabb().GetCenter().Y : -999f;
+            bool baseDoorwayOk = platCyanProbe != null && Mathf.Abs(platCyanProbe.Position.Y - Assets.BaseAlphaDoorwayLiftY) < 0.01f &&
+                platCyanWorldY > 0.5f && platCyanWorldY < 4f;
+            bool baseShellOk = baseWorldOk && basePartCount == 13 && baseOuterHidden && !baseCatwalk &&
+                baseHasStone && baseHasCrate && baseHasGdoor && baseHasPad && baseHasPaint && baseHasRubber &&
+                basePlatWall && baseCyanCount == 3 && baseYellowGlow && baseCyanGlow && baseEmissiveCount == 4 &&
+                baseDoorwayOk && hiderOpenBoundsOk;
+            GD.Print($"[Smoke] basealpha interior: parts={basePartCount} shellHidden={baseOuterHidden} stone={baseHasStone} crate={baseHasCrate} gdoor={baseHasGdoor} pad={baseHasPad} paintW={baseHasPaint} rubber={baseHasRubber} platWallT={basePlatWall} yellow={baseYellowGlow} cyanlight={baseCyanCount}/{baseCyanGlow} emissive={baseEmissiveCount} doorwayWorldY={platCyanWorldY:0.00} world={baseWorldOk} hiderOpenBounds={hiderOpenBoundsOk} ok={baseShellOk}");
+            if (!baseShellOk) GD.PrintErr("[Smoke] basealpha interior station check failed");
             GD.Print($"[Smoke] architecture parts: basealpha={probeBase?.GetChildCount() ?? 0} modbay={probeBay?.GetChildCount() ?? 0} bayRoof={bayRoofSplit} modtransporter={probeGate?.GetChildCount() ?? 0} arms={_repairArms.Count} fog={Level.FogStart:0}-{Level.FogEnd:0}/{Level.FogColor} topSpeed={Player.TopSpeed:0} topStrafe={Player.TopStrafe:0}");
             GD.Print($"[Smoke] modbay scene: pad={probePad != null} padTex={padTexOk} padEmission={padEmission:0.00} walls={bayWalls} additiveLightParts={bayAddLights} railing={bayRailing} roofCanopy={bayRoofSplit} sceneMotions={Models.WsadMotionsFor("EHider").Length}");
             if (probePad == null || !padTexOk || !bayWalls || bayAddLights == 0 || !bayRailing || !bayRoofSplit) GD.PrintErr("[Smoke] modbay pad/light/railing scene check failed");

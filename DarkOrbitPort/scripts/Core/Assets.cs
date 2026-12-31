@@ -50,12 +50,19 @@ namespace DarkOrbitPort.Core
             {
                 string res = "res://assets/textures/" + relNoExt + ext;
                 // The original data files use Windows mixed-case names (e.g.
-                // models/steeldoorISR.wjp) while extracted files are lowercase.
+                // models/steeldoorISR.wjp, models/Catwalk.jpg) while extracted
+                // files are often lowercase; res:// paths are case-sensitive on
+                // Linux, so resolve the real file name case-insensitively.
                 if (!FileAccess.FileExists(res))
                 {
                     string lower = relNoExt.ToLowerInvariant() + ext;
                     res = "res://assets/textures/" + lower;
-                    if (!FileAccess.FileExists(res)) continue;
+                    if (!FileAccess.FileExists(res))
+                    {
+                        string found = ResolveTextureFile(relNoExt + ext);
+                        if (found == null) continue;
+                        res = found;
+                    }
                 }
                 byte[] bytes = FileAccess.GetFileAsBytes(res);
                 if (bytes == null || bytes.Length == 0) continue;
@@ -68,6 +75,21 @@ namespace DarkOrbitPort.Core
                 return tex;
             }
             _missingTextures.Add(relNoExt);
+            return null;
+        }
+
+        /// <summary>Finds a texture whose on-disk name differs only by letter case
+        /// (e.g. models/Catwalk.jpg for "models/catwalk.jpg") and returns its res:// path.</summary>
+        private static string ResolveTextureFile(string relFile)
+        {
+            int cut = relFile.LastIndexOf('/');
+            string dir = cut >= 0 ? relFile.Substring(0, cut) : "";
+            string name = cut >= 0 ? relFile.Substring(cut + 1) : relFile;
+            string dirRes = "res://assets/textures" + (dir.Length > 0 ? "/" + dir : "");
+            var da = DirAccess.Open(dirRes);
+            if (da == null) return null;
+            foreach (string fn in da.GetFiles())
+                if (string.Equals(fn, name, StringComparison.OrdinalIgnoreCase)) return dirRes + "/" + fn;
             return null;
         }
 
@@ -382,23 +404,23 @@ namespace DarkOrbitPort.Core
                 string obj = part.ContainsKey("obj") ? part["obj"].AsString() : null;
                 string tex = part.ContainsKey("texture") ? part["texture"].AsString() : null;
                 string material = part.ContainsKey("material") ? part["material"].AsString() : "";
-                // Keep the BaseAlpha architecture (WallT, Stonejade, paintW, gdoor,
-                // yellow reactor grates, cyanlight doorway fields) and the complete
-                // ModBay shell (walls, catwalk decks, roof, railing, pad).  The
-                // BaseAlpha2 outer skybox box and the 512x480 BaseAlphaRoof wall/roof
-                // slab stay hidden so no oversized shell cuts across the snow canyon;
+                // BaseAlpha: re-enable the full 2001 interior station (Stonejade hull
+                // plates, crate walls, gdoor doorway pillars, pad platforms, paintW
+                // trim, rubber, yellow reactor grates, plat*/WallT + cyanlight energy
+                // doorways, all with their emissive glow).  Hide only the outer
+                // ceiling/enclosure shell: BaseAlpha2, BaseAlphaRoof and the outer
+                // Default WallT wall block (texture WallX) that protrudes outside the
+                // canyon walls.  The plat*/plat1/plat2 WallT pillars stay visible.
+                string meshName = part.ContainsKey("mesh") ? part["mesh"].AsString() : "";
+                bool baseAlphaScene = sceneName.Equals("basealpha", StringComparison.OrdinalIgnoreCase);
+                bool outerBaseAlphaShell = baseAlphaScene &&
+                    (material.Equals("BaseAlpha2", StringComparison.OrdinalIgnoreCase) ||
+                     material.Equals("BaseAlphaRoof", StringComparison.OrdinalIgnoreCase) ||
+                     (material.Equals("WallT", StringComparison.OrdinalIgnoreCase) &&
+                      meshName.Equals("Default", StringComparison.OrdinalIgnoreCase)));
                 // ModTransporter keeps its authored housing without the huge
                 // Default/Catwalk room shell.
-                bool baseAlphaBuilding =
-                    sceneName.Equals("basealpha", StringComparison.OrdinalIgnoreCase) &&
-                    (material.Equals("Stonejade", StringComparison.OrdinalIgnoreCase) ||
-                     material.Equals("WallT", StringComparison.OrdinalIgnoreCase) ||
-                     material.Equals("cyanlight", StringComparison.OrdinalIgnoreCase));
-                bool outerShellPart =
-                    (sceneName.Equals("basealpha", StringComparison.OrdinalIgnoreCase) &&
-                     (material.Equals("BaseAlpha2", StringComparison.OrdinalIgnoreCase) ||
-                      material.Equals("BaseAlphaRoof", StringComparison.OrdinalIgnoreCase))) ||
-                    baseAlphaBuilding ||
+                bool outerShellPart = outerBaseAlphaShell ||
                     (sceneName.StartsWith("modtransporter", StringComparison.OrdinalIgnoreCase) &&
                      material.Equals("Catwalk", StringComparison.OrdinalIgnoreCase));
                 if (outerShellPart) continue;
@@ -453,6 +475,15 @@ namespace DarkOrbitPort.Core
                     // RepairbayFloor fills the octagonal rim hole cleanly.
                     mi.Scale = new Vector3(1.62f, 1f, 1.62f);
                 }
+                if (baseAlphaScene && (meshName.Equals("plat", StringComparison.OrdinalIgnoreCase) ||
+                    meshName.Equals("plat1", StringComparison.OrdinalIgnoreCase) ||
+                    meshName.Equals("plat2", StringComparison.OrdinalIgnoreCase)))
+                {
+                    // Lift the buried plat*/WallT + cyanlight doorway terrace back
+                    // above the snow so the three teal energy doorways read in the
+                    // world instead of sitting 30 m underground.
+                    mi.Position = new Vector3(0f, BaseAlphaDoorwayLiftY, 0f);
+                }
                 if (hugeCatwalk)
                 {
                     // Huge Catwalk room shell.  It is shown only when the player is
@@ -502,9 +533,20 @@ namespace DarkOrbitPort.Core
         /// <summary>Catwalk deck top surface: 2 cm under the pad top so the
         /// RepairbayFloor octagon sits flush with the ribbed deck.</summary>
         public const float ModBayDeckTopY = ModBayPadPlaneY - 0.02f;
-        /// <summary>How far below the bay origin the compact catwalk deck skirt
-        /// reaches (local y); the bay origin sits 20.5 m above the canyon floor.</summary>
-        public const float ModBayDeckSkirtDepth = 20.5f;
+        /// <summary>Local Y of the BaseAlpha station deck floor (paintW / pad top at
+        /// local y=+3 in the decoded scene, i.e. world y=20 on ice.wdat).</summary>
+        public const float BaseAlphaFloorLocalY = 3f;
+        /// <summary>Vertical lift for BaseAlpha's plat/plat1/plat2 doorway terrace.
+        /// The scene manifest was exported 32 m below the authored frame, which
+        /// buried the three cyanlight energy doorways (local y -31..-29) under the
+        /// snow; +32 puts the glowing terrace at world y 1..3 on the pit floor,
+        /// directly under the yellow glow strips on the station's east side.</summary>
+        public const float BaseAlphaDoorwayLiftY = 32f;
+        /// <summary>Depth of the lowered rim skirt below the compact Catwalk deck
+        /// top (local y).  A thin 0.45 m rim only: the deck sits flush on the
+        /// BaseAlpha station floor (GameManager.EnsureRepairBayShells puts the deck top
+        /// at that floor), so no tall octagonal cylinder drum hangs below the bay.</summary>
+        public const float ModBayDeckSkirtDepth = 0.45f;
         /// <summary>Authored landingpad.wsgo top surface height (local model Y).</summary>
         public const float ModBayLandingPadTopLocalY = 1.06879f;
         /// <summary>Low light_64 fixtures placed on the deck corners around the pad
@@ -513,9 +555,9 @@ namespace DarkOrbitPort.Core
         public const float ModBayCornerLightRadius = 24.5f;
 
         /// <summary>
-        /// Compact octagonal Catwalk deck (flush top plate around the pad plus an
-        /// outer skirt down to the canyon floor).  Built instead of the authored
-        /// ModBay panel_128 88x88 m slab so the ice Repair Bay stays on the canyon
+        /// Compact octagonal Catwalk deck (flush top plate around the pad plus a low
+        /// rim skirt).  Built instead of the authored ModBay panel_128 88x88 m slab
+        /// and DAM2 drum so the ice Repair Bay sits flush in the BaseAlpha station
         /// floor and the dark-green ribbed Catwalk reads around the open pad.
         /// </summary>
         public static ArrayMesh OctagonalDeckMesh(float innerR, float outerR, float bottomY, float topY)
@@ -581,8 +623,9 @@ namespace DarkOrbitPort.Core
                 });
             }
             // Dark-green ribbed steel Catwalk deck: top plate at y=0.08 flush with
-            // the landing pad (top y=0.10) and an octagonal skirt down to the canyon
-            // floor.  No panel_128 grey slab and no raised rim around the pad.
+            // the landing pad (top y=0.10) and only a low 0.45 m rim skirt (the
+            // lowered wall skirt).  No panel_128 grey slab, no DAM2 drum and no
+            // raised rim around the pad.
             var deckMesh = OctagonalDeckMesh(16f, ModBayCatwalkRadius, -ModBayDeckSkirtDepth, 0f);
             root.AddChild(new MeshInstance3D
             {
