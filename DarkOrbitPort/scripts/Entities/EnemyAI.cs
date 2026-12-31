@@ -113,7 +113,7 @@ namespace DarkOrbitPort.Entities
         public float HiderVisualWidth => _vis != null ? _vis.Scale.X : 0f;
         public float HiderVisualHeight => _vis != null ? _vis.Scale.Y : 0f;
         /// <summary>Current opening angle of the EHider shell halves (0 = closed egg, &gt;0 = open stance).</summary>
-        public float HiderShellAngle => _shellL != null ? Mathf.Abs(_shellL.RotationDegrees.Z) : 0f;
+        public float HiderShellAngle => _shellL != null && GodotObject.IsInstanceValid(_shellL) ? Mathf.Abs(_shellL.RotationDegrees.Z) : 0f;
         /// <summary>True when this enemy's intact visual is hidden immediately on death.</summary>
         public bool VisualHidden => _vis == null || !GodotObject.IsInstanceValid(_vis) || !_vis.Visible;
         /// <summary>True while the EHider's full open-legged carapace model is shown (Rising/Hover/attack).</summary>
@@ -1391,13 +1391,26 @@ namespace DarkOrbitPort.Entities
             Alive = false;
             _zapFiring = false;
             _attackMotionTimer = 0f;
-            // As soon as HP reaches 0 the intact enemy mesh disappears; the death
-            // explosion, dark metallic debris and Malidium crystals take over.
+            // As soon as HP reaches 0 the intact enemy mesh disappears and is
+            // freed immediately; the death explosion fireball, dark metallic
+            // debris and Malidium crystals take over (nme.java death + fx_explosion).
+            if (_hiderOpenRoot != null && GodotObject.IsInstanceValid(_hiderOpenRoot))
+                _hiderOpenRoot.Visible = false;
+            _hiderOpenRoot = null;
             if (_vis != null)
             {
                 _vis.Visible = false;
-                if (_hiderOpenRoot != null) _hiderOpenRoot.Visible = false;
+                if (GodotObject.IsInstanceValid(_vis)) _vis.QueueFree();
+                _vis = null;
             }
+            _bodyRoot = null;
+            _wingL = _wingR = null;
+            _mandL = _mandR = null;
+            _shellL = _shellR = null;
+            _chargeGlow = null;
+            _engineGlowL = _engineGlowR = _engineTrail = null;
+            _hiderLegs.Clear();
+            _hiderLegTips.Clear();
             Visible = false;
             gm.OnEnemyKilled(this);
         }
@@ -1406,7 +1419,9 @@ namespace DarkOrbitPort.Entities
         {
             Position = Pos;
             Rotation = new Vector3(0f, Mathf.DegToRad(Heading), 0f);
-            if (_vis == null) return;
+            // Dead enemies never re-show their intact body mesh.
+            if (!Alive) { if (_vis != null && GodotObject.IsInstanceValid(_vis)) _vis.Visible = false; return; }
+            if (_vis == null || !GodotObject.IsInstanceValid(_vis)) return;
             bool hider = Kind == EnemyKind.Hider;
             if (hider) _vis.Visible = true;
             // Clip selection from the exported wsad catalog drives the procedural rig:

@@ -1139,8 +1139,8 @@
   "verts": 40
  },
  "scenes/basealpha": {
-  "faces": 875,
-  "parts": 15,
+  "faces": 854,
+  "parts": 14,
   "scene": "scenes/basealpha.json",
   "source": "models/buildings/Basealpha.wssc"
  },

@@ -384,12 +384,15 @@ namespace DarkOrbitPort.Core
                 string material = part.ContainsKey("material") ? part["material"].AsString() : "";
                 // Keep the BaseAlpha architecture (WallT, Stonejade, paintW, gdoor,
                 // yellow reactor grates, cyanlight doorway fields) and the complete
-                // ModBay shell (walls, catwalk decks, roof, railing, pad).  Only the
-                // BaseAlpha2 outer skybox box stays hidden; ModTransporter keeps its
-                // authored housing without the huge Default/Catwalk room shell.
+                // ModBay shell (walls, catwalk decks, roof, railing, pad).  The
+                // BaseAlpha2 outer skybox box and the 512x480 BaseAlphaRoof wall/roof
+                // slab stay hidden so no oversized shell cuts across the snow canyon;
+                // ModTransporter keeps its authored housing without the huge
+                // Default/Catwalk room shell.
                 bool outerShellPart =
                     (sceneName.Equals("basealpha", StringComparison.OrdinalIgnoreCase) &&
-                     material.Equals("BaseAlpha2", StringComparison.OrdinalIgnoreCase)) ||
+                     (material.Equals("BaseAlpha2", StringComparison.OrdinalIgnoreCase) ||
+                      material.Equals("BaseAlphaRoof", StringComparison.OrdinalIgnoreCase))) ||
                     (sceneName.StartsWith("modtransporter", StringComparison.OrdinalIgnoreCase) &&
                      material.Equals("Catwalk", StringComparison.OrdinalIgnoreCase));
                 if (outerShellPart) continue;
@@ -457,6 +460,72 @@ namespace DarkOrbitPort.Core
                 else
                 {
                     root.AddChild(mi);
+                }
+            }
+            return root;
+        }
+
+        /// <summary>
+        /// Single-pad Repair Bay assembly for maps whose RepairBay object has no
+        /// ModBay building: the ModBay.wssc octagonal deck rim (panel_128), bay
+        /// lights (light_64), Railing/grill_64 guard rail and the original
+        /// landing pad.wsgo (RepairbayFloor) placed flush in the central recess.
+        /// The station hall (Default/Catwalk), DAM2 tower and gdoor superstructure
+        /// are intentionally omitted so only the single pad assembly stands on the
+        /// canyon floor.  Local y=+0.10 is the landing pad / walking plane.
+        /// </summary>
+        public const float ModBayPadPlaneY = 0.10f;
+        // ModBay's Railing and arm actors are authored around the Default block
+        // origin (8,0,2); applying it centres their ring on the pad at (0,0).
+        public const float ModBayPartOffsetX = 8f;
+        public const float ModBayPartOffsetZ = 2f;
+        public static Node3D ModBayPadScene()
+        {
+            var root = new Node3D { Name = "Scene_modbay" };
+            void AddPart(string nodeName, string objRel, string tex, Vector3 pos)
+            {
+                var mesh = ObjMesh(objRel);
+                if (mesh == null) return;
+                root.AddChild(new MeshInstance3D
+                {
+                    Name = nodeName, Mesh = mesh, MaterialOverride = Models.SceneMat(tex, "modbay"), Position = pos,
+                });
+            }
+            // panel_128 top is local y=0; sit it just under the pad plane so the
+            // scaled landing pad overlaps the 22.94 m rim hole without z-fighting.
+            AddPart("Default_panel_128", "buildings/modbay_Default_panel_128", "panel_128", new Vector3(0f, 0.02f, 0f));
+            AddPart("Default_light_64", "buildings/modbay_Default_light_64", "light_64", new Vector3(0f, ModBayPadPlaneY + 10f, 0f));
+            AddPart("Railing_grill_64", "buildings/modbay_Railing_grill_64", "grill_64",
+                new Vector3(ModBayPartOffsetX, ModBayPadPlaneY + 5f, ModBayPartOffsetZ));
+            var floorMat = Models.RepairbayFloorMat(Texture("models/RepairbayFloor"));
+            floorMat.CullMode = BaseMaterial3D.CullModeEnum.Disabled;
+            var padMesh = ObjMesh("buildings/landingpad");
+            if (padMesh != null)
+            {
+                // landingpad.wsgo top surface is y=1.06879 and its octagon corner
+                // radius is 21.59 m; scale 1.09 closes the gap to the 22.94 m panel
+                // rim (corner radius 23.53 m) with the pad top at +0.10.
+                float s = 1.09f;
+                root.AddChild(new MeshInstance3D
+                {
+                    Name = "Pad_RepairbayFloor", Mesh = padMesh, MaterialOverride = floorMat,
+                    Position = new Vector3(0f, ModBayPadPlaneY - 1.06879f * s, 0f),
+                    Scale = Vector3.One * s,
+                    CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
+                });
+            }
+            else
+            {
+                var fallback = ObjMesh("buildings/modbay_Default_pad");
+                if (fallback != null)
+                {
+                    root.AddChild(new MeshInstance3D
+                    {
+                        Name = "Pad_RepairbayFloor", Mesh = RemapPlanarUV(fallback), MaterialOverride = floorMat,
+                        Position = new Vector3(0f, ModBayPadPlaneY + 10f, 0f),
+                        Scale = Vector3.One * 1.66f,
+                        CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
+                    });
                 }
             }
             return root;

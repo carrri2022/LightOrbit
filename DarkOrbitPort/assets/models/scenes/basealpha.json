@@ -95,24 +95,6 @@
  "parts": [
   {
    "boundsMax": [
-    320.0,
-    96.0,
-    192.0
-   ],
-   "boundsMin": [
-    -192.0,
-    96.0,
-    -288.0
-   ],
-   "faces": 21,
-   "material": "BaseAlphaRoof",
-   "mesh": "Default",
-   "obj": "buildings/basealpha_Default_Catwalk",
-   "texture": "Catwalk",
-   "tris": 59
-  },
-  {
-   "boundsMax": [
     106.0,
     -10.0,
     54.0

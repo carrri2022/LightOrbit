@@ -406,18 +406,12 @@ def export_scene(scene: dict, out_dir: str, name: str,
             low = (tex + "|" + mat).lower()
             # ModBay keeps its complete Default/Catwalk shell: walls, catwalk
             # decks and the upper roof/canopy at its authored height (y=160).
-            # BaseAlpha's BaseAlpha2 mesh is the matching station enclosure;
-            # its roof sits at raw y=128 (y=96 after the scene's -32 offset,
-            # world y=113 at BaseAlpha y=17).  Keep only the flat roof faces and
-            # drop the huge outer walls, so the repair bay has its true canopy.
-            if name == "basealpha" and mat.lower() == "basealpha2":
-                rvs = [to_scene(m["verts"][i], m) for i in face["idx"]]
-                rn = _normal(rvs)
-                if min(v[1] for v in rvs) < 94.0 or rn[1] < 0.5:
-                    continue
-                mat = "BaseAlphaRoof"
-                tex = "Catwalk"
-                low = (tex + "|" + mat).lower()
+            # BaseAlpha's BaseAlpha2 mesh is the oversized outer enclosure shell
+            # (512 m wall/roof planes) that protrudes across the snow canyon and
+            # the repair site.  Omit it entirely; the BaseAlpha interior floor,
+            # yellow reactor pits and cyan doorway fields remain intact.
+            if name == "basealpha" and mat.lower() in ("basealpha2", "basealpharoof"):
+                continue
             if not is_clip:
                 if any(sk in low for sk in skip_materials):
                     continue

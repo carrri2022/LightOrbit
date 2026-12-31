@@ -62,12 +62,18 @@ namespace DarkOrbitPort.UI
         private int _mmPx = -999, _mmPy = -999;
         private bool _mmDirty;
 
-        // Briefing banner paging.
+        // Briefing banner paging.  Only ONE message - the queue head held in
+        // Gm.BriefingText - is ever laid out or drawn; later messages stay in
+        // Gm's queue and are reported only as "Queued: N" until advanced.
         private string _briefText;
         private float _briefScale = -1f;
         private List<string> _briefLines = new List<string>();
         private int _briefPage;
         private int _briefPx = 18;
+        /// <summary>Rebuilds the single-head briefing layout snapshot (used by smoke).</summary>
+        public void RefreshBriefingLayout() { EnsureBriefText(Mathf.Max(0.1f, K)); }
+        public string ActiveBriefingText => _briefText ?? "";
+        public int ActiveBriefingLines => _briefLines != null ? _briefLines.Count : 0;
 
         private int HullNumber => Mathf.Clamp((Gm?.Player?.HullId ?? 601) - 600, 1, 4);
         private int ShieldTier => Mathf.Clamp((Gm?.Player?.ShieldId ?? 401) - 400, 1, 4);
@@ -506,8 +512,12 @@ namespace DarkOrbitPort.UI
 
         private void EnsureBriefText(float k)
         {
-            if (_briefText == Gm.BriefingText && Mathf.IsEqualApprox(_briefScale, k)) return;
-            _briefText = Gm.BriefingText;
+            if (Gm == null) { _briefText = ""; _briefLines.Clear(); return; }
+            // Snapshot only the single active queue-head message; never join
+            // queued strings into the layout.
+            string head = Gm.BriefingText ?? "";
+            if (_briefText == head && Mathf.IsEqualApprox(_briefScale, k)) return;
+            _briefText = head;
             _briefScale = k;
             _briefPage = 0;
             _briefLines = new List<string>();
@@ -534,24 +544,30 @@ namespace DarkOrbitPort.UI
 
         private void DrawBriefing()
         {
-            if (Gm.BriefingTimer <= 0f || string.IsNullOrEmpty(Gm.BriefingText)) return;
+            if (Gm == null || Gm.BriefingTimer <= 0f || string.IsNullOrEmpty(Gm.BriefingText)) return;
             float k = K;
             float dw = DW;
             EnsureBriefText(k);
             if (_briefLines.Count == 0) return;
             float bx = (dw - 458f) * 0.5f;
             float boxX = Mathf.Round(bx * k), boxY = Mathf.Round(8f * k);
-            float boxW = Mathf.Round(458f * k), boxH = Mathf.Round(102f * k);
-            // Shared modern-classic briefing banner: dark translucent panel, crisp border,
-            // gold top trim and green corner brackets (same family as the menus).
-            Ui.ModernPanel(this, new Rect2(boxX, boxY, boxW, boxH));
-
+            float boxW = Mathf.Round(458f * k);
             int px = _briefPx;
             int lineH = Mathf.RoundToInt(px * 1.16f);
             int start = _briefPage * 3;
+            int shownLines = Mathf.Clamp(_briefLines.Count - start, 0, 3);
             float padX = 16f * k;
             float firstBase = boxY + 12f * k + px * 0.86f;
-            for (int line = 0; line < 3 && start + line < _briefLines.Count; line++)
+            float lastBase = firstBase + Mathf.Max(0, shownLines - 1) * lineH;
+            int spx = SmallPx;
+            float pillH = spx + 12f;
+            // Keep the prompt pill below the last text line on every resolution.
+            float minBoxH = (lastBase + px * 0.34f - boxY) + pillH + 22f * k;
+            float boxH = Mathf.Round(Mathf.Max(102f * k, minBoxH));
+            // Shared modern-classic briefing banner: dark translucent panel, crisp border,
+            // gold top trim and green corner brackets (same family as the menus).
+            Ui.ModernPanel(this, new Rect2(boxX, boxY, boxW, boxH));
+            for (int line = 0; line < shownLines; line++)
             {
                 HudText(new Vector2(boxX + padX, firstBase + line * lineH), _briefLines[start + line], px,
                     new Color(0.97f, 0.99f, 1f));
@@ -564,11 +580,12 @@ namespace DarkOrbitPort.UI
             const string key = "ENTER";
             const string suffix = " to continue";
             string prompt = BriefingPrompt(left);
-            int spx = SmallPx;
+            string queuedLabel = left > 0 ? "Queued: " + left : "";
             // Prompt bar: modern pill inside the banner with ENTER in classic gold
-            // and the rest of the 2001 prompt string in pale green-white.
+            // and the rest of the 2001 prompt string in pale green-white.  The pill
+            // is wide enough for the queued counter so the labels never collide.
             float promptW = Mathf.Max(Ui.Measure(prompt, spx).X + 26f, 190f * k);
-            float pillH = spx + 12f;
+            if (queuedLabel.Length > 0) promptW += Ui.Measure(queuedLabel, spx).X + 12f;
             float px0 = Mathf.Round(boxX + 14f * k);
             float py0 = Mathf.Round(boxY + boxH - pillH - 9f * k);
             Rect2 pill = new Rect2(px0, py0, promptW, pillH);
@@ -584,10 +601,10 @@ namespace DarkOrbitPort.UI
             tx += Ui.Measure(key, spx).X;
             Ui.TextShadow(this, new Vector2(tx, ty), suffix, spx, cPre);
             // Queued count is a separate dim label so the prompt string itself stays exact.
-            if (left > 0)
+            if (queuedLabel.Length > 0)
             {
                 tx += Ui.Measure(suffix, spx).X + 12f;
-                Ui.TextShadow(this, new Vector2(tx, ty), "Queued: " + left, spx, new Color(0.78f, 0.92f, 1f, 0.8f));
+                Ui.TextShadow(this, new Vector2(tx, ty), queuedLabel, spx, new Color(0.78f, 0.92f, 1f, 0.8f));
             }
         }
 
