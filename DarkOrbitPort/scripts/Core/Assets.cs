@@ -480,12 +480,13 @@ namespace DarkOrbitPort.Core
 
         /// <summary>
         /// Single-pad Repair Bay assembly for maps whose RepairBay object has no
-        /// ModBay building: the ModBay.wssc octagonal deck rim (panel_128), bay
-        /// lights (light_64), Railing/grill_64 guard rail and the original
-        /// landing pad.wsgo (RepairbayFloor) placed flush in the central recess.
-        /// The station hall (Default/Catwalk), DAM2 tower and gdoor superstructure
-        /// are intentionally omitted so only the single pad assembly stands on the
-        /// canyon floor.  Local y=+0.10 is the landing pad / walking plane.
+        /// ModBay building.  The original landing pad.wsgo (landingpad.obj, crisp
+        /// RepairbayFloor texture) sits completely open and flush on a dark-green
+        /// ribbed Catwalk deck at its authored 1:1 scale; the Railing/grill_64 guard
+        /// rail, three RepairBayArm actors and corner light_64 fixtures surround its
+        /// perimeter.  The station hall (Default/Catwalk), DAM2 tower, gdoor
+        /// superstructure, raised light_64 collar and grey panel_128 rim are omitted.
+        /// Local y=+0.10 is the landing pad / walking plane.
         /// </summary>
         public const float ModBayPadPlaneY = 0.10f;
         /// <summary>Local Y of the ModBay.wssc pad sub-mesh (authored y=-10).</summary>
@@ -494,19 +495,28 @@ namespace DarkOrbitPort.Core
         // origin (8,0,2); applying it centres their ring on the pad at (0,0).
         public const float ModBayPartOffsetX = 8f;
         public const float ModBayPartOffsetZ = 2f;
-        /// <summary>Corner radius of the compact octagonal bay catwalk deck.  The
-        /// source ModBay panel_128 slab is 88x88 m with 62 m corners; this compact
-        /// deck holds the original Railing ring without covering the canyon.</summary>
-        public const float ModBayCatwalkRadius = 32f;
+        /// <summary>Corner radius of the compact octagonal Catwalk bay deck.  It
+        /// encloses the Railing ring (bounds +-23 m, corner radius 24 m) and stops
+        /// just outside it, so the pad reads as an open flush landing platform.</summary>
+        public const float ModBayCatwalkRadius = 26f;
+        /// <summary>Catwalk deck top surface: 2 cm under the pad top so the
+        /// RepairbayFloor octagon sits flush with the ribbed deck.</summary>
+        public const float ModBayDeckTopY = ModBayPadPlaneY - 0.02f;
         /// <summary>How far below the bay origin the compact catwalk deck skirt
         /// reaches (local y); the bay origin sits 20.5 m above the canyon floor.</summary>
         public const float ModBayDeckSkirtDepth = 20.5f;
+        /// <summary>Authored landingpad.wsgo top surface height (local model Y).</summary>
+        public const float ModBayLandingPadTopLocalY = 1.06879f;
+        /// <summary>Low light_64 fixtures placed on the deck corners around the pad
+        /// (24.5 m keeps each 2.4x0.7 m pod fully inside the 24.0 m deck flat edge).</summary>
+        public const int ModBayCornerLightCount = 8;
+        public const float ModBayCornerLightRadius = 24.5f;
 
         /// <summary>
-        /// Compact octagonal catwalk deck (top ring around the pad recess plus an
+        /// Compact octagonal Catwalk deck (flush top plate around the pad plus an
         /// outer skirt down to the canyon floor).  Built instead of the authored
         /// ModBay panel_128 88x88 m slab so the ice Repair Bay stays on the canyon
-        /// floor instead of hanging over the canyon like a giant dark platform.
+        /// floor and the dark-green ribbed Catwalk reads around the open pad.
         /// </summary>
         public static ArrayMesh OctagonalDeckMesh(float innerR, float outerR, float bottomY, float topY)
         {
@@ -570,33 +580,49 @@ namespace DarkOrbitPort.Core
                     Name = nodeName, Mesh = mesh, MaterialOverride = Models.SceneMat(tex, "modbay"), Position = pos,
                 });
             }
-            // Compact octagonal catwalk deck cut to the Railing footprint (top at
-            // local y=0, skirt down to the canyon floor), textured with ModBay's
-            // panel_128 material.  Top sits just under the pad plane so the scaled
-            // landing pad overlaps the inner rim cleanly.
-            var deckMesh = OctagonalDeckMesh(21.5f, ModBayCatwalkRadius, -ModBayDeckSkirtDepth, 0f);
+            // Dark-green ribbed steel Catwalk deck: top plate at y=0.08 flush with
+            // the landing pad (top y=0.10) and an octagonal skirt down to the canyon
+            // floor.  No panel_128 grey slab and no raised rim around the pad.
+            var deckMesh = OctagonalDeckMesh(16f, ModBayCatwalkRadius, -ModBayDeckSkirtDepth, 0f);
             root.AddChild(new MeshInstance3D
             {
-                Name = "Default_panel_128", Mesh = deckMesh, MaterialOverride = Models.SceneMat("panel_128", "modbay"),
-                Position = new Vector3(0f, 0.02f, 0f),
+                Name = "Deck_Catwalk", Mesh = deckMesh, MaterialOverride = Models.SceneMat("catwalk"),
+                Position = new Vector3(0f, ModBayDeckTopY, 0f),
             });
-            AddPart("Default_light_64", "buildings/modbay_Default_light_64", "light_64", new Vector3(0f, ModBayPadPlaneY + 10f, 0f));
+            // Perimeter Railing/grill_64 at the authored ModBay.wssc transform
+            // (actor ring centred with the Default block offset +8,+2; authored
+            // y -5..-2 above the pad plane).
             AddPart("Railing_grill_64", "buildings/modbay_Railing_grill_64", "grill_64",
                 new Vector3(ModBayPartOffsetX, ModBayPadPlaneY + 5f, ModBayPartOffsetZ));
+            // Corner bay lights: low additive light_64 pods on the deck rim (the
+            // original light_64 trim texture) replacing the raised central collar.
+            var lightMat = Models.SceneMat("light_64", "modbay");
+            var lightMesh = new BoxMesh { Size = new Vector3(2.4f, 0.3f, 0.7f) };
+            for (int i = 0; i < ModBayCornerLightCount; i++)
+            {
+                float deg = 22.5f + i * 45f;
+                float a = Mathf.DegToRad(deg);
+                root.AddChild(new MeshInstance3D
+                {
+                    Name = "Corner_light_64_" + i, Mesh = lightMesh, MaterialOverride = lightMat,
+                    Position = new Vector3(Mathf.Sin(a) * ModBayCornerLightRadius, ModBayDeckTopY + 0.16f, Mathf.Cos(a) * ModBayCornerLightRadius),
+                    RotationDegrees = new Vector3(0f, deg, 0f),
+                    CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
+                });
+            }
             var floorMat = Models.RepairbayFloorMat(Texture("models/RepairbayFloor"));
             floorMat.CullMode = BaseMaterial3D.CullModeEnum.Disabled;
             var padMesh = ObjMesh("buildings/landingpad");
             if (padMesh != null)
             {
-                // landingpad.wsgo top surface is y=1.06879 and its octagon corner
-                // radius is 21.59 m; scale 1.09 closes the gap to the 22.94 m panel
-                // rim (corner radius 23.53 m) with the pad top at +0.10.
-                float s = 1.09f;
+                // Original landing pad.wsgo at its authored 1:1 scale: open
+                // RepairbayFloor octagon (flat radius 18.815 m, corner radius
+                // 20.365 m), top surface flush with the Catwalk deck (+2 cm).
                 root.AddChild(new MeshInstance3D
                 {
                     Name = "Pad_RepairbayFloor", Mesh = padMesh, MaterialOverride = floorMat,
-                    Position = new Vector3(0f, ModBayPadPlaneY - 1.06879f * s, 0f),
-                    Scale = Vector3.One * s,
+                    Position = new Vector3(0f, ModBayPadPlaneY - ModBayLandingPadTopLocalY, 0f),
+                    Scale = Vector3.One,
                     CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
                 });
             }

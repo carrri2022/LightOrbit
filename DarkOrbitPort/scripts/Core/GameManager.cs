@@ -430,6 +430,13 @@ namespace DarkOrbitPort.Core
                         LoadLevel(lvl);
                         State = GameState.Playing;
                         GD.Print($"[Smoke] level {lvl} '{Level.Name}' map={Level.MapName} enemies={Enemies.Count} pickups={Pickups.Count} resources={Resources.Count} triggers={Triggers.Count} bays={Bays.Count} boss={(Boss != null ? "yes" : "no")} fog={Level.FogStart:0}-{Level.FogEnd:0} arms={_repairArms.Count}");
+                        {
+                            int evOrig = 0;
+                            foreach (var e in Enemies) if (e.UsesOriginalVisual) evOrig++;
+                            bool evOk = evOrig == Enemies.Count;
+                            GD.Print($"[Smoke] level {lvl} enemy visuals: original={evOrig}/{Enemies.Count} ok={evOk}");
+                            if (!evOk) GD.PrintErr($"[Smoke] level {lvl} enemy visuals failed");
+                        }
                         LogSectorAudit(lvl);
                         if (!modBayChecked)
                         {
@@ -1386,11 +1393,12 @@ namespace DarkOrbitPort.Core
         /// <summary>
         /// Single-pad Repair Bay assembly for a map RepairBay that has no ModBay
         /// building (Sector 1 ice.wdat: Repair Bay at 279,18,148).  Uses the
-        /// ModBay.wssc pad hardware (panel_128 deck rim, light_64 bay lights,
-        /// Railing/grill_64 guard rail, three RepairBayArm actors) plus the
-        /// original landing pad.wsgo (RepairbayFloor plate) flush in the centre.
-        /// The giant Default/Catwalk hall, DAM2 tower and gdoor superstructure are
-        /// omitted so no station assembly juts out of the snow canyon.
+        /// original landing pad.wsgo (RepairbayFloor plate) at 1:1 scale flush on a
+        /// dark-green Catwalk deck, the ModBay.wssc Railing/grill_64 guard rail,
+        /// three RepairBayArm actors and corner light_64 fixtures with warm omnis.
+        /// The giant Default/Catwalk hall, DAM2 tower, gdoor superstructure, raised
+        /// light_64 collar and grey panel_128 slab are omitted so no station assembly
+        /// juts out of the snow canyon.
         /// </summary>
         private Node3D SpawnSinglePadModBay(Vector3 bayPos, Vector3 rotDeg, string desc)
         {
@@ -1414,13 +1422,14 @@ namespace DarkOrbitPort.Core
                 LightColor = new Color(1f, 0.84f, 0.62f), LightEnergy = 0.7f,
                 OmniRange = 46f, OmniAttenuation = 1.1f, ShadowEnabled = false,
             });
-            foreach (var lp in new[] { new Vector3(-24f, 9f, -20f), new Vector3(24f, 9f, -20f) })
+            // Warm corner work lamps above the eight light_64 deck fixtures.
+            foreach (var lp in new[] { new Vector3(-14.6f, padY + 4.1f, -14.6f), new Vector3(14.6f, padY + 4.1f, -14.6f), new Vector3(-14.6f, padY + 4.1f, 14.6f), new Vector3(14.6f, padY + 4.1f, 14.6f) })
             {
                 bayNode.AddChild(new OmniLight3D
                 {
-                    Name = "BaySideLamp", Position = lp,
-                    LightColor = new Color(0.95f, 0.9f, 0.8f), LightEnergy = 0.55f,
-                    OmniRange = 52f, OmniAttenuation = 1.0f, ShadowEnabled = false,
+                    Name = "BayCornerLamp", Position = lp,
+                    LightColor = new Color(1f, 0.86f, 0.64f), LightEnergy = 0.5f,
+                    OmniRange = 30f, OmniAttenuation = 1.0f, ShadowEnabled = false,
                 });
             }
             // Original RepairBayArm actors stored in the ModBay.wssc manifest.
@@ -1547,7 +1556,11 @@ namespace DarkOrbitPort.Core
             if (IsEnemyDesc(desc, out var kind, out int tier))
             {
                 var def = Scripts.Obj(desc);
-                if (def == null) return;
+                if (def == null)
+                {
+                    GD.PrintErr("[Enemy] objects.cfg has no definition for map descriptor " + desc);
+                    return;
+                }
                 float hpMult = Level.HpScaler * Difficulty.HpScaler;
                 float dmgMult = Level.DmgScaler * Difficulty.DmgScaler;
                 float resMult = Level.ResScaler * Difficulty.ResScaler;
@@ -2513,9 +2526,10 @@ namespace DarkOrbitPort.Core
                 GD.Print($"[Smoke] ambient lift: ambient={ambE:0.000} key={keyE:0.000} ok={lightOk}");
                 if (!lightOk) GD.PrintErr("[Smoke] ambient light lift check failed");
                 // Sector 1 repair bay uses the compact ModBay pad assembly on the canyon
-                // floor: octagonal RepairbayFloor pad, compact octagonal catwalk deck,
-                // Railing/grill_64, light_64 ring, bay lights and three RepairBayArm arms.
-                // No 88 m panel_128 slab / Catwalk hall and no BaseAlpha slab or wall.
+                // floor: open 1:1 landing pad.wsgo (RepairbayFloor) flush on the dark-green
+                // ribbed Catwalk deck, Railing/grill_64, corner light_64 fixtures + warm
+                // omnis and three RepairBayArm arms.  No grey panel_128 rim/collar, no
+                // 88 m slab, no Catwalk hall, no DAM2/gdoor, no BaseAlpha slab or wall.
                 var shell = WorldRoot.GetNodeOrNull<Node3D>("ModBay");
                 var shellRoom = shell?.GetNodeOrNull<Node3D>("Scene_modbay");
                 var padMi = shellRoom?.GetNodeOrNull<MeshInstance3D>("Pad_RepairbayFloor");
@@ -2523,9 +2537,9 @@ namespace DarkOrbitPort.Core
                     pm.AlbedoTexture == Assets.Texture("models/RepairbayFloor") &&
                     pm.Transparency == BaseMaterial3D.TransparencyEnum.Disabled &&
                     pm.CullMode == BaseMaterial3D.CullModeEnum.Disabled && pm.EmissionEnergyMultiplier <= 0.2f;
-                int partCount = 0, addLights = 0, bayOmnis = 0;
-                bool hasWalls = false, hasDam2 = false, hasGdoor = false, hasPanel = false, hasRailing = false, hasLightRing = false;
-                float panelSpanX = 999f, panelSpanZ = 999f;
+                int partCount = 0, addLights = 0, bayOmnis = 0, deckParts = 0;
+                bool hasWalls = false, hasDam2 = false, hasGdoor = false, hasPanel = false, hasRailing = false, hasLightRing = false, deckCatwalk = false;
+                float deckSpanX = 0f, deckSpanZ = 0f, deckTopY = 999f, lightTopY = -999f, lightMinR = 999f;
                 if (shellRoom != null)
                 {
                     foreach (Node ch in shellRoom.GetChildren())
@@ -2536,18 +2550,26 @@ namespace DarkOrbitPort.Core
                         if (cn == "Default_Catwalk") hasWalls = true;
                         if (cn.Contains("dam2")) hasDam2 = true;
                         if (cn.Contains("gdoor")) hasGdoor = true;
-                        if (cn.Contains("panel_128"))
+                        if (cn.Contains("panel_128")) hasPanel = true;
+                        if (cn == "Deck_Catwalk")
                         {
-                            hasPanel = true;
-                            var pa = bmi.Mesh.GetAabb();
-                            panelSpanX = pa.Size.X;
-                            panelSpanZ = pa.Size.Z;
+                            deckParts++;
+                            var da = bmi.Mesh.GetAabb();
+                            deckSpanX = da.Size.X;
+                            deckSpanZ = da.Size.Z;
+                            deckTopY = bmi.Position.Y + da.End.Y;
+                            deckCatwalk = bmi.MaterialOverride is StandardMaterial3D dm &&
+                                dm.AlbedoTexture == Assets.Texture("models/catwalk") &&
+                                dm.AlbedoColor.G > dm.AlbedoColor.R && dm.AlbedoColor.G > dm.AlbedoColor.B;
                         }
                         if (cn.Contains("grill_64")) hasRailing = true;
-                        if (cn.Contains("light_64"))
+                        if (cn == "Default_light_64") hasLightRing = true;
+                        if (cn.Contains("light_64") && bmi.MaterialOverride is StandardMaterial3D blm && blm.BlendMode == BaseMaterial3D.BlendModeEnum.Add)
                         {
-                            hasLightRing = true;
-                            if (bmi.MaterialOverride is StandardMaterial3D blm && blm.BlendMode == BaseMaterial3D.BlendModeEnum.Add) addLights++;
+                            addLights++;
+                            var la = bmi.Mesh.GetAabb();
+                            lightTopY = Mathf.Max(lightTopY, bmi.Position.Y + la.End.Y);
+                            lightMinR = Mathf.Min(lightMinR, new Vector2(bmi.Position.X, bmi.Position.Z).Length());
                         }
                     }
                 }
@@ -2598,9 +2620,10 @@ namespace DarkOrbitPort.Core
                 GD.Print($"[Smoke] auto-dock flow: docked={docked} state={State} left={left} pos={Player.Pos} arms={_repairArms.Count} enter={armDock} idle1={sawIdle1} idle2={sawIdle2} exit={armExit} rest={armAfter} ok={armsOk}");
                 if (!armsOk) GD.PrintErr("[Smoke] repair arm motion check failed");
                 _dockCooldown = 0f;
-                // Alignment: Railing ring and the three arm pivots must be centred on
-                // the pad, and the scaled landing pad must close the deck inner rim.
-                float railCenterR = -1f, padFillR = 0f;
+                // Alignment: Railing ring centred on the pad, 1:1 landing pad open on
+                // the flush Catwalk deck, three arm pivots on the deck ring and only
+                // low light_64 fixtures at the deck corners (no raised centre collar).
+                float railCenterR = -1f, padFillR = 0f, padTopY = -999f, padScale = 0f;
                 if (shellRoom != null)
                 {
                     var railNode = shellRoom.GetNodeOrNull<Node3D>("Railing_grill_64");
@@ -2609,11 +2632,13 @@ namespace DarkOrbitPort.Core
                         Vector3 rc = railNode.Position + (rmn + rmx) * 0.5f;
                         railCenterR = new Vector2(rc.X, rc.Z).Length();
                     }
-                    var padNode = shellRoom.GetNodeOrNull<Node3D>("Pad_RepairbayFloor");
+                    var padNode = shellRoom.GetNodeOrNull<MeshInstance3D>("Pad_RepairbayFloor");
                     if (padNode != null && Assets.TryMeshBounds("buildings/landingpad", out var pmn, out var pmx))
                     {
                         float rawR = Mathf.Max(Mathf.Max(Mathf.Abs(pmn.X), Mathf.Abs(pmx.X)), Mathf.Max(Mathf.Abs(pmn.Z), Mathf.Abs(pmx.Z)));
+                        padScale = padNode.Scale.X;
                         padFillR = rawR * Mathf.Max(padNode.Scale.X, padNode.Scale.Z);
+                        padTopY = padNode.Position.Y + pmx.Y * padNode.Scale.Y;
                     }
                 }
                 float armRingMinR = 999f, armRingMaxR = 0f;
@@ -2623,21 +2648,115 @@ namespace DarkOrbitPort.Core
                     armRingMinR = Mathf.Min(armRingMinR, ar);
                     armRingMaxR = Mathf.Max(armRingMaxR, ar);
                 }
-                // landingpad bounds half-width 19.94 m * scale 1.09 = 21.74 m flat
-                // radius, which closes the deck's 21.5 m inner rim cleanly.
+                // Original landingpad.wsgo at scale 1.0: bounds half-width 19.94 m,
+                // open octagon (flat 18.82 m / corner 20.37 m); pad top 2 cm above the
+                // Catwalk deck (0.10 vs 0.08) = flush, with the Railing standing at
+                // radius 19.6-24 m around its perimeter.
                 bool alignOk = railCenterR >= 0f && railCenterR < 1f && _repairArms.Count == 3 &&
-                    armRingMinR > 19f && armRingMaxR < 21f && padFillR >= 21.6f;
-                GD.Print($"[Smoke] single-pad bay alignment: railCenterR={railCenterR:0.00} armRingR={armRingMinR:0.00}-{armRingMaxR:0.00} padFlatR={padFillR:0.00} ok={alignOk}");
+                    armRingMinR > 19f && armRingMaxR < 21f && padFillR >= 19.8f && padFillR <= 20.1f &&
+                    Mathf.Abs(padScale - 1f) < 0.01f && Mathf.Abs(padTopY - Assets.ModBayPadPlaneY) <= 0.03f &&
+                    deckCatwalk && Mathf.Abs(deckTopY - (padTopY - 0.02f)) <= 0.03f;
+                GD.Print($"[Smoke] single-pad bay alignment: railCenterR={railCenterR:0.00} armRingR={armRingMinR:0.00}-{armRingMaxR:0.00} padFlatR={padFillR:0.00} padScale={padScale:0.00} padTopY={padTopY:0.00} deckTopY={deckTopY:0.00} ok={alignOk}");
                 if (!alignOk) GD.PrintErr("[Smoke] single-pad bay alignment check failed");
-                bool compactDeckOk = hasPanel && panelSpanX >= 45f && panelSpanX <= 66f && panelSpanZ >= 45f && panelSpanZ <= 66f;
+                bool compactDeckOk = deckParts == 1 && !hasPanel && deckCatwalk &&
+                    deckSpanX >= 45f && deckSpanX <= 66f && deckSpanZ >= 45f && deckSpanZ <= 66f;
+                bool cornerLightsOk = addLights == Assets.ModBayCornerLightCount && !hasLightRing &&
+                    lightTopY <= padTopY + 0.5f && lightMinR >= 24f;
                 bool singlePad = !hasWalls && !hasDam2 && !hasGdoor && !roofCanopy;
-                bool shellOk = shell != null && partCount >= 4 && singlePad && compactDeckOk &&
-                    hasRailing && hasLightRing && addLights > 0 && bayOmnis > 0 && padTex && iceScenePad &&
+                bool shellOk = shell != null && partCount >= 10 && singlePad && compactDeckOk && cornerLightsOk &&
+                    hasRailing && bayOmnis > 0 && padTex && iceScenePad &&
                     overlaySkipped && elevOk && alignOk && _repairArms.Count == 3 && bayY > 0f &&
                     roomHiddenDocked && roomHiddenPlaying;
-                GD.Print($"[Smoke] sector1 bay shell: shell={shell != null} singlePad={singlePad} parts={partCount} walls={hasWalls} dam2={hasDam2} gdoor={hasGdoor} panel={hasPanel} panelSpan={panelSpanX:0.0}x{panelSpanZ:0.0} compactDeck={compactDeckOk} railing={hasRailing} lightRing={hasLightRing} additiveLights={addLights} omnis={bayOmnis} arms={_repairArms.Count} repairbayFloor={padTex} roof={roofCanopy} scenePad={iceScenePad} overlaySkipped={overlaySkipped} spawnRoomHiddenDocked={roomHiddenDocked} spawnRoomHiddenPlaying={roomHiddenPlaying} padPlaneY={padPlaneY:0.00} dockY={dockY:0.00} groundY={groundY:0.00} elevationOk={elevOk} alignOk={alignOk} ok={shellOk}");
+                GD.Print($"[Smoke] sector1 bay shell: shell={shell != null} singlePad={singlePad} parts={partCount} walls={hasWalls} dam2={hasDam2} gdoor={hasGdoor} panel={hasPanel} deckCatwalk={deckCatwalk} deckSpan={deckSpanX:0.0}x{deckSpanZ:0.0} compactDeck={compactDeckOk} railing={hasRailing} lightRing={hasLightRing} cornerLights={addLights} cornerMinR={lightMinR:0.0} lightTopY={lightTopY:0.00} omnis={bayOmnis} arms={_repairArms.Count} repairbayFloor={padTex} roof={roofCanopy} scenePad={iceScenePad} overlaySkipped={overlaySkipped} spawnRoomHiddenDocked={roomHiddenDocked} spawnRoomHiddenPlaying={roomHiddenPlaying} padPlaneY={padPlaneY:0.00} dockY={dockY:0.00} groundY={groundY:0.00} elevationOk={elevOk} alignOk={alignOk} ok={shellOk}");
                 if (!shellOk) GD.PrintErr("[Smoke] sector1 compact ModBay bay check failed");
                 }
+            }
+            // Enemy visual audit: every objects.cfg enemy descriptor must load its exact
+            // original .wsad mesh (EFighter/EHider/EBonker/ETurret) and skin, and only
+            // fighter variants may use the EFighter (Bloodwasp) mesh.
+            {
+                int visOk = 0, visTotal = 0;
+                var visNotes = new List<string>();
+                foreach (var v in EnemyAI.OriginalVisuals)
+                {
+                    visTotal++;
+                    var od = Scripts.Obj(v.Def);
+                    string cfgModel = od?.Model ?? "";
+                    bool wsadOk = cfgModel.EndsWith("/" + v.Wsad, StringComparison.OrdinalIgnoreCase);
+                    bool texOk = Assets.Texture(v.Skin) != null;
+                    bool meshOk = Assets.HasModel(v.Mesh);
+                    bool familyOk = v.Mesh != "enemies/efighter" || v.Def.StartsWith("IFighter", StringComparison.Ordinal) || v.Def == "superfighter" || v.Def == "Fighterfusion";
+                    if (wsadOk && texOk && meshOk && familyOk) visOk++;
+                    else if (visNotes.Count < 6) visNotes.Add($"{v.Def}:wsad={wsadOk},tex={texOk},mesh={meshOk},fam={familyOk}");
+                }
+                int spawned = Enemies.Count, origSpawned = 0;
+                foreach (var e in Enemies) if (e.UsesOriginalVisual) origSpawned++;
+                bool enemyVisOk = visOk == visTotal && origSpawned == spawned;
+                GD.Print($"[Smoke] enemy visual audit: catalog={visOk}/{visTotal} sector1Spawned={origSpawned}/{spawned} bad=[{string.Join(" ", visNotes)}] ok={enemyVisOk}");
+                if (!enemyVisOk) GD.PrintErr("[Smoke] enemy visual catalog check failed");
+            }
+            // Map/minimap 1:1 orientation audit:
+            //  - TMAPDEF.formPatch/texturePatch: terrain cells run row=+Z, tile U=+X and
+            //    tile V=0 (image top) = +Z.  Verify the live terrain mesh: each quad has
+            //    east = +X with larger U and south (+Z) with smaller V.
+            //  - hud.exposeMapArea: px = X/(MAPWIDTH*TILESIZE)*149 (right),
+            //    py = (1 - Z/(MAPWIDTH*TILESIZE))*106 (+Z up), 149x106 original art.
+            //  - Sector briefing: original 640x480 load art with the baked preview at
+            //    (500,322,92,66).
+            {
+                bool mmOk = true;
+                var mmNotes = new List<string>();
+                MeshInstance3D FindTerrainMesh(Node root)
+                {
+                    foreach (Node c in root.GetChildren())
+                    {
+                        if (c is MeshInstance3D m && m.Name.ToString().StartsWith("Terrain_", StringComparison.Ordinal)) return m;
+                        var r = FindTerrainMesh(c);
+                        if (r != null) return r;
+                    }
+                    return null;
+                }
+                int quads = 0, quadsOk = 0;
+                MeshInstance3D tm = FindTerrainMesh(WorldRoot);
+                if (tm?.Mesh != null && tm.Mesh.GetSurfaceCount() > 0)
+                {
+                    var arr = tm.Mesh.SurfaceGetArrays(0);
+                    var vv = arr[(int)Mesh.ArrayType.Vertex].AsVector3Array();
+                    var uv = arr[(int)Mesh.ArrayType.TexUV].AsVector2Array();
+                    int nq = Mathf.Min(vv.Length, uv.Length) / 4;
+                    int stride = Mathf.Max(1, nq / 600);
+                    for (int q = 0; q < nq; q += stride)
+                    {
+                        int i = q * 4;
+                        bool eastOk = vv[i + 1].X > vv[i].X && uv[i + 1].X > uv[i].X;
+                        bool southOk = vv[i + 2].Z > vv[i].Z && uv[i + 2].Y < uv[i].Y;
+                        if (eastOk && southOk) quadsOk++;
+                        quads++;
+                    }
+                }
+                bool uvOrientOk = quads >= 100 && quadsOk == quads;
+                float mapSize = Map.MapWidth * Map.TileSize;
+                bool square = Map.MapWidth == Map.MapHeight &&
+                    Mathf.Abs(Map.WorldWidth - mapSize) < 0.01f && Mathf.Abs(Map.WorldHeight - mapSize) < 0.01f;
+                int lowPx = Mathf.RoundToInt(0.10f * 149f), lowPy = Mathf.RoundToInt((1f - 0.10f) * 106f);
+                int highPx = Mathf.RoundToInt(0.90f * 149f), highPy = Mathf.RoundToInt((1f - 0.90f) * 106f);
+                bool projOk = lowPx < highPx && lowPy > highPy; // +X right, +Z up
+                if (!uvOrientOk || !square || !projOk) mmOk = false;
+                mmNotes.Add($"terrainUVtopZ={quadsOk}/{quads},square={square},world2mm(Xright,Zup)={projOk}");
+                for (int i = 0; i < Scripts.Levels.Count; i++)
+                {
+                    var ld = Scripts.Levels[i];
+                    string mn = ld.MapName;
+                    string artName = i == 0 ? "1to1" : i == 1 ? "1to2" : i == 2 ? "2to3" : i == 3 ? "2to4" : "2to5";
+                    var mmTex = Assets.Texture("maps/" + mn + "_mm");
+                    var artTex = Assets.Texture("art/load/" + artName);
+                    bool mmTexOk = mmTex != null && mmTex.GetWidth() == 149 && mmTex.GetHeight() == 106;
+                    bool artOk = artTex != null && artTex.GetWidth() == 640 && artTex.GetHeight() == 480 && 500 + 92 <= 640 && 322 + 66 <= 480;
+                    if (!mmTexOk || !artOk) mmOk = false;
+                    mmNotes.Add($"{mn}:mm={(mmTexOk ? "149x106" : "bad")},art={(artOk ? artName + ":640x480@500,322,92,66" : "bad")}");
+                }
+                GD.Print($"[Smoke] map/minimap orientation audit: {string.Join(" ", mmNotes)} ok={mmOk}");
+                if (!mmOk) GD.PrintErr("[Smoke] map/minimap orientation check failed");
             }
             bool meshesOk = Assets.HasModel("enemies/efighter") && Assets.HasModel("enemies/ehider") &&
                 Assets.HasModel("enemies/ebonker") && Assets.HasModel("enemies/eturret") &&

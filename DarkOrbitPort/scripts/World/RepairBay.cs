@@ -80,9 +80,9 @@ namespace DarkOrbitPort.World
                     Vector3 target = new Vector3(padPlane.X, padPlane.Y - 1.06879f, padPlane.Z);
                     padLocal = Node.ToLocal(target);
                     padRotDeg = new Vector3(0f, bestMb.Rotation.Y - Src.Rotation.Y, 0f);
-                    // The ModBay scene already owns the octagonal pad (now textured with
-                    // RepairbayFloor) inside its light_64 trim and Railing ring.  Do not
-                    // cover it with the larger 40-unit landing pad overlay.
+                    // The nearby ModBay station shell (ModBay.wssc hall on the later
+                    // sectors) already owns its repair bay pad plane.  Do not cover it
+                    // with the separate landing pad overlay.
                     UsesScenePad = true;
                 }
             }

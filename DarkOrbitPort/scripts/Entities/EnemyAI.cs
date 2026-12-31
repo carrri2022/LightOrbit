@@ -37,6 +37,8 @@ namespace DarkOrbitPort.Entities
         public ItemDef Weapon;
         public int Tier = 1;
         public bool IsBossVariant;
+        /// <summary>True when the enemy loaded its exact original objects.cfg .wsad mesh + skin.</summary>
+        public bool UsesOriginalVisual;
         public float DmgMult = 1f;
         public float DropResources;
         public int KillCategory; // 0 fighter, 1 bonker, 2 hider, 3 turret
@@ -334,41 +336,66 @@ namespace DarkOrbitPort.Entities
             ApplyTransform(0f);
         }
 
-        private string SkinFor(string defName, EnemyKind kind)
+        /// <summary>
+        /// One enemy descriptor's original 2001 visual, audited from objects.cfg
+        /// (Model = .wsad) and the ActorDef inside that .wsad (wsgo mesh + wsbm skin).
+        /// </summary>
+        public sealed class EnemyVisualInfo
+        {
+            public readonly string Def, Wsad, Mesh, Skin;
+            public EnemyVisualInfo(string def, string wsad, string mesh, string skin)
+            {
+                Def = def; Wsad = wsad; Mesh = mesh; Skin = skin;
+            }
+        }
+
+        /// <summary>
+        /// Exact enemy variant catalog for all 5 sectors:
+        ///   EFighter.wsgo  : Icefighter/2/3/4.wsad (pink/yellow/purp/white)
+        ///   EHider.wsgo    : Icehider/2/3/4/5.wsad (64/green/red/trans/stripe)
+        ///   EBonker.wsgo   : Icebonker/2/3/4.wsad + Icesleeper.wsad (blue/banded/red/yellow)
+        ///   ETurret.wsgo   : Iceturret/2/3/4.wsad (64/green/red/trans)
+        /// </summary>
+        public static readonly EnemyVisualInfo[] OriginalVisuals =
+        {
+            new EnemyVisualInfo("IFighter", "Icefighter.wsad", "enemies/efighter", "models/EFighter_pink"),
+            new EnemyVisualInfo("IFighter2", "Icefighter2.wsad", "enemies/efighter", "models/EFighter_yellow"),
+            new EnemyVisualInfo("IFighter3", "Icefighter3.wsad", "enemies/efighter", "models/EFighter_purp"),
+            new EnemyVisualInfo("Fighterfusion", "Icefighter3.wsad", "enemies/efighter", "models/EFighter_purp"),
+            new EnemyVisualInfo("IFighter4", "Icefighter4.wsad", "enemies/efighter", "models/EFighter_white"),
+            new EnemyVisualInfo("superfighter", "Icefighter4.wsad", "enemies/efighter", "models/EFighter_white"),
+            new EnemyVisualInfo("IHider", "Icehider.wsad", "enemies/ehider", "models/EHider_64"),
+            new EnemyVisualInfo("IHider2", "Icehider2.wsad", "enemies/ehider", "models/EHider_green"),
+            new EnemyVisualInfo("IHiderb", "Icehider2.wsad", "enemies/ehider", "models/EHider_green"),
+            new EnemyVisualInfo("IHider3", "Icehider3.wsad", "enemies/ehider", "models/EHider_red"),
+            new EnemyVisualInfo("IHider4", "Icehider4.wsad", "enemies/ehider", "models/EHider_trans"),
+            new EnemyVisualInfo("L3HiderBoss", "Icehider5.wsad", "enemies/ehider", "models/EHider_stripe"),
+            new EnemyVisualInfo("IBonker", "Icebonker.wsad", "enemies/ebonker", "models/EBonker_blue"),
+            new EnemyVisualInfo("IBonker2", "Icebonker2.wsad", "enemies/ebonker", "models/EBonker_banded"),
+            new EnemyVisualInfo("IBonker3", "Icebonker3.wsad", "enemies/ebonker", "models/EBonker_red"),
+            new EnemyVisualInfo("IBonker4", "Icebonker4.wsad", "enemies/ebonker", "models/EBonker_yellow"),
+            new EnemyVisualInfo("L4BonkerBoss", "Icebonker4.wsad", "enemies/ebonker", "models/EBonker_yellow"),
+            new EnemyVisualInfo("MiniBonker", "Icesleeper.wsad", "enemies/ebonker", "models/EBonker_yellow"),
+            new EnemyVisualInfo("ISleeper", "Icesleeper.wsad", "enemies/ebonker", "models/EBonker_yellow"),
+            new EnemyVisualInfo("ITurret", "Iceturret.wsad", "enemies/eturret", "models/ETurret_64"),
+            new EnemyVisualInfo("ITurret2", "Iceturret2.wsad", "enemies/eturret", "models/ETurret_green"),
+            new EnemyVisualInfo("ITurret3", "Iceturret3.wsad", "enemies/eturret", "models/ETurret_red"),
+            new EnemyVisualInfo("ITurret4", "Iceturret4.wsad", "enemies/eturret", "models/ETurret_trans"),
+        };
+
+        public static bool TryOriginalVisual(string defName, out string meshRel, out string skinRel)
         {
             string n = defName ?? "";
-            switch (n)
+            foreach (var v in OriginalVisuals)
             {
-                case "IFighter": return "models/EFighter_pink";
-                case "IFighter2": return "models/EFighter_yellow";
-                case "IFighter3":
-                case "Fighterfusion": return "models/EFighter_purp";
-                case "IFighter4":
-                case "superfighter": return "models/EFighter_white";
-                case "IHider": return "models/EHider_64";
-                case "IHiderb":
-                case "IHider2": return "models/EHider_green";
-                case "IHider3": return "models/EHider_red";
-                case "IHider4": return "models/EHider_trans";
-                case "L3HiderBoss": return "models/EHider_stripe";
-                case "IBonker": return "models/EBonker_blue";
-                case "IBonker2": return "models/EBonker_banded";
-                case "IBonker3": return "models/EBonker_red";
-                case "IBonker4":
-                case "L4BonkerBoss":
-                case "MiniBonker": return "models/EBonker_yellow";
-                case "ITurret": return "models/ETurret_64";
-                case "ITurret2": return "models/ETurret_green";
-                case "ITurret3": return "models/ETurret_red";
-                case "ITurret4": return "models/ETurret_trans";
+                if (!string.Equals(v.Def, n, StringComparison.Ordinal)) continue;
+                meshRel = v.Mesh;
+                skinRel = v.Skin;
+                return true;
             }
-            return kind switch
-            {
-                EnemyKind.Fighter => "models/EFighter_pink",
-                EnemyKind.Bonker => "models/EBonker_blue",
-                EnemyKind.Hider => "models/EHider_64",
-                _ => "models/ETurret_64",
-            };
+            meshRel = null;
+            skinRel = null;
+            return false;
         }
 
         private void BuildVisual(GameManager gm)
@@ -377,9 +404,29 @@ namespace DarkOrbitPort.Entities
             AddChild(_vis);
             float s = Radius / 4f;
 
-            // Exact original skin for each enemy descriptor, from the ActorDef of the .wsad named
-            // as its Model in objects.cfg (e.g. IFighter -> Icefighter.wsad -> EFighter_pink).
-            string skinRel = SkinFor(Def != null ? Def.Name : Desc, Kind);
+            // Exact original mesh + skin for each enemy descriptor, from the ActorDef of
+            // the .wsad named as its Model in objects.cfg (e.g. IFighter -> Icefighter.wsad
+            // -> EFighter.wsgo + pink.wsbm).  No variant falls back to the Bloodwasp model
+            // unless its own catalog entry resolves to EFighter.wsgo.
+            string key = Def != null ? Def.Name : Desc;
+            bool catalogHit = TryOriginalVisual(key, out string origMeshName, out string skinRel);
+            if (!catalogHit)
+            {
+                skinRel = Kind switch
+                {
+                    EnemyKind.Fighter => "models/EFighter_pink",
+                    EnemyKind.Bonker => "models/EBonker_blue",
+                    EnemyKind.Hider => "models/EHider_64",
+                    _ => "models/ETurret_64",
+                };
+                origMeshName = Kind switch
+                {
+                    EnemyKind.Fighter => "enemies/efighter",
+                    EnemyKind.Bonker => "enemies/ebonker",
+                    EnemyKind.Hider => "enemies/ehider",
+                    _ => "enemies/eturret",
+                };
+            }
             Texture2D skin = Assets.Texture(skinRel);
             var mBody = Models.EnemyMat(skin, Colors.White);
             var mDark = Models.Mat(skin, new Color(0.35f, 0.3f, 0.35f), 0.7f);
@@ -388,16 +435,10 @@ namespace DarkOrbitPort.Entities
 
             // Original VIPM enemy geometry decoded from models/enemies/resources/*.wsgo
             // (EFighter/EHider/EBonker/ETurret, same meshes the original .wsad actors use).
-            string origMeshName = Kind switch
-            {
-                EnemyKind.Fighter => "enemies/efighter",
-                EnemyKind.Bonker => "enemies/ebonker",
-                EnemyKind.Hider => "enemies/ehider",
-                _ => "enemies/eturret",
-            };
             var origMesh = Assets.ObjMesh(origMeshName);
             if (origMesh != null)
             {
+                UsesOriginalVisual = catalogHit && skin != null;
                 // Original 2001 skin, unlit by any override, with only scene lights on it.
                 var mat = Models.EnemyMat(skin, Colors.White);
                 // Original WSAD enemy models face -Z in raw model space; rotate 180

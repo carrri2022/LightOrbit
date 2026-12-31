@@ -237,7 +237,6 @@ namespace DarkOrbitPort.UI
                 DrawBriefing();
                 DrawNotifications(s);
                 if (p.IsDead) DrawDeathOverlay(s);
-                DrawReticle(mouse);
             }
             if (drawCursor) Ui.CursorAt(this, mouse, k);
         }
@@ -656,30 +655,6 @@ namespace DarkOrbitPort.UI
             DrawRect(new Rect2(r.Position.X + 4f, r.Position.Y + 6.5f, r.Size.X - 8f, 14f), new Color(0.55f, 0.08f, 0.06f, 0.30f), true);
             HudText(new Vector2(r.Position.X, r.Position.Y + ph * 0.5f + px * 0.36f), msg, px,
                 new Color(1f, 0.92f, 0.88f), HorizontalAlignment.Center, pw);
-        }
-
-        private void DrawReticle(Vector2 mouse)
-        {
-            var p = Gm.Player;
-            bool onEnemy = false;
-            foreach (var e in Gm.Enemies)
-            {
-                if (!e.Targetable) continue;
-                float dx = Gm.MouseWorld.X - e.Pos.X, dz = Gm.MouseWorld.Z - e.Pos.Z;
-                if (dx * dx + dz * dz < (e.Radius + 6f) * (e.Radius + 6f)) { onEnemy = true; break; }
-            }
-            float k = K;
-            var ret = Assets.Texture("art/hud/reticle");
-            Color tint = onEnemy ? new Color(1f, 0.35f, 0.3f) : new Color(1f, 1f, 1f, 0.92f);
-            if (ret != null)
-            {
-                float size = 15f * k;
-                DrawTextureRect(ret, new Rect2(mouse.X - size * 0.5f, mouse.Y - size * 0.5f, size, size), false, tint);
-            }
-            else
-            {
-                DrawArc(mouse, 12f, 0f, Mathf.Tau, 24, tint, 2f);
-            }
         }
 
         /// <summary>Clean modern prompt shown on the loading / sector briefing screen.</summary>
