@@ -43,6 +43,33 @@ DEFAULT_ZIP = os.path.join(ROOT, "Wildtangent_Dark_Orbit_1.0_Setup.zip")
 DEFAULT_OUT = os.path.join(ROOT, "DarkOrbitPort", "assets")
 
 TEXTURE_EXT = {".png", ".jpg", ".jpeg", ".bmp", ".gif"}
+
+# Original texture names whose on-disk casing is mixed case
+# (assets/textures/models/paintB3.jpg, Catwalk.jpg, WallX.jpg).  Exporting with
+# this exact casing keeps manifests/tools in sync with the files on disk so
+# Godot emits no case-mismatch warnings and Linux case-sensitive loads succeed.
+CANONICAL_TEXTURE_CASE = {
+    "paintb3.jpg": "paintB3.jpg",
+    "catwalk.jpg": "Catwalk.jpg",
+    "wallx.jpg": "WallX.jpg",
+}
+
+
+def canonical_texture_rel(rel: str) -> str:
+    """Normalise the basename casing of known mixed-case textures (case-insensitive,
+    with or without the file extension)."""
+    d, b = os.path.split(rel.replace("\\", "/"))
+    low = b.lower()
+    cb = CANONICAL_TEXTURE_CASE.get(low)
+    if cb is None:
+        stem, ext = os.path.splitext(low)
+        for k, v in CANONICAL_TEXTURE_CASE.items():
+            if k.rsplit(".", 1)[0] == stem:
+                cb = v.rsplit(".", 1)[0] + os.path.splitext(b)[1]
+                break
+    if cb:
+        b = cb
+    return (d + "/" + b) if d else b
 SKIP_DIRS = ("low/",)
 
 
@@ -311,6 +338,7 @@ def convert(rel: str, raw: bytes, out_dir: str, stats: Dict[str, int], models_ma
     base, ext = os.path.splitext(rel)
 
     if ext.lower() in TEXTURE_EXT:
+        rel = canonical_texture_rel(rel)
         dst = os.path.join(out_dir, "textures", rel)
         os.makedirs(os.path.dirname(dst), exist_ok=True)
         if ext.lower() in (".png", ".jpg", ".jpeg"):
@@ -327,7 +355,7 @@ def convert(rel: str, raw: bytes, out_dir: str, stats: Dict[str, int], models_ma
             return
         for _name, payload in members:
             if ext.lower() == ".wjp":
-                outname = base + ".jpg"
+                outname = canonical_texture_rel(base + ".jpg")
                 if payload[:8] == b"\x89PNG\r\n\x1a\n":
                     save_image_bytes(payload, os.path.join(out_dir, "textures", base), stats)
                 else:
@@ -337,7 +365,7 @@ def convert(rel: str, raw: bytes, out_dir: str, stats: Dict[str, int], models_ma
                         fh.write(payload)
                     stats["textures"] += 1
             elif ext.lower() == ".wpg":
-                save_image_bytes(payload, os.path.join(out_dir, "textures", base), stats)
+                save_image_bytes(payload, os.path.join(out_dir, "textures", canonical_texture_rel(base)), stats)
             elif ext.lower() in (".wwv", ".wswv"):
                 if payload[:4] == b"RIFF":
                     decoded = decode_ms_adpcm_wav(payload) or decode_ima_adpcm_wav(payload)
@@ -702,6 +730,7 @@ def apply_color_keys(out_dir: str, stats: Dict[str, int]) -> None:
 
 
 def _find_texture(tex_dir: str, rel_noext: str) -> Optional[str]:
+    rel_noext = canonical_texture_rel(rel_noext)
     for ext in (".jpg", ".png"):
         p = os.path.join(tex_dir, rel_noext + ext)
         if os.path.exists(p):

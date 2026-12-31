@@ -23,7 +23,20 @@ namespace DarkOrbitPort.Terrain
         public static Node3D Build(MapData map)
         {
             var root = new Node3D { Name = "Terrain" };
-            if (!BuildBaked(map, root))
+            // Lifted building complexes (BaseAlpha on ice.wdat) sit above the original
+            // terrain under their footprint; cut those cells out of the rendered snow
+            // mesh so no snow bowl or hillside pokes through the raised station deck,
+            // reactor pits or cyan doorway terrace.
+            var cuts = new List<Rect2>();
+            void AddCut(MapObject o)
+            {
+                if (o != null && map.BaseAlphaLifted(o) &&
+                    MapData.BaseAlphaFootprint(o, out float x0, out float x1, out float z0, out float z1))
+                    cuts.Add(new Rect2(x0, z0, x1 - x0, z1 - z0));
+            }
+            foreach (var o in map.GlobalObjects) AddCut(o);
+            foreach (var o in map.Objects) AddCut(o);
+            if (!BuildBaked(map, root, cuts))
             {
                 // Fallback for maps without baked tiles: the original hub hides every terrain
                 // patch (its station is the Hub.wssc scene), so draw a flat station floor.
@@ -39,7 +52,7 @@ namespace DarkOrbitPort.Terrain
             public int Fx, Fz, Sheet, Slot;
         }
 
-        private static bool BuildBaked(MapData map, Node3D root)
+        private static bool BuildBaked(MapData map, Node3D root, List<Rect2> cuts = null)
         {
             string key = string.IsNullOrEmpty(map.SourceName) ? map.MapName.ToLowerInvariant() : map.SourceName;
             string path = "res://assets/data/maps/terrain_" + key + ".json";
@@ -65,6 +78,18 @@ namespace DarkOrbitPort.Terrain
                 {
                     int code = (int)cellsVar[fx + fz * tw].AsDouble();
                     if (code < 0) continue;
+                    if (cuts != null && cuts.Count > 0)
+                    {
+                        float cx0 = fx * map.FaceWidth, cx1 = cx0 + map.FaceWidth;
+                        float cz0 = fz * map.FaceWidth, cz1 = cz0 + map.FaceWidth;
+                        bool cut = false;
+                        for (int ci = 0; ci < cuts.Count && !cut; ci++)
+                        {
+                            var r = cuts[ci];
+                            if (cx1 > r.Position.X && cx0 < r.End.X && cz1 > r.Position.Y && cz0 < r.End.Y) cut = true;
+                        }
+                        if (cut) continue;
+                    }
                     int sheet = code / AtlasTiles;
                     if (sheet < 0 || sheet >= sheets) continue;
                     cells[sheet].Add(new CellInfo { Fx = fx, Fz = fz, Sheet = sheet, Slot = code % AtlasTiles });

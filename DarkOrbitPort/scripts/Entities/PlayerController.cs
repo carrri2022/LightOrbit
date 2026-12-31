@@ -614,9 +614,11 @@ namespace DarkOrbitPort.Entities
             }
             if (MathF.Abs(strafeIn) > 0.001f)
             {
-                // Camera sits behind the ship facing +Z at heading 0, so screen right is -X.
+                // Original camControl left-handed view (screen right = up x forward, so
+                // +X/up the map is on the right at heading 0): strafe right = +X at
+                // heading 0, the same vector as original player.java strafe(1).
                 float r = Mathf.DegToRad(Heading);
-                Vector3 right = new Vector3(-Mathf.Cos(r), 0f, Mathf.Sin(r));
+                Vector3 right = new Vector3(Mathf.Cos(r), 0f, -Mathf.Sin(r));
                 // player.java strafe(): velVector += strafeVec * e_strafeVel * massAdjust * tick
                 // (keyboard strafe is not scaled by any controller sensitivity/curve).
                 // ThrustScale makes the sideways impulse match the forward glide.

@@ -141,6 +141,73 @@ namespace DarkOrbitPort.Terrain
             return best;
         }
 
+        /// <summary>Highest ice.wdat terrain elevation in an XZ rectangle, sampled with
+        /// GetHeight (hidden terrain patches return -9999 and are ignored).</summary>
+        public float MaxTerrainInRect(float x0, float x1, float z0, float z1, float step = 1f)
+        {
+            if (x1 < x0) { float t = x0; x0 = x1; x1 = t; }
+            if (z1 < z0) { float t = z0; z0 = z1; z1 = t; }
+            if (step <= 0f) step = 1.5f;
+            float best = -9999f;
+            for (float z = z0; z <= z1 + 0.001f; z += step)
+            {
+                float zz = Mathf.Min(z, z1);
+                for (float x = x0; x <= x1 + 0.001f; x += step)
+                {
+                    float h = GetHeight(Mathf.Min(x, x1), zz);
+                    if (h > best) best = h;
+                }
+            }
+            return best;
+        }
+
+        /// <summary>World XZ footprint (x0,x1,z0,z1) of the BaseAlpha station's 13 interior parts.</summary>
+        public static bool BaseAlphaFootprint(MapObject o, out float x0, out float x1, out float z0, out float z1)
+        {
+            x0 = x1 = z0 = z1 = 0f;
+            if (o == null || o.Desc != "BaseAlpha") return false;
+            x0 = o.Position.X + Core.Assets.BaseAlphaFootprintMinX;
+            x1 = o.Position.X + Core.Assets.BaseAlphaFootprintMaxX;
+            z0 = o.Position.Z + Core.Assets.BaseAlphaFootprintMinZ;
+            z1 = o.Position.Z + Core.Assets.BaseAlphaFootprintMaxZ;
+            return true;
+        }
+
+        /// <summary>True when the BaseAlpha station is lifted above its authored map Y
+        /// (the rendered snow mesh must then cut out its footprint so no snow pokes
+        /// through the raised deck, reactor pits or doorway terrace).</summary>
+        public bool BaseAlphaLifted(MapObject o)
+            => o != null && o.Desc == "BaseAlpha" && BaseAlphaLiftY(o) > o.Position.Y + 1f;
+
+        /// <summary>Lifted world Y for the BaseAlpha scene origin (TMAPOBJECT position
+        /// plus the terrain clearance lift).  Samples the maximum ice.wdat elevation
+        /// beneath the station footprint (TMAPOBJECT/scape height queries) and raises the
+        /// station until its deck (local +6), reactor pit grates (local -11) and cyan
+        /// doorway terrace (local -14) all clear that terrain.</summary>
+        public float BaseAlphaLiftY(MapObject o)
+        {
+            if (o == null) return 0f;
+            if (o.Desc != "BaseAlpha") return o.Position.Y;
+            float floor = o.Position.Y + Core.Assets.BaseAlphaFloorLocalY;
+            float c = Core.Assets.BaseAlphaClearance;
+            if (BaseAlphaFootprint(o, out float x0, out float x1, out float z0, out float z1))
+            {
+                float footprintMax = MaxTerrainInRect(x0, x1, z0, z1);
+                if (footprintMax > -9000f) floor = MathF.Max(floor, footprintMax + c);
+            }
+            float reactorMax = MaxTerrainInRect(
+                o.Position.X + Core.Assets.BaseAlphaReactorMinX, o.Position.X + Core.Assets.BaseAlphaReactorMaxX,
+                o.Position.Z + Core.Assets.BaseAlphaReactorMinZ, o.Position.Z + Core.Assets.BaseAlphaReactorMaxZ);
+            if (reactorMax > -9000f)
+                floor = MathF.Max(floor, reactorMax + c + (Core.Assets.BaseAlphaFloorLocalY - Core.Assets.BaseAlphaReactorTopLocalY));
+            float doorwayMax = MaxTerrainInRect(
+                o.Position.X + Core.Assets.BaseAlphaDoorwayMinX, o.Position.X + Core.Assets.BaseAlphaDoorwayMaxX,
+                o.Position.Z + Core.Assets.BaseAlphaDoorwayMinZ, o.Position.Z + Core.Assets.BaseAlphaDoorwayMaxZ);
+            if (doorwayMax > -9000f)
+                floor = MathF.Max(floor, doorwayMax + c + (Core.Assets.BaseAlphaFloorLocalY - Core.Assets.BaseAlphaDoorwayTopLocalY));
+            return floor - Core.Assets.BaseAlphaFloorLocalY;
+        }
+
         /// <summary>
         /// Raises a map object only when terrain inside its own footprint would cover
         /// the authored local floor/pad.  Objects that already sit high enough keep

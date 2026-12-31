@@ -145,7 +145,7 @@ namespace DarkOrbitPort.World
             parent.AddChild(root);
             var grillMat = Models.SceneMat("grill_64", "modtransporter");
             var postMat = Models.SceneMat("dam2", "modtransporter");
-            var capMat = Models.Mat(Assets.Texture("models/paintb3"), new Color(1f, 0.76f, 0.18f), 0.50f, false, false, true);
+            var capMat = Models.Mat(Assets.Texture("models/paintB3"), new Color(1f, 0.76f, 0.18f), 0.50f, false, false, true);
             capMat.Metallic = 0.25f;
             capMat.EmissionEnabled = true;
             capMat.Emission = new Color(1f, 0.58f, 0.10f);

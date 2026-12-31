@@ -62,7 +62,10 @@ namespace DarkOrbitPort.Core
             m.Metallic = 0.15f;
             if (unshaded) m.ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded;
             if (transparent) m.Transparency = BaseMaterial3D.TransparencyEnum.Alpha;
-            if (twoSided) m.CullMode = BaseMaterial3D.CullModeEnum.Disabled;
+            // Everything renders two-sided: the 3D camera uses the original left-handed
+            // camControl basis (mirrored X axis, see GameManager.ApplyCameraOrbit), which
+            // flips triangle winding, and WildTangent building/door meshes are single-sided.
+            m.CullMode = BaseMaterial3D.CullModeEnum.Disabled;
             if (billboard) m.BillboardMode = BaseMaterial3D.BillboardModeEnum.Enabled;
             if (noDepth) m.NoDepthTest = true;
             if (emission.HasValue)
@@ -137,9 +140,14 @@ namespace DarkOrbitPort.Core
             }
             if (low == "light_64" || low == "lightb_64" || low == "lightg_64" || low == "lightr_64")
             {
-                var m = Mat(tex, Colors.White, 0.3f, true, true, true, false, false, new Color(1f, 0.95f, 0.82f));
+                // Soft additive light pods.  The old 2.0x white emission clipped the
+                // light_64 fixture texture into harsh solid white blocks; keep the
+                // original texture as a dim emission map so the pods read as warm lights.
+                var m = Mat(tex, new Color(1f, 0.93f, 0.78f, 0.55f), 0.35f, true, true, true, false, false, new Color(0.55f, 0.50f, 0.38f));
                 m.BlendMode = BaseMaterial3D.BlendModeEnum.Add;
-                m.EmissionEnergyMultiplier = 2.0f;
+                m.EmissionTexture = tex;
+                m.Emission = Colors.White;
+                m.EmissionEnergyMultiplier = 0.55f;
                 return m;
             }
             if (low == "cyanlight")

@@ -123,9 +123,16 @@ namespace DarkOrbitPort.Core
         public string LastActivatedTransporterId => _lastFieldTp?.Name ?? "";
         public TriggerZone ReturnPadZone => _returnPad;
         public bool ReturnArmed => _returnArmed;
-        private Vector3 _camBase = new Vector3(-18.9f, 49f, -28f);
+        // camControl.java default camera offset (-27,70,-40) relative to the ship.
+        private Vector3 _camBase = new Vector3(-27f, 70f, -40f);
+        private Vector3 _camPos;
         private Vector3 _camLook;
         private bool _camLookInit;
+        // camControl.java rfov = 2*atan(pi*SetFOV/180) for SetFOV(28.6479) = 53.13 deg horizontal.
+        private const float CamHfov = 53.13f;
+        // Raised BaseAlpha station deck (world Y) and world XZ footprint, set in SpawnMapObject.
+        public float BaseAlphaDeckY = -9999f;
+        private float _baseDeckMinX, _baseDeckMaxX, _baseDeckMinZ, _baseDeckMaxZ;
         private float _zoom = 1f;
         private bool _camSnap = true;
         private float _pendingLevelTimer;
@@ -211,10 +218,13 @@ namespace DarkOrbitPort.Core
                 Audio.ApplyVolumes();
             }
 
-            Camera = new Camera3D { Name = "MainCamera", Fov = 55f, Near = 0.5f, Far = 5000f, Current = true };
+            Camera = new Camera3D { Name = "MainCamera", Fov = CamHfov, Near = 0.5f, Far = 5000f, Current = true };
+            // camControl.java builds its projection from a horizontal rfov (53.13 deg), so
+            // keep Godot's FOV horizontal on every aspect ratio.
+            Camera.KeepAspect = Camera3D.KeepAspectEnum.Width;
             AddChild(Camera);
-            Camera.Position = new Vector3(0f, 120f, -80f);
-            Camera.LookAt(new Vector3(0f, 0f, 20f), Vector3.Up);
+            _camPos = new Vector3(0f, 120f, -80f);
+            ApplyCameraOrbit(_camPos, new Vector3(0f, 0f, 20f));
 
             var env = new Godot.Environment
             {
@@ -962,15 +972,13 @@ namespace DarkOrbitPort.Core
             bool dockedCam = State == GameState.RepairBay && _currentBay != null;
             Vector3 offset = dockedCam ? _currentBay.CamOffset : _camBase * _zoom;
             Vector3 target = Player.Pos + offset;
-            // Original camControl: the camera sits behind and above, and its look target
-            // trails forward with smoothed velocity so terrain ahead stays in frame at speed.
-            float speedAhead = dockedCam ? 0f : Mathf.Clamp(Player.CurSpeed * 0.38f, -6f, 22f);
-            Vector3 wantLook = dockedCam
-                ? Player.Pos + new Vector3(0f, 1f, 0f)
-                : Player.Pos + Player.Forward * (15f + speedAhead) + new Vector3(0f, 2f, 0f);
+            // Original camControl.lookat(position, target.position, 15): the trailing
+            // fOffset look-at converges on the ship itself (fVec = normalize(ship - cam)),
+            // so the camera aims at the player ship with no forward lead-ahead.
+            Vector3 wantLook = Player.Pos;
             if (_camSnap || State == GameState.Transition || !_camLookInit)
             {
-                Camera.Position = target;
+                _camPos = target;
                 _camLook = wantLook;
                 _camLookInit = true;
                 _camSnap = false;
@@ -978,7 +986,7 @@ namespace DarkOrbitPort.Core
             else
             {
                 float k = 1f - MathF.Exp(-10f * dt);
-                Camera.Position = Camera.Position.Lerp(target, k);
+                _camPos = _camPos.Lerp(target, k);
                 float lk = 1f - MathF.Exp(-5.5f * dt);
                 _camLook = _camLook.Lerp(wantLook, lk);
             }
@@ -989,9 +997,29 @@ namespace DarkOrbitPort.Core
                 float t = (float)Time.GetTicksMsec() / 1000f;
                 shake = new Vector3(Mathf.Sin(t * 71f), Mathf.Sin(t * 53f + 1.3f), Mathf.Sin(t * 61f + 2.1f)) * Shake * 1.4f;
             }
-            Camera.LookAt(look + shake, Vector3.Up);
-            float fov = 55f + (_zoom - 1f) * -8f;
+            ApplyCameraOrbit(_camPos, look + shake);
+            float fov = CamHfov + (_zoom - 1f) * -8f;
             Camera.Fov = Mathf.Clamp(fov, 45f, 62f);
+        }
+
+        /// <summary>
+        /// Places the camera at <paramref name="pos"/> looking at <paramref name="look"/> with the
+        /// original WildTangent/Direct3D left-handed camera basis from camControl.java:
+        /// rVec = cross(up, fVec), i.e. screen right = up x forward (north +Z up the map appears
+        /// up-left and east +X appears on the right, as in the 2001 footage).  Godot is
+        /// right-handed, so its LookingAt basis has right = cross(f, up) — the horizontal mirror
+        /// of the original view.  Negating the basis X axis restores the 2001 orientation while
+        /// world / ice_mm.png coordinates stay 1:1; ray projection and unprojection use the same
+        /// inverse transform, so mouse aiming and HUD markers stay aligned.
+        /// </summary>
+        private void ApplyCameraOrbit(Vector3 pos, Vector3 look)
+        {
+            Vector3 f = look - pos;
+            if (f.LengthSquared() < 1e-6f) f = Vector3.Back;
+            f = f.Normalized();
+            Basis b = Basis.LookingAt(f, Vector3.Up);
+            b.X = -b.X;
+            Camera.GlobalTransform = new Transform3D(b, pos);
         }
 
         // ------------------------------------------------------------------ menu / state changes
@@ -1136,10 +1164,11 @@ namespace DarkOrbitPort.Core
             ClearLevel();
             Map = MapLoader.Load("res://assets/data/maps/" + Level.MapName + ".dat");
             Hud?.ResetMinimap();
-            // camControl.java default is (-27,70,-40); lower the rig ~30% so the ship,
-            // transporter rings and base corridors fill the screen like the 2001 original.
-            _camBase = new Vector3(Level.Cam[0], Level.Cam[1], Level.Cam[2]) * 0.7f;
-            if (_camBase.Length() < 5f) _camBase = new Vector3(-18.9f, 49f, -28f);
+            // Exact camControl.java offset vector (orbit.cfg level override or the
+            // constructor default (-27,70,-40)) relative to the ship.
+            _camBase = new Vector3(Level.Cam[0], Level.Cam[1], Level.Cam[2]);
+            if (_camBase.Length() < 5f) _camBase = new Vector3(-27f, 70f, -40f);
+            BaseAlphaDeckY = -9999f;
 
             WorldRoot.AddChild(TerrainBuilder.Build(Map));
             ApplyEnvironment();
@@ -1485,13 +1514,13 @@ namespace DarkOrbitPort.Core
                     bay.UsesScenePad = true;
                     continue;
                 }
-                // Ice RepairBay sits at map (279, 18, 148), docks the ship at
-                // bay.Y+5 = 23, and the restored BaseAlpha station deck floor (paintW /
-                // pad platforms, local y=+3) is at world y 20.0.  The compact
-                // ModBay assembly's Catwalk deck top is local y=+0.08 and the
-                // RepairbayFloor pad plane is +0.10, so placing the bay origin at
-                // floorY - 0.08 puts the ribbed deck top exactly flush at 20.00 and
-                // the pad 2 cm proud at 20.02, with only a low 0.45 m rim skirt (no
+                // Ice RepairBay sits at map (279, 18, 148) on the BaseAlpha station
+                // deck (the pad platform top, local +6, lifted above the snow terrain
+                // by MapData.BaseAlphaLiftY; fallback 20.0 when no BaseAlpha node).
+                // The compact ModBay assembly's Catwalk deck top is local y=+0.08 and
+                // the RepairbayFloor pad plane is +0.10, so placing the bay origin at
+                // floorY - 0.08 puts the ribbed deck top exactly flush with the station
+                // deck and the pad 2 cm proud, with only a low 0.45 m rim skirt (no
                 // tall octagonal cylinder drum, no 88 m panel_128 slab).
                 float stationFloorY = bay.Pos.Y + 2.00f;
                 foreach (Node n in WorldRoot.GetChildren())
@@ -1506,6 +1535,7 @@ namespace DarkOrbitPort.Core
                 var bayPos = new Vector3(bay.Pos.X, shellY, bay.Pos.Z);
                 var shell = SpawnSinglePadModBay(bayPos, bay.Src.Rotation, "ModBay");
                 if (shell == null) continue;
+                bay.PadPlaneY = shellY + Assets.ModBayPadPlaneY;
                 RemoveBayOverlay(bay);
                 bay.UsesScenePad = true;
             }
@@ -1622,11 +1652,24 @@ namespace DarkOrbitPort.Core
                 var bscene = Assets.ModelScene(desc.ToLowerInvariant());
                 if (bscene != null)
                 {
-                    var bnode = new Node3D { Name = desc, Position = o.Position, RotationDegrees = o.Rotation };
+                    // BaseAlpha is lifted so its station deck sits cleanly above the
+                    // maximum ice.wdat terrain elevation beneath its footprint; the
+                    // rendered snow mesh cuts the same footprint out (TerrainBuilder).
+                    Vector3 placePos = o.Position;
+                    if (desc == "BaseAlpha")
+                    {
+                        placePos = new Vector3(o.Position.X, Map.BaseAlphaLiftY(o), o.Position.Z);
+                        BaseAlphaDeckY = placePos.Y + Assets.BaseAlphaFloorLocalY;
+                        if (Terrain.MapData.BaseAlphaFootprint(o, out float fx0, out float fx1, out float fz0, out float fz1))
+                        {
+                            _baseDeckMinX = fx0; _baseDeckMaxX = fx1; _baseDeckMinZ = fz0; _baseDeckMaxZ = fz1;
+                        }
+                    }
+                    var bnode = new Node3D { Name = desc, Position = placePos, RotationDegrees = o.Rotation };
                     bnode.AddChild(bscene);
                     WorldRoot.AddChild(bnode);
                     RegisterCatwalkRooms(bscene, bnode, desc);
-                    AddSceneColliders(desc.ToLowerInvariant(), o.Position, o.Rotation);
+                    AddSceneColliders(desc.ToLowerInvariant(), placePos, o.Rotation);
                     // Local station work light keeps the BaseAlpha facade readable in the
                     // dark 2001 mood without washing out the whole sector.
                     if (desc == "BaseAlpha")
@@ -1664,8 +1707,9 @@ namespace DarkOrbitPort.Core
                             });
                         }
                         // Subtle warm light pools over the yellow reactor glow strips on
-                        // the east side (world 317..320, y 0..6, z 206..240), just above
-                        // the teal cyanlight doorway terrace (world y 1..3).
+                        // the east side (local x 110..112.5, y -11..-40, z 20.5..53.5),
+                        // just above the teal cyanlight doorway terrace (local y -16..-14).
+                        // Positions are local to the lifted BaseAlpha node.
                         var reactorLights = new (Vector3 pos, float energy, float range)[]
                         {
                             (new Vector3(109f, -8f, 25f), 2.1f, 48f),
@@ -1928,9 +1972,28 @@ namespace DarkOrbitPort.Core
         /// plus hover clearance on a pad, otherwise the map's play height.</summary>
         public float TransporterFlightYAt(float x, float z)
         {
+            float y = Map != null ? Map.PlayHeight : 0f;
             var gate = NearestTransporter(x, z, TransporterGate.PadZoneRadius, out _);
-            if (gate != null) return TransporterGate.HoverY(gate);
-            return Map != null ? Map.PlayHeight : 0f;
+            if (gate != null) y = TransporterGate.HoverY(gate);
+            // Raised BaseAlpha station deck: glide the ship above the station deck so it
+            // flies over the complex (and the docked pad) at the 2001 ship-over-deck height.
+            // The altitude climbs across a ramp ring around the footprint so the ship is
+            // already at deck height when it reaches the deck edge.
+            if (BaseAlphaDeckY > -9000f)
+            {
+                float cx = Mathf.Clamp(x, _baseDeckMinX, _baseDeckMaxX);
+                float cz = Mathf.Clamp(z, _baseDeckMinZ, _baseDeckMaxZ);
+                float ex = x - cx, ez = z - cz;
+                float dist = Mathf.Sqrt(ex * ex + ez * ez);
+                if (dist < Assets.BaseAlphaGlideRamp)
+                {
+                    float t = Mathf.Clamp(1f - dist / Assets.BaseAlphaGlideRamp, 0f, 1f);
+                    t = t * t * (3f - 2f * t);
+                    float playY = Map != null ? Map.PlayHeight : 0f;
+                    y = Mathf.Max(y, Mathf.Lerp(playY, BaseAlphaDeckY + Assets.StationDeckHover, t));
+                }
+            }
+            return y;
         }
 
         public bool InTransporterClearZone(Vector3 p, float margin = 0f)
@@ -2564,7 +2627,7 @@ namespace DarkOrbitPort.Core
                             deckTopY = bmi.Position.Y + da.End.Y;
                             deckBottomY = shell.Position.Y + bmi.Position.Y + da.Position.Y;
                             deckCatwalk = bmi.MaterialOverride is StandardMaterial3D dm &&
-                                dm.AlbedoTexture != null && dm.AlbedoTexture == Assets.Texture("models/catwalk") &&
+                                dm.AlbedoTexture != null && dm.AlbedoTexture == Assets.Texture("models/Catwalk") &&
                                 dm.AlbedoColor.G > dm.AlbedoColor.R && dm.AlbedoColor.G > dm.AlbedoColor.B;
                         }
                         if (cn.Contains("grill_64")) hasRailing = true;
@@ -2585,7 +2648,7 @@ namespace DarkOrbitPort.Core
                 bool overlaySkipped = Bays.Count > 0 && Bays[0].Node.GetNodeOrNull("LandingPad") == null && Bays[0].Node.GetNodeOrNull("Pad") == null;
                 // Compact single-pad assembly: the RepairbayFloor pad plane is local y=+0.10.
                 float padPlaneY = shell != null ? shell.Position.Y + Assets.ModBayPadPlaneY : 0f;
-                float dockY = Bays.Count > 0 ? Bays[0].Pos.Y + Bays[0].ShipPosOffset.Y : 0f;
+                float dockY = Bays.Count > 0 ? Bays[0].DockShipY : 0f;
                 float groundY = Bays.Count > 0 ? Map.MaxTerrainAround(Bays[0].Pos.X, Bays[0].Pos.Z, Terrain.MapData.BayFootprintRadius) : 0f;
                 bool elevOk = shell != null && padPlaneY > groundY + 0.5f && padPlaneY <= dockY - 1f && padPlaneY >= dockY - 4.5f;
                 // Flush with the restored BaseAlpha station deck: the Catwalk deck
@@ -2599,6 +2662,13 @@ namespace DarkOrbitPort.Core
                     Mathf.Abs(shell.Position.Y + Assets.ModBayDeckTopY - stationFloorY) <= 0.02f &&
                     Mathf.Abs(padPlaneY - stationFloorY) <= 0.06f &&
                     skirtDepth >= 0.1f && skirtDepth <= 1.0f;
+                // The raised station deck must sit cleanly above the maximum ice.wdat
+                // terrain elevation sampled beneath the BaseAlpha footprint.
+                float bayBaseTerrainMax = bayBaseNode != null && Map != null
+                    ? Map.MaxTerrainInRect(bayBaseNode.Position.X + Assets.BaseAlphaFootprintMinX, bayBaseNode.Position.X + Assets.BaseAlphaFootprintMaxX,
+                        bayBaseNode.Position.Z + Assets.BaseAlphaFootprintMinZ, bayBaseNode.Position.Z + Assets.BaseAlphaFootprintMaxZ)
+                    : -9999f;
+                bool deckAboveTerrain = bayBaseNode != null && bayBaseTerrainMax > -9000f && stationFloorY > bayBaseTerrainMax + 0.4f;
                 float bayY = Bays.Count > 0 ? Bays[0].Pos.Y : 0f;
                 var spawn2Room = WorldRoot.GetNodeOrNull<Node3D>("ModSpawn_ModSpawn2/Scene_modspawn2/CatwalkRoom");
                 bool roomHiddenDocked = true, roomHiddenPlaying = true;
@@ -2681,9 +2751,9 @@ namespace DarkOrbitPort.Core
                 bool singlePad = !hasWalls && !hasDam2 && !hasGdoor && !roofCanopy;
                 bool shellOk = shell != null && partCount >= 10 && singlePad && compactDeckOk && cornerLightsOk &&
                     hasRailing && bayOmnis > 0 && padTex && iceScenePad &&
-                    overlaySkipped && elevOk && alignOk && flushOk && _repairArms.Count == 3 && bayY > 0f &&
+                    overlaySkipped && elevOk && alignOk && flushOk && deckAboveTerrain && _repairArms.Count == 3 && bayY > 0f &&
                     roomHiddenDocked && roomHiddenPlaying;
-                GD.Print($"[Smoke] sector1 bay shell: shell={shell != null} singlePad={singlePad} parts={partCount} walls={hasWalls} dam2={hasDam2} gdoor={hasGdoor} panel={hasPanel} deckCatwalk={deckCatwalk} deckSpan={deckSpanX:0.0}x{deckSpanZ:0.0} compactDeck={compactDeckOk} railing={hasRailing} lightRing={hasLightRing} cornerLights={addLights} cornerMinR={lightMinR:0.0} lightTopY={lightTopY:0.00} omnis={bayOmnis} arms={_repairArms.Count} repairbayFloor={padTex} roof={roofCanopy} scenePad={iceScenePad} overlaySkipped={overlaySkipped} spawnRoomHiddenDocked={roomHiddenDocked} spawnRoomHiddenPlaying={roomHiddenPlaying} padPlaneY={padPlaneY:0.00} dockY={dockY:0.00} groundY={groundY:0.00} deckTopY={(shell != null ? shell.Position.Y + Assets.ModBayDeckTopY : 0f):0.00} baseFloorY={stationFloorY:0.00} skirtDepth={skirtDepth:0.00} flush={flushOk} elevationOk={elevOk} alignOk={alignOk} ok={shellOk}");
+                GD.Print($"[Smoke] sector1 bay shell: shell={shell != null} singlePad={singlePad} parts={partCount} walls={hasWalls} dam2={hasDam2} gdoor={hasGdoor} panel={hasPanel} deckCatwalk={deckCatwalk} deckSpan={deckSpanX:0.0}x{deckSpanZ:0.0} compactDeck={compactDeckOk} railing={hasRailing} lightRing={hasLightRing} cornerLights={addLights} cornerMinR={lightMinR:0.0} lightTopY={lightTopY:0.00} omnis={bayOmnis} arms={_repairArms.Count} repairbayFloor={padTex} roof={roofCanopy} scenePad={iceScenePad} overlaySkipped={overlaySkipped} spawnRoomHiddenDocked={roomHiddenDocked} spawnRoomHiddenPlaying={roomHiddenPlaying} padPlaneY={padPlaneY:0.00} dockY={dockY:0.00} groundY={groundY:0.00} deckTopY={(shell != null ? shell.Position.Y + Assets.ModBayDeckTopY : 0f):0.00} baseFloorY={stationFloorY:0.00} baseTerrainMax={bayBaseTerrainMax:0.00} skirtDepth={skirtDepth:0.00} flush={flushOk} deckAboveTerrain={deckAboveTerrain} elevationOk={elevOk} alignOk={alignOk} ok={shellOk}");
                 if (!shellOk) GD.PrintErr("[Smoke] sector1 compact ModBay bay check failed");
                 }
             }
@@ -2827,6 +2897,37 @@ namespace DarkOrbitPort.Core
                 GD.Print($"[Smoke] map/minimap orientation audit: {string.Join(" ", mmNotes)} ok={mmOk}");
                 if (!mmOk) GD.PrintErr("[Smoke] map/minimap orientation check failed");
             }
+            // 3D viewport camera orientation audit (dark/camControl.java):
+            //   SetFOV(28.6479) -> rfov = 2*atan(pi*FOV/180) = 53.13 deg horizontal;
+            //   setCamDefaultOffsets(-27,70,-40,true); camera = target.position + camOffset;
+            //   lookat(position, target.position, 15): look direction converges on the ship;
+            //   rVec = cross(up, fVec): left-handed screen right (up x forward), the
+            //   horizontal mirror of Godot's right-handed f x up.
+            {
+                UpdateCamera(0f);
+                Vector3 expOff = new Vector3(-27f, 70f, -40f);
+                var cb = Camera.GlobalTransform.Basis;
+                Vector3 fwd = -cb.Z.Normalized();
+                float expYaw = Mathf.Atan2(-expOff.X, -expOff.Z);
+                float expPitch = Mathf.Atan2(-expOff.Y, new Vector2(expOff.X, expOff.Z).Length());
+                float yawErr = Mathf.Abs(Mathf.RadToDeg(Mathf.Wrap(Mathf.Atan2(fwd.X, fwd.Z) - expYaw, -Mathf.Pi, Mathf.Pi)));
+                float pitchErr = Mathf.Abs(Mathf.RadToDeg(Mathf.Asin(Mathf.Clamp(fwd.Y, -1f, 1f)) - expPitch));
+                Vector3 lhRight = Vector3.Up.Cross(fwd).Normalized();
+                float rightDot = cb.X.Normalized().Dot(lhRight);
+                float offErr = (Camera.GlobalPosition - (Player.Pos + _camBase)).Length();
+                float baseErr = (_camBase - expOff).Length();
+                float lookErr = Mathf.RadToDeg(fwd.AngleTo((Player.Pos - Camera.GlobalPosition).Normalized()));
+                Vector2 shipPx = Camera.UnprojectPosition(Player.Pos);
+                Vector2 vp = GetViewport().GetVisibleRect().Size;
+                float centerErr = shipPx.DistanceTo(vp * 0.5f);
+                bool detNeg = cb.Determinant() < -0.99f;
+                bool eastOnRight = lhRight.X > 0.1f; // SW camera looking NE: screen right = ESE (+X)
+                bool camOk = baseErr < 0.01f && offErr < 0.05f && yawErr < 0.05f && pitchErr < 0.05f &&
+                    lookErr < 0.05f && rightDot > 0.999f && detNeg && eastOnRight && centerErr < 2f &&
+                    Mathf.Abs(Camera.Fov - CamHfov) < 0.05f;
+                GD.Print($"[Smoke] camera orientation audit: camOffset={_camBase} camPos={Camera.GlobalPosition} ship={Player.Pos} yaw={Mathf.RadToDeg(Mathf.Atan2(fwd.X, fwd.Z)):0.00} pitch={Mathf.RadToDeg(Mathf.Asin(Mathf.Clamp(fwd.Y, -1f, 1f))):0.00} expYaw={Mathf.RadToDeg(expYaw):0.00} expPitch={Mathf.RadToDeg(expPitch):0.00} yawErr={yawErr:0.000} pitchErr={pitchErr:0.000} lookErr={lookErr:0.000} right=({cb.X.X:0.000},{cb.X.Y:0.000},{cb.X.Z:0.000}) lhRight=({lhRight.X:0.000},{lhRight.Y:0.000},{lhRight.Z:0.000}) rightDot={rightDot:0.000} det={cb.Determinant():0.00} fov={Camera.Fov:0.00} centerErr={centerErr:0.00} ok={camOk}");
+                if (!camOk) GD.PrintErr("[Smoke] camera orientation check failed");
+            }
             bool meshesOk = Assets.HasModel("enemies/efighter") && Assets.HasModel("enemies/ehider") &&
                 Assets.HasModel("enemies/ebonker") && Assets.HasModel("enemies/eturret") &&
                 Assets.HasModel("enemies/ebossmain") && Assets.HasModel("enemies/ebosseggsac") &&
@@ -2853,6 +2954,7 @@ namespace DarkOrbitPort.Core
             float padEmission = probePad?.MaterialOverride is StandardMaterial3D psmE ? psmE.EmissionEnergyMultiplier : -1f;
             int bayAddLights = 0;
             bool bayRailing = false;
+            float bayLightEmission = -1f;
             if (probeBay != null)
             {
                 foreach (Node ch in probeBay.GetChildren())
@@ -2860,11 +2962,16 @@ namespace DarkOrbitPort.Core
                     string cn = ch.Name.ToString();
                     if (ch is MeshInstance3D bmi)
                     {
-                        if (cn.Contains("light_64") && bmi.MaterialOverride is StandardMaterial3D blm && blm.BlendMode == BaseMaterial3D.BlendModeEnum.Add) bayAddLights++;
+                        if (cn.Contains("light_64") && bmi.MaterialOverride is StandardMaterial3D blm && blm.BlendMode == BaseMaterial3D.BlendModeEnum.Add)
+                        {
+                            bayAddLights++;
+                            if (bayLightEmission < 0f) bayLightEmission = blm.EmissionEnergyMultiplier;
+                        }
                         if (cn.Contains("grill_64")) bayRailing = true;
                     }
                 }
             }
+            bool lightToneOk = bayLightEmission > 0f && bayLightEmission <= 1.0f;
             // BaseAlpha interior station audit: all 13 interior parts of the 2001
             // BaseAlpha.wssc scene are back (Stonejade hull, crate walls, gdoor doorway
             // pillars, pad platforms, paintW, rubber, yellow reactor grates, plat*/
@@ -2910,8 +3017,24 @@ namespace DarkOrbitPort.Core
             foreach (var bo in Map.Objects) if (baseMapObj == null && bo != null && bo.Desc == "BaseAlpha") baseMapObj = bo;
             var baseWorldNode = WorldRoot.GetNodeOrNull<Node3D>("BaseAlpha");
             var baseWorldScene = baseWorldNode?.GetNodeOrNull<Node3D>("Scene_basealpha");
+            float baseDeckY = baseWorldNode != null ? baseWorldNode.Position.Y + Assets.BaseAlphaFloorLocalY : 0f;
+            float baseLift = baseMapObj != null && baseWorldNode != null ? baseWorldNode.Position.Y - baseMapObj.Position.Y : 0f;
+            float baseTerrainMax = baseMapObj != null && Map != null
+                ? Map.MaxTerrainInRect(baseMapObj.Position.X + Assets.BaseAlphaFootprintMinX, baseMapObj.Position.X + Assets.BaseAlphaFootprintMaxX,
+                    baseMapObj.Position.Z + Assets.BaseAlphaFootprintMinZ, baseMapObj.Position.Z + Assets.BaseAlphaFootprintMaxZ)
+                : -9999f;
+            float reactorTerrainMax = baseMapObj != null && Map != null
+                ? Map.MaxTerrainInRect(baseMapObj.Position.X + Assets.BaseAlphaReactorMinX, baseMapObj.Position.X + Assets.BaseAlphaReactorMaxX,
+                    baseMapObj.Position.Z + Assets.BaseAlphaReactorMinZ, baseMapObj.Position.Z + Assets.BaseAlphaReactorMaxZ)
+                : -9999f;
+            float doorwayTerrainMax = baseMapObj != null && Map != null
+                ? Map.MaxTerrainInRect(baseMapObj.Position.X + Assets.BaseAlphaDoorwayMinX, baseMapObj.Position.X + Assets.BaseAlphaDoorwayMaxX,
+                    baseMapObj.Position.Z + Assets.BaseAlphaDoorwayMinZ, baseMapObj.Position.Z + Assets.BaseAlphaDoorwayMaxZ)
+                : -9999f;
+            float reactorWorldY = baseWorldNode != null ? baseWorldNode.Position.Y + Assets.BaseAlphaReactorTopLocalY : 0f;
             bool baseWorldOk = baseWorldNode != null && baseWorldScene != null && baseWorldScene.Visible &&
-                baseMapObj != null && (baseWorldNode.Position - baseMapObj.Position).Length() < 0.5f &&
+                baseMapObj != null && Mathf.Abs(baseWorldNode.Position.X - baseMapObj.Position.X) < 0.01f &&
+                Mathf.Abs(baseWorldNode.Position.Z - baseMapObj.Position.Z) < 0.01f && baseLift > 0.01f &&
                 baseWorldScene.GetNodeOrNull<MeshInstance3D>("Default_Stonejade") != null &&
                 baseWorldScene.GetNodeOrNull<MeshInstance3D>("Default_gdoor") != null &&
                 baseWorldScene.GetNodeOrNull<MeshInstance3D>("plat_cyanlight") != null &&
@@ -2920,16 +3043,50 @@ namespace DarkOrbitPort.Core
             float platCyanWorldY = platCyanProbe?.Mesh != null && baseWorldNode != null
                 ? baseWorldNode.Position.Y + platCyanProbe.Position.Y + platCyanProbe.Mesh.GetAabb().GetCenter().Y : -999f;
             bool baseDoorwayOk = platCyanProbe != null && Mathf.Abs(platCyanProbe.Position.Y - Assets.BaseAlphaDoorwayLiftY) < 0.01f &&
-                platCyanWorldY > 0.5f && platCyanWorldY < 4f;
+                platCyanWorldY > doorwayTerrainMax + 0.4f && platCyanWorldY < baseDeckY;
+            bool baseDeckClear = baseTerrainMax > -9000f && baseDeckY > baseTerrainMax + 0.4f;
+            bool baseReactorClear = reactorTerrainMax > -9000f && reactorWorldY > reactorTerrainMax + 0.4f;
+            // No rendered snow terrain quad may remain under the raised station footprint
+            // (TerrainBuilder cuts the footprint out so nothing clips the deck or pits).
+            bool baseSnowCut = false;
+            {
+                int near = 0, under = 0;
+                var terrainRoot = WorldRoot.GetNodeOrNull<Node3D>("Terrain");
+                if (terrainRoot != null && baseMapObj != null)
+                {
+                    float fx0 = baseMapObj.Position.X + Assets.BaseAlphaFootprintMinX, fx1 = baseMapObj.Position.X + Assets.BaseAlphaFootprintMaxX;
+                    float fz0 = baseMapObj.Position.Z + Assets.BaseAlphaFootprintMinZ, fz1 = baseMapObj.Position.Z + Assets.BaseAlphaFootprintMaxZ;
+                    foreach (Node tc in terrainRoot.GetChildren())
+                    {
+                        if (tc is not MeshInstance3D tmi || tmi.Mesh == null || tmi.Mesh.GetSurfaceCount() == 0) continue;
+                        var tv = tmi.Mesh.SurfaceGetArrays(0)[(int)Mesh.ArrayType.Vertex].AsVector3Array();
+                        int tq = tv.Length / 4;
+                        int stride = Mathf.Max(1, tq / 4000);
+                        for (int q = 0; q < tq; q += stride)
+                        {
+                            int i = q * 4;
+                            float qx0 = Mathf.Min(Mathf.Min(tv[i].X, tv[i + 1].X), Mathf.Min(tv[i + 2].X, tv[i + 3].X));
+                            float qx1 = Mathf.Max(Mathf.Max(tv[i].X, tv[i + 1].X), Mathf.Max(tv[i + 2].X, tv[i + 3].X));
+                            float qz0 = Mathf.Min(Mathf.Min(tv[i].Z, tv[i + 1].Z), Mathf.Min(tv[i + 2].Z, tv[i + 3].Z));
+                            float qz1 = Mathf.Max(Mathf.Max(tv[i].Z, tv[i + 1].Z), Mathf.Max(tv[i + 2].Z, tv[i + 3].Z));
+                            if (qx1 > fx0 && qx0 < fx1 && qz1 > fz0 && qz0 < fz1) under++;
+                            if (qx1 > fx0 - 30f && qx0 < fx1 + 30f && qz1 > fz0 - 30f && qz0 < fz1 + 30f) near++;
+                        }
+                    }
+                }
+                baseSnowCut = near > 20 && under == 0;
+                GD.Print($"[Smoke] basealpha snow cutout: terrainQuadsNear={near} quadsUnderFootprint={under} ok={baseSnowCut}");
+                if (!baseSnowCut) GD.PrintErr("[Smoke] BaseAlpha snow terrain cutout check failed");
+            }
             bool baseShellOk = baseWorldOk && basePartCount == 13 && baseOuterHidden && !baseCatwalk &&
                 baseHasStone && baseHasCrate && baseHasGdoor && baseHasPad && baseHasPaint && baseHasRubber &&
                 basePlatWall && baseCyanCount == 3 && baseYellowGlow && baseCyanGlow && baseEmissiveCount == 4 &&
-                baseDoorwayOk && hiderOpenBoundsOk;
-            GD.Print($"[Smoke] basealpha interior: parts={basePartCount} shellHidden={baseOuterHidden} stone={baseHasStone} crate={baseHasCrate} gdoor={baseHasGdoor} pad={baseHasPad} paintW={baseHasPaint} rubber={baseHasRubber} platWallT={basePlatWall} yellow={baseYellowGlow} cyanlight={baseCyanCount}/{baseCyanGlow} emissive={baseEmissiveCount} doorwayWorldY={platCyanWorldY:0.00} world={baseWorldOk} hiderOpenBounds={hiderOpenBoundsOk} ok={baseShellOk}");
+                baseDoorwayOk && baseDeckClear && baseReactorClear && baseSnowCut && hiderOpenBoundsOk;
+            GD.Print($"[Smoke] basealpha interior: parts={basePartCount} shellHidden={baseOuterHidden} stone={baseHasStone} crate={baseHasCrate} gdoor={baseHasGdoor} pad={baseHasPad} paintW={baseHasPaint} rubber={baseHasRubber} platWallT={basePlatWall} yellow={baseYellowGlow} cyanlight={baseCyanCount}/{baseCyanGlow} emissive={baseEmissiveCount} lift={baseLift:0.00} baseY={(baseWorldNode != null ? baseWorldNode.Position.Y : 0f):0.00} deckY={baseDeckY:0.00} terrainMax={baseTerrainMax:0.00} reactorY={reactorWorldY:0.00} reactorTerrainMax={reactorTerrainMax:0.00} doorwayWorldY={platCyanWorldY:0.00} doorwayTerrainMax={doorwayTerrainMax:0.00} deckClear={baseDeckClear} reactorClear={baseReactorClear} snowCut={baseSnowCut} world={baseWorldOk} hiderOpenBounds={hiderOpenBoundsOk} ok={baseShellOk}");
             if (!baseShellOk) GD.PrintErr("[Smoke] basealpha interior station check failed");
             GD.Print($"[Smoke] architecture parts: basealpha={probeBase?.GetChildCount() ?? 0} modbay={probeBay?.GetChildCount() ?? 0} bayRoof={bayRoofSplit} modtransporter={probeGate?.GetChildCount() ?? 0} arms={_repairArms.Count} fog={Level.FogStart:0}-{Level.FogEnd:0}/{Level.FogColor} topSpeed={Player.TopSpeed:0} topStrafe={Player.TopStrafe:0}");
-            GD.Print($"[Smoke] modbay scene: pad={probePad != null} padTex={padTexOk} padEmission={padEmission:0.00} walls={bayWalls} additiveLightParts={bayAddLights} railing={bayRailing} roofCanopy={bayRoofSplit} sceneMotions={Models.WsadMotionsFor("EHider").Length}");
-            if (probePad == null || !padTexOk || !bayWalls || bayAddLights == 0 || !bayRailing || !bayRoofSplit) GD.PrintErr("[Smoke] modbay pad/light/railing scene check failed");
+            GD.Print($"[Smoke] modbay scene: pad={probePad != null} padTex={padTexOk} padEmission={padEmission:0.00} walls={bayWalls} additiveLightParts={bayAddLights} lightEmission={bayLightEmission:0.00} lightToneOk={lightToneOk} railing={bayRailing} roofCanopy={bayRoofSplit} sceneMotions={Models.WsadMotionsFor("EHider").Length}");
+            if (probePad == null || !padTexOk || !bayWalls || bayAddLights == 0 || !lightToneOk || !bayRailing || !bayRoofSplit) GD.PrintErr("[Smoke] modbay pad/light/railing scene check failed");
             probeBay?.Free(); probeGate?.Free(); probeSpawn?.Free(); probeBase?.Free();
             if (!scenesOk) GD.PrintErr("[Smoke] decoded scene parts missing");
             {
@@ -4972,9 +5129,8 @@ namespace DarkOrbitPort.Core
             _dockTimer += dt;
             float t = Mathf.Clamp(_dockTimer / DockAnimTime, 0f, 1f);
             float e = t * t * (3f - 2f * t);
-            Vector3 target = new Vector3(_dockingBay.Pos.X, Map.PlayHeight, _dockingBay.Pos.Z);
+            Vector3 target = new Vector3(_dockingBay.Pos.X, _dockingBay.DockShipY, _dockingBay.Pos.Z);
             Vector3 p = _dockFromPos.Lerp(target, e);
-            p.Y = Map.PlayHeight;
             Player.Pos = p;
             float dh = EnemyAI.DeltaAngle(_dockFromHeading, _dockingBay.BayRotation);
             Player.Heading = EnemyAI.Wrap360(_dockFromHeading + dh * e);
@@ -5012,7 +5168,7 @@ namespace DarkOrbitPort.Core
             // (ice bay at y18 -> docked ship at y23, its pad surface).
             Player.Pos = new Vector3(
                 bay.Pos.X + bay.ShipPosOffset.X,
-                bay.Pos.Y + bay.ShipPosOffset.Y,
+                bay.DockShipY,
                 bay.Pos.Z + bay.ShipPosOffset.Z);
             Player.Heading = bay.BayRotation;
             Player.SyncDesiredHeading();
@@ -5059,7 +5215,10 @@ namespace DarkOrbitPort.Core
                 // Original repairBay shipLeavingOffset from the bay position at playHeight.
                 float ox = Mathf.Clamp(bay.Pos.X + bay.LeaveOffsetXZ.X, 8f, Map.WorldWidth - 8f);
                 float oz = Mathf.Clamp(bay.Pos.Z + bay.LeaveOffsetXZ.Y, 8f, Map.WorldHeight - 8f);
-                Player.Pos = new Vector3(ox, Map.PlayHeight, oz);
+                // Raised station decks (BaseAlpha) leave the ship at deck flight
+                // altitude through the same glide used over the deck.
+                float leaveY = Mathf.Max(Map.PlayHeight, TransporterFlightYAt(ox, oz));
+                Player.Pos = new Vector3(ox, leaveY, oz);
                 Player.Heading = bay.BayRotation;
                 Player.SyncDesiredHeading();
                 Player.CurSpeed = 0f;

@@ -40,6 +40,16 @@ TEXTURE_ALIASES = {
     "tamg": "panel_128",
 }
 
+# Bitmap resource names whose exported files on disk use mixed case
+# (assets/textures/models/paintB3.jpg, Catwalk.jpg, WallX.jpg).  Manifests must
+# carry the exact on-disk casing so Godot never logs a "Case mismatch opening
+# requested file" warning and case-sensitive Linux filesystems load cleanly.
+TEXTURE_CASE = {
+    "paintb3": "paintB3",
+    "catwalk": "Catwalk",
+    "wallx": "WallX",
+}
+
 
 def _dt_directory(b: bytes):
     p = 0x31
@@ -119,6 +129,8 @@ def _texture_name(raw: str) -> str:
             break
     if low in TEXTURE_ALIASES:
         return TEXTURE_ALIASES[low]
+    if low in TEXTURE_CASE:
+        return TEXTURE_CASE[low]
     return s
 
 

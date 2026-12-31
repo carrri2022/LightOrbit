@@ -39,31 +39,29 @@ namespace DarkOrbitPort.Core
             return p;
         }
 
+        private static readonly Dictionary<string, Dictionary<string, string>> _dirFiles =
+            new Dictionary<string, Dictionary<string, string>>(StringComparer.Ordinal);
+        private static readonly Dictionary<string, string> _resolvedTexPaths =
+            new Dictionary<string, string>(StringComparer.Ordinal);
+
         /// <summary>Loads a texture by path relative to assets/textures, without extension.</summary>
         public static Texture2D Texture(string relNoExt)
         {
             if (string.IsNullOrEmpty(relNoExt)) return null;
             relNoExt = relNoExt.Replace('\\', '/');
-            if (_textures.TryGetValue(relNoExt, out var cached)) return cached;
-            if (_missingTextures.Contains(relNoExt)) return null;
+            // Case-insensitive cache key: "models/Catwalk" and "models/catwalk" resolve to
+            // the same on-disk file and must share one Texture2D instance.
+            string cacheKey = relNoExt.ToLowerInvariant();
+            if (_textures.TryGetValue(cacheKey, out var cached)) return cached;
+            if (_missingTextures.Contains(cacheKey)) return null;
             foreach (var ext in new[] { ".png", ".jpg" })
             {
-                string res = "res://assets/textures/" + relNoExt + ext;
-                // The original data files use Windows mixed-case names (e.g.
-                // models/steeldoorISR.wjp, models/Catwalk.jpg) while extracted
-                // files are often lowercase; res:// paths are case-sensitive on
-                // Linux, so resolve the real file name case-insensitively.
-                if (!FileAccess.FileExists(res))
-                {
-                    string lower = relNoExt.ToLowerInvariant() + ext;
-                    res = "res://assets/textures/" + lower;
-                    if (!FileAccess.FileExists(res))
-                    {
-                        string found = ResolveTextureFile(relNoExt + ext);
-                        if (found == null) continue;
-                        res = found;
-                    }
-                }
+                // Resolve the exact on-disk file name (case-insensitively from a cached
+                // directory listing) before opening it.  Requesting a wrong-case path
+                // (e.g. paintb3.jpg for paintB3.jpg) works on Windows but logs a Godot
+                // "Case mismatch opening requested file" warning and fails on Linux.
+                string res = ResolveTextureFile(relNoExt + ext);
+                if (res == null) continue;
                 byte[] bytes = FileAccess.GetFileAsBytes(res);
                 if (bytes == null || bytes.Length == 0) continue;
                 var img = new Image();
@@ -71,26 +69,34 @@ namespace DarkOrbitPort.Core
                 if (err != Error.Ok) continue;
                 img.GenerateMipmaps();
                 var tex = ImageTexture.CreateFromImage(img);
-                _textures[relNoExt] = tex;
+                _textures[cacheKey] = tex;
                 return tex;
             }
-            _missingTextures.Add(relNoExt);
+            _missingTextures.Add(cacheKey);
             return null;
         }
 
-        /// <summary>Finds a texture whose on-disk name differs only by letter case
-        /// (e.g. models/Catwalk.jpg for "models/catwalk.jpg") and returns its res:// path.</summary>
+        /// <summary>Finds the exact on-disk res:// path for assets/textures/&lt;relFile&gt;
+        /// (e.g. models/paintb3.jpg -> res://assets/textures/models/paintB3.jpg) using a
+        /// cached case-insensitive directory index, so no wrong-case path is ever opened.</summary>
         private static string ResolveTextureFile(string relFile)
         {
+            if (_resolvedTexPaths.TryGetValue(relFile, out var known)) return known;
             int cut = relFile.LastIndexOf('/');
             string dir = cut >= 0 ? relFile.Substring(0, cut) : "";
             string name = cut >= 0 ? relFile.Substring(cut + 1) : relFile;
             string dirRes = "res://assets/textures" + (dir.Length > 0 ? "/" + dir : "");
-            var da = DirAccess.Open(dirRes);
-            if (da == null) return null;
-            foreach (string fn in da.GetFiles())
-                if (string.Equals(fn, name, StringComparison.OrdinalIgnoreCase)) return dirRes + "/" + fn;
-            return null;
+            if (!_dirFiles.TryGetValue(dirRes, out var index))
+            {
+                index = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+                var da = DirAccess.Open(dirRes);
+                if (da != null)
+                    foreach (string fn in da.GetFiles()) index[fn] = fn;
+                _dirFiles[dirRes] = index;
+            }
+            string res = index.TryGetValue(name, out string actual) ? dirRes + "/" + actual : null;
+            _resolvedTexPaths[relFile] = res;
+            return res;
         }
 
         /// <summary>Loads a texture referenced by data files (with extension, e.g. "art/bay/icon_pulse.wpg").</summary>
@@ -533,15 +539,43 @@ namespace DarkOrbitPort.Core
         /// <summary>Catwalk deck top surface: 2 cm under the pad top so the
         /// RepairbayFloor octagon sits flush with the ribbed deck.</summary>
         public const float ModBayDeckTopY = ModBayPadPlaneY - 0.02f;
-        /// <summary>Local Y of the BaseAlpha station deck floor (paintW / pad top at
-        /// local y=+3 in the decoded scene, i.e. world y=20 on ice.wdat).</summary>
-        public const float BaseAlphaFloorLocalY = 3f;
-        /// <summary>Vertical lift for BaseAlpha's plat/plat1/plat2 doorway terrace.
-        /// The scene manifest was exported 32 m below the authored frame, which
-        /// buried the three cyanlight energy doorways (local y -31..-29) under the
-        /// snow; +32 puts the glowing terrace at world y 1..3 on the pit floor,
-        /// directly under the yellow glow strips on the station's east side.</summary>
+        /// <summary>Local Y of the BaseAlpha station deck surface (top of the decoded
+        /// 'pad' platform, local y=+6, which is also the original dock Y 17+6=23).  The
+        /// whole station is lifted so this deck sits cleanly above the ice.wdat terrain
+        /// under its footprint (MapData.BaseAlphaLiftY / GameManager.SpawnMapObject).</summary>
+        public const float BaseAlphaFloorLocalY = 6f;
+        /// <summary>Clearance kept between the lifted station deck, reactor pit grates
+        /// and cyan doorway terrace and the highest terrain under BaseAlpha.</summary>
+        public const float BaseAlphaClearance = 0.6f;
+        /// <summary>Local XZ footprint of BaseAlpha's 13 interior parts (decoded scene
+        /// bounds): the rectangle sampled for the maximum terrain elevation beneath it.</summary>
+        public const float BaseAlphaFootprintMinX = -52f;
+        public const float BaseAlphaFootprintMaxX = 136f;
+        public const float BaseAlphaFootprintMinZ = -42f;
+        public const float BaseAlphaFootprintMaxZ = 81f;
+        /// <summary>Yellow reactor pit bounds (local) and grate top local Y.</summary>
+        public const float BaseAlphaReactorMinX = -39f;
+        public const float BaseAlphaReactorMaxX = 112.5f;
+        public const float BaseAlphaReactorMinZ = 20.5f;
+        public const float BaseAlphaReactorMaxZ = 53.5f;
+        public const float BaseAlphaReactorTopLocalY = -11f;
+        /// <summary>plat*/cyanlight doorway terrace bounds (local) and top local Y after
+        /// the BaseAlphaDoorwayLiftY lift (-46 + 32 = -14).</summary>
+        public const float BaseAlphaDoorwayMinX = 106f;
+        public const float BaseAlphaDoorwayMaxX = 116f;
+        public const float BaseAlphaDoorwayMinZ = 20f;
+        public const float BaseAlphaDoorwayMaxZ = 54f;
         public const float BaseAlphaDoorwayLiftY = 32f;
+        public const float BaseAlphaDoorwayTopLocalY = -46f + BaseAlphaDoorwayLiftY;
+        /// <summary>Ship hover height above a raised station deck / RepairbayFloor pad:
+        /// docked ship 3 m over the pad plane (original dock Y 23 over pad 20), and the
+        /// flight altitude glides to deck + this clearance over the raised BaseAlpha
+        /// footprint, like the ModTransporter energy-ring glide.</summary>
+        public const float StationDeckHover = 3f;
+        /// <summary>Width of the glide ramp around the raised BaseAlpha footprint: the
+        /// flight altitude climbs from the map play height to deck + hover across this
+        /// distance before reaching the station deck.</summary>
+        public const float BaseAlphaGlideRamp = 45f;
         /// <summary>Depth of the lowered rim skirt below the compact Catwalk deck
         /// top (local y).  A thin 0.45 m rim only: the deck sits flush on the
         /// BaseAlpha station floor (GameManager.EnsureRepairBayShells puts the deck top
@@ -629,7 +663,7 @@ namespace DarkOrbitPort.Core
             var deckMesh = OctagonalDeckMesh(16f, ModBayCatwalkRadius, -ModBayDeckSkirtDepth, 0f);
             root.AddChild(new MeshInstance3D
             {
-                Name = "Deck_Catwalk", Mesh = deckMesh, MaterialOverride = Models.SceneMat("catwalk"),
+                Name = "Deck_Catwalk", Mesh = deckMesh, MaterialOverride = Models.SceneMat("Catwalk"),
                 Position = new Vector3(0f, ModBayDeckTopY, 0f),
             });
             // Perimeter Railing/grill_64 at the authored ModBay.wssc transform

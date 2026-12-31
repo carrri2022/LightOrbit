@@ -18,6 +18,12 @@ namespace DarkOrbitPort.World
         public Node3D Node;
         /// <summary>When true the ModBay shell's own RepairbayFloor pad is used (no overlay landing pad).</summary>
         public bool UsesScenePad;
+        /// <summary>World Y of the bay's pad plane when the ModBay deck seats on a raised
+        /// station deck (BaseAlpha); -9999 when the bay uses its raw map Y.</summary>
+        public float PadPlaneY = -9999f;
+        /// <summary>Docked ship Y: hover above the seated pad plane on a raised station
+        /// deck, else the original repairBay value bay.Y + shipBayPosOffsetY (23 on ice).</summary>
+        public float DockShipY => PadPlaneY > -9000f ? PadPlaneY + Assets.StationDeckHover : Pos.Y + ShipPosOffset.Y;
 
         public RepairBayPad(GameManager gm, MapObject src, bool globalObject = false)
         {
