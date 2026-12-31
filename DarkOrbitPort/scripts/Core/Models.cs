@@ -193,8 +193,8 @@ namespace DarkOrbitPort.Core
                 var m = Mat(tex, new Color(0.86f, 0.92f, 1f), 0.46f, false, false, true);
                 m.Metallic = 0.32f;
                 m.EmissionEnabled = true;
-                m.Emission = new Color(0.42f, 0.50f, 0.62f);
-                m.EmissionEnergyMultiplier = 0.35f;
+                m.Emission = new Color(0.48f, 0.56f, 0.68f);
+                m.EmissionEnergyMultiplier = 0.5f;
                 return m;
             }
             if (low == "zapper")

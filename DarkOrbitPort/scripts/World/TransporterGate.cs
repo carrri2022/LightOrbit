@@ -19,10 +19,18 @@ namespace DarkOrbitPort.World
         public const float RimLocalY = 3.4f;
         public const float HoverClearance = 4.8f;
         public const float PadZoneRadius = 22f;
-        public const float GuardRailRadius = 11.38f;
+        // Outer stone rim of the tech_blue housing: y=0 at r=20, bevel rising to
+        // r=11 at y=3.  The guardrail ring sits on that outer rim and leaves a
+        // 50-degree entry-ramp opening centred on local -Z.
+        public const float GuardRailRadius = 19.2f;
         public const float GuardRailGapDeg = 50f;
-        public const float GuardRailBaseY = 2.88f;
-        public const float GuardRailHeight = 1.55f;
+        public const float GuardRailBaseY = 0.16f;
+        public const float GuardRailHeight = 1.6f;
+        public const int GuardRailSegments = 36;
+        // ModSpawn2 (MineCo base landing pad) tech_blue mesh: two lobes whose top
+        // circles are centred at local z=+0.4 and local z=-35.2 (modspawn2_Default_tech_blue).
+        public const float Spawn2LobeAOffsetZ = 0.4f;
+        public const float Spawn2LobeBOffsetZ = -35.2f;
 
         /// <summary>Exact TMAPOBJECT Y placement (raw map Y; no heuristic lift).</summary>
         public static float PlacedY(MapObject o) => o.Position.Y;
@@ -111,43 +119,48 @@ namespace DarkOrbitPort.World
 
         private void BuildGuardRails()
         {
-            // The tech_blue housing top is flat at local y=3.0 out to r=11.0 and
-            // bevels outward to r=12.26 at y=2.0.  The perimeter guardrail now sits on
-            // that outer beveled lip (r=11.38) just outside the crate rim, with a clear
-            // 50-degree entry-ramp opening centred on local -Z.  Panels use the original
-            // grill_64 railing texture with a faint rim glow plus yellow hazard toe and
-            // post caps so the rail ring is unmistakable in the dark sector.
-            var root = new Node3D { Name = "GuardRail" };
-            AddChild(root);
+            // Segmented perimeter guardrail on the outer stone rim of the tech_blue
+            // housing (r=19.2, local y=0.16..1.76), with a clear 50-degree entry-ramp
+            // opening centred on local -Z.  Panels use ModBay's grill_64 railing
+            // texture with a faint rim glow plus yellow hazard toe and post caps so
+            // the rail ring reads clearly in the dark sector.
+            AddGuardRailRing(this, "GuardRail", 0f, GuardRailRadius, GuardRailBaseY, 180f, GuardRailGapDeg, GuardRailSegments);
+        }
+
+        /// <summary>
+        /// Builds one segmented perimeter guardrail ring (ModBay grill_64 railing
+        /// material) around local XZ centre (0, centerZ).  A gapDeg opening is left
+        /// centred on gapCenterDeg (0 deg = local +Z, 180 deg = local -Z).  Returns
+        /// the ring node; its meta stores centerZ, radius, baseY, gapCenterDeg, gapDeg.
+        /// </summary>
+        public static Node3D AddGuardRailRing(Node3D parent, string name, float centerZ, float radius,
+            float baseY, float gapCenterDeg, float gapDeg, int segs = GuardRailSegments)
+        {
+            var root = new Node3D { Name = name };
+            root.SetMeta("centerZ", centerZ);
+            root.SetMeta("radius", radius);
+            root.SetMeta("baseY", baseY);
+            root.SetMeta("gapCenterDeg", gapCenterDeg);
+            root.SetMeta("gapDeg", gapDeg);
+            parent.AddChild(root);
             var grillMat = Models.SceneMat("grill_64", "modtransporter");
-            if (grillMat != null)
-            {
-                grillMat.Metallic = 0.32f;
-                grillMat.Roughness = 0.46f;
-                grillMat.EmissionEnabled = true;
-                grillMat.Emission = new Color(0.42f, 0.50f, 0.62f);
-                grillMat.EmissionEnergyMultiplier = 0.35f;
-            }
             var postMat = Models.SceneMat("dam2", "modtransporter");
             var capMat = Models.Mat(Assets.Texture("models/paintb3"), new Color(1f, 0.76f, 0.18f), 0.50f, false, false, true);
             capMat.Metallic = 0.25f;
             capMat.EmissionEnabled = true;
             capMat.Emission = new Color(1f, 0.58f, 0.10f);
             capMat.EmissionEnergyMultiplier = 0.60f;
-            float radius = GuardRailRadius;
-            float baseY = GuardRailBaseY;
-            float gapDeg = GuardRailGapDeg;
             float railH = GuardRailHeight;
-            float start = 180f + gapDeg * 0.5f;
+            float start = gapCenterDeg + gapDeg * 0.5f;
             float sweep = 360f - gapDeg;
-            int segs = 36;
+            Vector3 center = new Vector3(0f, 0f, centerZ);
             const float infillH = 1.16f;
             for (int i = 0; i < segs; i++)
             {
                 float a0 = Mathf.DegToRad(start + sweep * i / segs);
                 float a1 = Mathf.DegToRad(start + sweep * (i + 1) / segs);
-                Vector3 p0 = new Vector3(Mathf.Sin(a0) * radius, 0f, Mathf.Cos(a0) * radius);
-                Vector3 p1 = new Vector3(Mathf.Sin(a1) * radius, 0f, Mathf.Cos(a1) * radius);
+                Vector3 p0 = center + new Vector3(Mathf.Sin(a0) * radius, 0f, Mathf.Cos(a0) * radius);
+                Vector3 p1 = center + new Vector3(Mathf.Sin(a1) * radius, 0f, Mathf.Cos(a1) * radius);
                 Vector3 mid = (p0 + p1) * 0.5f;
                 Vector3 d = p1 - p0;
                 float len = d.Length();
@@ -173,6 +186,7 @@ namespace DarkOrbitPort.World
                     cap.Name = "RailCap";
                 }
             }
+            return root;
         }
     }
 }

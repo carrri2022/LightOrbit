@@ -494,6 +494,70 @@ namespace DarkOrbitPort.Core
         // origin (8,0,2); applying it centres their ring on the pad at (0,0).
         public const float ModBayPartOffsetX = 8f;
         public const float ModBayPartOffsetZ = 2f;
+        /// <summary>Corner radius of the compact octagonal bay catwalk deck.  The
+        /// source ModBay panel_128 slab is 88x88 m with 62 m corners; this compact
+        /// deck holds the original Railing ring without covering the canyon.</summary>
+        public const float ModBayCatwalkRadius = 32f;
+        /// <summary>How far below the bay origin the compact catwalk deck skirt
+        /// reaches (local y); the bay origin sits 20.5 m above the canyon floor.</summary>
+        public const float ModBayDeckSkirtDepth = 20.5f;
+
+        /// <summary>
+        /// Compact octagonal catwalk deck (top ring around the pad recess plus an
+        /// outer skirt down to the canyon floor).  Built instead of the authored
+        /// ModBay panel_128 88x88 m slab so the ice Repair Bay stays on the canyon
+        /// floor instead of hanging over the canyon like a giant dark platform.
+        /// </summary>
+        public static ArrayMesh OctagonalDeckMesh(float innerR, float outerR, float bottomY, float topY)
+        {
+            var verts = new List<Vector3>();
+            var uvs = new List<Vector2>();
+            var norms = new List<Vector3>();
+            void AddTri(Vector3 a, Vector3 b, Vector3 c, Vector3 n, Vector2 ua, Vector2 ub, Vector2 uc)
+            {
+                verts.Add(a); verts.Add(b); verts.Add(c);
+                norms.Add(n); norms.Add(n); norms.Add(n);
+                uvs.Add(ua); uvs.Add(ub); uvs.Add(uc);
+            }
+            Vector3 Pt(float angleDeg, float r, float y)
+            {
+                float a = Mathf.DegToRad(angleDeg);
+                return new Vector3(Mathf.Sin(a) * r, y, Mathf.Cos(a) * r);
+            }
+            const int sides = 8;
+            const float step = 360f / sides;
+            // Skirt U follows the perimeter arc (so the tall face tiles instead of
+            // smearing vertically); V follows local Y.
+            float perimeterTiles = 2f * Mathf.Pi * outerR / 12f;
+            for (int s = 0; s < sides; s++)
+            {
+                float a0 = (s + 0.5f) * step, a1 = (s + 1.5f) * step;
+                Vector3 i0 = Pt(a0, innerR, topY), i1 = Pt(a1, innerR, topY);
+                Vector3 o0 = Pt(a0, outerR, topY), o1 = Pt(a1, outerR, topY);
+                AddTri(i0, o0, o1, Vector3.Up,
+                    new Vector2(i0.X, i0.Z) / 12f, new Vector2(o0.X, o0.Z) / 12f, new Vector2(o1.X, o1.Z) / 12f);
+                AddTri(i0, o1, i1, Vector3.Up,
+                    new Vector2(i0.X, i0.Z) / 12f, new Vector2(o1.X, o1.Z) / 12f, new Vector2(i1.X, i1.Z) / 12f);
+                float midA = (s + 1f) * step;
+                Vector3 outN = new Vector3(Mathf.Sin(Mathf.DegToRad(midA)), 0f, Mathf.Cos(Mathf.DegToRad(midA)));
+                Vector3 b0 = Pt(a0, outerR, bottomY), b1 = Pt(a1, outerR, bottomY);
+                Vector2 u0 = new Vector2(perimeterTiles * s / sides, topY / 12f);
+                Vector2 u1 = new Vector2(perimeterTiles * (s + 1) / sides, topY / 12f);
+                Vector2 v0 = new Vector2(perimeterTiles * s / sides, bottomY / 12f);
+                Vector2 v1 = new Vector2(perimeterTiles * (s + 1) / sides, bottomY / 12f);
+                AddTri(o0, b0, b1, outN, u0, v0, v1);
+                AddTri(o0, b1, o1, outN, u0, v1, u1);
+            }
+            var arrays = new Godot.Collections.Array();
+            arrays.Resize((int)Godot.Mesh.ArrayType.Max);
+            arrays[(int)Godot.Mesh.ArrayType.Vertex] = verts.ToArray();
+            arrays[(int)Godot.Mesh.ArrayType.TexUV] = uvs.ToArray();
+            arrays[(int)Godot.Mesh.ArrayType.Normal] = norms.ToArray();
+            var mesh = new ArrayMesh();
+            mesh.AddSurfaceFromArrays(Godot.Mesh.PrimitiveType.Triangles, arrays);
+            return mesh;
+        }
+
         public static Node3D ModBayPadScene()
         {
             var root = new Node3D { Name = "Scene_modbay" };
@@ -506,9 +570,16 @@ namespace DarkOrbitPort.Core
                     Name = nodeName, Mesh = mesh, MaterialOverride = Models.SceneMat(tex, "modbay"), Position = pos,
                 });
             }
-            // panel_128 top is local y=0; sit it just under the pad plane so the
-            // scaled landing pad overlaps the 22.94 m rim hole without z-fighting.
-            AddPart("Default_panel_128", "buildings/modbay_Default_panel_128", "panel_128", new Vector3(0f, 0.02f, 0f));
+            // Compact octagonal catwalk deck cut to the Railing footprint (top at
+            // local y=0, skirt down to the canyon floor), textured with ModBay's
+            // panel_128 material.  Top sits just under the pad plane so the scaled
+            // landing pad overlaps the inner rim cleanly.
+            var deckMesh = OctagonalDeckMesh(21.5f, ModBayCatwalkRadius, -ModBayDeckSkirtDepth, 0f);
+            root.AddChild(new MeshInstance3D
+            {
+                Name = "Default_panel_128", Mesh = deckMesh, MaterialOverride = Models.SceneMat("panel_128", "modbay"),
+                Position = new Vector3(0f, 0.02f, 0f),
+            });
             AddPart("Default_light_64", "buildings/modbay_Default_light_64", "light_64", new Vector3(0f, ModBayPadPlaneY + 10f, 0f));
             AddPart("Railing_grill_64", "buildings/modbay_Railing_grill_64", "grill_64",
                 new Vector3(ModBayPartOffsetX, ModBayPadPlaneY + 5f, ModBayPartOffsetZ));

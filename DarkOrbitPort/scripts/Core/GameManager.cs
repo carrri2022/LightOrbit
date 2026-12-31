@@ -827,11 +827,34 @@ namespace DarkOrbitPort.Core
         private void RegisterCatwalkRooms(Node3D sceneRoot, Node3D host, string desc)
         {
             if (sceneRoot == null) return;
+            // Compact footprint of the building's own parts (excluding the huge Catwalk
+            // room shell).  A docked bay only shows a CatwalkRoom if it sits within this
+            // footprint, so a giant room whose outer bounds happen to cover a distant bay
+            // (ModSpawn2 covers the ice RepairBay 175 m away) stays hidden.
+            bool coreAny = false;
+            Vector3 coreMn = new Vector3(float.MaxValue, float.MaxValue, float.MaxValue);
+            Vector3 coreMx = new Vector3(float.MinValue, float.MinValue, float.MinValue);
+            foreach (Node sc in sceneRoot.GetChildren())
+            {
+                if (sc is not MeshInstance3D cmi || cmi.Mesh == null) continue;
+                if (cmi.Name.ToString().Contains("Catwalk", StringComparison.OrdinalIgnoreCase)) continue;
+                var ab = cmi.Mesh.GetAabb();
+                Vector3 a = cmi.Position + ab.Position * cmi.Scale;
+                Vector3 b = cmi.Position + (ab.Position + ab.Size) * cmi.Scale;
+                coreMn = new Vector3(Mathf.Min(coreMn.X, Mathf.Min(a.X, b.X)), Mathf.Min(coreMn.Y, Mathf.Min(a.Y, b.Y)), Mathf.Min(coreMn.Z, Mathf.Min(a.Z, b.Z)));
+                coreMx = new Vector3(Mathf.Max(coreMx.X, Mathf.Max(a.X, b.X)), Mathf.Max(coreMx.Y, Mathf.Max(a.Y, b.Y)), Mathf.Max(coreMx.Z, Mathf.Max(a.Z, b.Z)));
+                coreAny = true;
+            }
             foreach (var child in sceneRoot.GetChildren())
             {
                 if (child is not Node3D room || room.Name != "CatwalkRoom") continue;
                 Vector3 mn = room.HasMeta("boundsMin") ? (Vector3)room.GetMeta("boundsMin") : new Vector3(-200f, -50f, -200f);
                 Vector3 mx = room.HasMeta("boundsMax") ? (Vector3)room.GetMeta("boundsMax") : new Vector3(200f, 150f, 200f);
+                if (coreAny)
+                {
+                    room.SetMeta("coreMin", coreMn);
+                    room.SetMeta("coreMax", coreMx);
+                }
                 _catwalkRooms.Add((room, host, desc ?? "", mn, mx));
             }
         }
@@ -855,6 +878,17 @@ namespace DarkOrbitPort.Core
                     if (cr.Host == null || !GodotObject.IsInstanceValid(cr.Host)) continue;
                     Vector3 lp = cr.Host.ToLocal(bayPos);
                     if (lp.X < cr.Min.X - 12f || lp.X > cr.Max.X + 12f || lp.Z < cr.Min.Z - 12f || lp.Z > cr.Max.Z + 12f)
+                        continue;
+                    // Only the building that owns this bay: the bay must sit within the
+                    // host's own compact part footprint (24 m margin).  The huge Catwalk
+                    // room bounds also cover distant bays (ModSpawn2 covers the ice bay
+                    // 175 m away); showing that riveted shell while docked walls off the
+                    // open snow canyon.
+                    Vector3 coreMn = cr.Room.HasMeta("coreMin") ? (Vector3)cr.Room.GetMeta("coreMin") : new Vector3(cr.Min.X, cr.Min.Y, cr.Min.Z);
+                    Vector3 coreMx = cr.Room.HasMeta("coreMax") ? (Vector3)cr.Room.GetMeta("coreMax") : new Vector3(cr.Max.X, cr.Max.Y, cr.Max.Z);
+                    const float ownedMargin = 24f;
+                    if (lp.X < coreMn.X - ownedMargin || lp.X > coreMx.X + ownedMargin ||
+                        lp.Z < coreMn.Z - ownedMargin || lp.Z > coreMx.Z + ownedMargin)
                         continue;
                     Vector3 hp = cr.Host.GlobalPosition;
                     float d = new Vector2(hp.X - _currentBay.Pos.X, hp.Z - _currentBay.Pos.Z).Length();
@@ -1429,14 +1463,13 @@ namespace DarkOrbitPort.Core
                     continue;
                 }
                 // Ice RepairBay sits at map (279, 18, 148) and docks the ship at
-                // bay.Y+5 = 23.  Spawn the complete ModBay.wssc industrial hall
-                // (all seven sub-meshes, three arms and the warm bay light) with
-                // its pad plane (local y=-10) at 20.6, 2.4 m under the docked
-                // ship and cleanly above the canyon terrain.
-                float shellY = Mathf.Max(bay.Pos.Y + 12.6f,
-                    Map.StructureY(bay.Src, Terrain.MapData.BayFootprintRadius, -12f, 1f));
+                // bay.Y+5 = 23.  The compact ModBay pad assembly's pad plane is
+                // local y=+0.10, so bay.Y+2.50 puts RepairbayFloor at 20.6 (2.4 m
+                // under the docked ship) on a compact octagonal catwalk deck rooted
+                // on the canyon floor (no 88 m panel_128 slab, no Catwalk hall walls).
+                float shellY = bay.Pos.Y + 2.50f;
                 var bayPos = new Vector3(bay.Pos.X, shellY, bay.Pos.Z);
-                var shell = SpawnModBayShell(bayPos, bay.Src.Rotation, "ModBay");
+                var shell = SpawnSinglePadModBay(bayPos, bay.Src.Rotation, "ModBay");
                 if (shell == null) continue;
                 RemoveBayOverlay(bay);
                 bay.UsesScenePad = true;
@@ -1463,8 +1496,12 @@ namespace DarkOrbitPort.Core
             if (desc == "BaseAlpha" && Map.Objects.Exists(x => x != null && x.Desc == "RepairBay") &&
                 !Map.Objects.Exists(x => x != null && x.Desc == "ModBay"))
             {
-                // ice.wdat: the RepairBay is rendered with the complete ModBay.wssc
-                // hall; omit the huge BaseAlpha deck/towers that overlap and swallow it.
+                // ice.wdat (TMAPOBJECT): RepairBay sits at (279,18,148) with no ModBay
+                // object; BaseAlpha sits 81 m away at (207.4,17,186.1) and its Stonejade
+                // floor slab (world x155..313, z160..240, top y7) plus plat/WallT towers,
+                // BaseAlpha2 shell and roof would cut into the bay pad radius and across
+                // the open snow canyon.  Omit the whole BaseAlpha scene on this map; the
+                // bay renders ModBay's own compact pad assembly instead.
                 return;
             }
 
@@ -1535,6 +1572,18 @@ namespace DarkOrbitPort.Core
                 {
                     spawnNode.AddChild(spawnScene);
                     RegisterCatwalkRooms(spawnScene, spawnNode, desc);
+                }
+                if (desc == "ModSpawn2")
+                {
+                    // The two-lobe tech_blue base landing pad had no railing.  Add the
+                    // segmented grill_64 perimeter guardrails around the outer rim of
+                    // both lobes; the openings between the lobes stay clear.
+                    var railRoot = new Node3D { Name = "GuardRail" };
+                    spawnNode.AddChild(railRoot);
+                    TransporterGate.AddGuardRailRing(railRoot, "GuardRailLobeA", TransporterGate.Spawn2LobeAOffsetZ,
+                        TransporterGate.GuardRailRadius, TransporterGate.GuardRailBaseY, 180f, TransporterGate.GuardRailGapDeg);
+                    TransporterGate.AddGuardRailRing(railRoot, "GuardRailLobeB", TransporterGate.Spawn2LobeBOffsetZ,
+                        TransporterGate.GuardRailRadius, TransporterGate.GuardRailBaseY, 0f, TransporterGate.GuardRailGapDeg);
                 }
                 AddSceneColliders(desc == "ModSpawn" ? "modspawn" : "modspawn2", o.Position, spawnRot);
                 return;
@@ -2449,7 +2498,10 @@ namespace DarkOrbitPort.Core
                 bool lightOk = ambE >= 0.128f && ambE <= 0.16f && keyE >= 0.14f && keyE <= 0.17f;
                 GD.Print($"[Smoke] ambient lift: ambient={ambE:0.000} key={keyE:0.000} ok={lightOk}");
                 if (!lightOk) GD.PrintErr("[Smoke] ambient light lift check failed");
-                // Sector 1 repair bay must carry the complete ModBay shell, not the bare overlay pad.
+                // Sector 1 repair bay uses the compact ModBay pad assembly on the canyon
+                // floor: octagonal RepairbayFloor pad, compact octagonal catwalk deck,
+                // Railing/grill_64, light_64 ring, bay lights and three RepairBayArm arms.
+                // No 88 m panel_128 slab / Catwalk hall and no BaseAlpha slab or wall.
                 var shell = WorldRoot.GetNodeOrNull<Node3D>("ModBay");
                 var shellRoom = shell?.GetNodeOrNull<Node3D>("Scene_modbay");
                 var padMi = shellRoom?.GetNodeOrNull<MeshInstance3D>("Pad_RepairbayFloor");
@@ -2459,6 +2511,7 @@ namespace DarkOrbitPort.Core
                     pm.CullMode == BaseMaterial3D.CullModeEnum.Disabled && pm.EmissionEnergyMultiplier <= 0.2f;
                 int partCount = 0, addLights = 0, bayOmnis = 0;
                 bool hasWalls = false, hasDam2 = false, hasGdoor = false, hasPanel = false, hasRailing = false, hasLightRing = false;
+                float panelSpanX = 999f, panelSpanZ = 999f;
                 if (shellRoom != null)
                 {
                     foreach (Node ch in shellRoom.GetChildren())
@@ -2469,7 +2522,13 @@ namespace DarkOrbitPort.Core
                         if (cn == "Default_Catwalk") hasWalls = true;
                         if (cn.Contains("dam2")) hasDam2 = true;
                         if (cn.Contains("gdoor")) hasGdoor = true;
-                        if (cn.Contains("panel_128")) hasPanel = true;
+                        if (cn.Contains("panel_128"))
+                        {
+                            hasPanel = true;
+                            var pa = bmi.Mesh.GetAabb();
+                            panelSpanX = pa.Size.X;
+                            panelSpanZ = pa.Size.Z;
+                        }
                         if (cn.Contains("grill_64")) hasRailing = true;
                         if (cn.Contains("light_64"))
                         {
@@ -2483,12 +2542,14 @@ namespace DarkOrbitPort.Core
                 bool roofCanopy = shellRoom?.GetNodeOrNull<Node3D>("BayRoofCanopy") != null;
                 bool iceScenePad = Bays.Count > 0 && Bays[0].UsesScenePad;
                 bool overlaySkipped = Bays.Count > 0 && Bays[0].Node.GetNodeOrNull("LandingPad") == null && Bays[0].Node.GetNodeOrNull("Pad") == null;
-                // Complete ModBay.wssc shell: the pad sub-mesh sits at local y=-10.
-                float padPlaneY = shell != null ? shell.Position.Y + Assets.ModBayPadLocalY : 0f;
+                // Compact single-pad assembly: the RepairbayFloor pad plane is local y=+0.10.
+                float padPlaneY = shell != null ? shell.Position.Y + Assets.ModBayPadPlaneY : 0f;
                 float dockY = Bays.Count > 0 ? Bays[0].Pos.Y + Bays[0].ShipPosOffset.Y : 0f;
                 float groundY = Bays.Count > 0 ? Map.MaxTerrainAround(Bays[0].Pos.X, Bays[0].Pos.Z, Terrain.MapData.BayFootprintRadius) : 0f;
                 bool elevOk = shell != null && padPlaneY > groundY + 0.5f && padPlaneY <= dockY - 1f && padPlaneY >= dockY - 4.5f;
                 float bayY = Bays.Count > 0 ? Bays[0].Pos.Y : 0f;
+                var spawn2Room = WorldRoot.GetNodeOrNull<Node3D>("ModSpawn_ModSpawn2/Scene_modspawn2/CatwalkRoom");
+                bool roomHiddenDocked = true, roomHiddenPlaying = true;
                 if (Bays.Count > 0)
                 {
                     var bay = Bays[0];
@@ -2502,6 +2563,8 @@ namespace DarkOrbitPort.Core
                     UpdateBays(1f / 60f);
                 }
                 bool docked = State == GameState.RepairBay && _dockingBay == null;
+                UpdateCatwalkVisibility();
+                roomHiddenDocked = spawn2Room == null || !spawn2Room.Visible;
                 string armDock = RepairArmMotion;
                 bool sawIdle1 = false, sawIdle2 = false;
                 for (int a = 0; a < 480 && State == GameState.RepairBay; a++)
@@ -2511,6 +2574,8 @@ namespace DarkOrbitPort.Core
                     if (RepairArmMotion == "idle2") sawIdle2 = true;
                 }
                 LeaveRepairBay();
+                UpdateCatwalkVisibility();
+                roomHiddenPlaying = spawn2Room == null || !spawn2Room.Visible;
                 string armExit = RepairArmMotion;
                 for (int a = 0; a < 70; a++) UpdateRepairArms(1f / 60f);
                 string armAfter = RepairArmMotion;
@@ -2520,7 +2585,7 @@ namespace DarkOrbitPort.Core
                 if (!armsOk) GD.PrintErr("[Smoke] repair arm motion check failed");
                 _dockCooldown = 0f;
                 // Alignment: Railing ring and the three arm pivots must be centred on
-                // the pad, and the scaled landing pad must close the panel rim hole.
+                // the pad, and the scaled landing pad must close the deck inner rim.
                 float railCenterR = -1f, padFillR = 0f;
                 if (shellRoom != null)
                 {
@@ -2531,9 +2596,9 @@ namespace DarkOrbitPort.Core
                         railCenterR = new Vector2(rc.X, rc.Z).Length();
                     }
                     var padNode = shellRoom.GetNodeOrNull<Node3D>("Pad_RepairbayFloor");
-                    if (padNode != null && Assets.TryMeshBounds("buildings/modbay_Default_pad", out var pmn, out var pmx))
+                    if (padNode != null && Assets.TryMeshBounds("buildings/landingpad", out var pmn, out var pmx))
                     {
-                        float rawR = Mathf.Max(Mathf.Abs(pmn.X), Mathf.Max(Mathf.Abs(pmx.X), Mathf.Max(Mathf.Abs(pmn.Z), Mathf.Abs(pmx.Z))));
+                        float rawR = Mathf.Max(Mathf.Max(Mathf.Abs(pmn.X), Mathf.Abs(pmx.X)), Mathf.Max(Mathf.Abs(pmn.Z), Mathf.Abs(pmx.Z)));
                         padFillR = rawR * Mathf.Max(padNode.Scale.X, padNode.Scale.Z);
                     }
                 }
@@ -2544,18 +2609,20 @@ namespace DarkOrbitPort.Core
                     armRingMinR = Mathf.Min(armRingMinR, ar);
                     armRingMaxR = Mathf.Max(armRingMaxR, ar);
                 }
-                // ModBay pad bounds half-width 13.5 m * scale 1.62 = 21.87 m,
-                // which closes the 19.5 m panel recess cleanly.
+                // landingpad bounds half-width 19.94 m * scale 1.09 = 21.74 m flat
+                // radius, which closes the deck's 21.5 m inner rim cleanly.
                 bool alignOk = railCenterR >= 0f && railCenterR < 1f && _repairArms.Count == 3 &&
                     armRingMinR > 19f && armRingMaxR < 21f && padFillR >= 21.6f;
-                GD.Print($"[Smoke] ModBay bay alignment: railCenterR={railCenterR:0.00} armRingR={armRingMinR:0.00}-{armRingMaxR:0.00} padFlatR={padFillR:0.00} ok={alignOk}");
-                if (!alignOk) GD.PrintErr("[Smoke] ModBay bay alignment check failed");
-                bool fullShell = hasWalls && hasDam2 && hasGdoor && hasPanel && hasRailing && hasLightRing && roofCanopy;
-                bool shellOk = shell != null && partCount >= 7 && fullShell &&
-                    addLights > 0 && bayOmnis > 0 && padTex && iceScenePad && overlaySkipped && elevOk && alignOk &&
-                    _repairArms.Count == 3 && bayY > 0f;
-                GD.Print($"[Smoke] sector1 bay shell: shell={shell != null} fullShell={fullShell} parts={partCount} walls={hasWalls} dam2={hasDam2} gdoor={hasGdoor} panel={hasPanel} railing={hasRailing} lightRing={hasLightRing} additiveLights={addLights} omnis={bayOmnis} arms={_repairArms.Count} repairbayFloor={padTex} roof={roofCanopy} scenePad={iceScenePad} overlaySkipped={overlaySkipped} padPlaneY={padPlaneY:0.00} dockY={dockY:0.00} groundY={groundY:0.00} elevationOk={elevOk} alignOk={alignOk} ok={shellOk}");
-                if (!shellOk) GD.PrintErr("[Smoke] sector1 ModBay shell check failed");
+                GD.Print($"[Smoke] single-pad bay alignment: railCenterR={railCenterR:0.00} armRingR={armRingMinR:0.00}-{armRingMaxR:0.00} padFlatR={padFillR:0.00} ok={alignOk}");
+                if (!alignOk) GD.PrintErr("[Smoke] single-pad bay alignment check failed");
+                bool compactDeckOk = hasPanel && panelSpanX >= 45f && panelSpanX <= 66f && panelSpanZ >= 45f && panelSpanZ <= 66f;
+                bool singlePad = !hasWalls && !hasDam2 && !hasGdoor && !roofCanopy;
+                bool shellOk = shell != null && partCount >= 4 && singlePad && compactDeckOk &&
+                    hasRailing && hasLightRing && addLights > 0 && bayOmnis > 0 && padTex && iceScenePad &&
+                    overlaySkipped && elevOk && alignOk && _repairArms.Count == 3 && bayY > 0f &&
+                    roomHiddenDocked && roomHiddenPlaying;
+                GD.Print($"[Smoke] sector1 bay shell: shell={shell != null} singlePad={singlePad} parts={partCount} walls={hasWalls} dam2={hasDam2} gdoor={hasGdoor} panel={hasPanel} panelSpan={panelSpanX:0.0}x{panelSpanZ:0.0} compactDeck={compactDeckOk} railing={hasRailing} lightRing={hasLightRing} additiveLights={addLights} omnis={bayOmnis} arms={_repairArms.Count} repairbayFloor={padTex} roof={roofCanopy} scenePad={iceScenePad} overlaySkipped={overlaySkipped} spawnRoomHiddenDocked={roomHiddenDocked} spawnRoomHiddenPlaying={roomHiddenPlaying} padPlaneY={padPlaneY:0.00} dockY={dockY:0.00} groundY={groundY:0.00} elevationOk={elevOk} alignOk={alignOk} ok={shellOk}");
+                if (!shellOk) GD.PrintErr("[Smoke] sector1 compact ModBay bay check failed");
                 }
             }
             bool meshesOk = Assets.HasModel("enemies/efighter") && Assets.HasModel("enemies/ehider") &&
@@ -2677,13 +2744,70 @@ namespace DarkOrbitPort.Core
                     foreach (var o in Map.GlobalObjects) CheckGatePair(o);
                     foreach (var o in Map.Objects) CheckGatePair(o);
                     bool gatePlaceOk = gatesTotal > 0 && gatesPaired == gatesTotal;
-                    bool railOk = railParts >= 100 && grillParts >= 60 && railLit && railTopY >= TransporterGate.RimLocalY + 0.8f &&
-                        minRailR >= 10.8f && minGapDeg >= (TransporterGate.GuardRailGapDeg * 0.5f - 2f);
+                    // Outer-rim guardrail: r=19.2 on the stone skirt, top at local y=1.76.
+                    bool railOk = railParts >= 120 && grillParts >= 60 && railLit &&
+                        railTopY >= TransporterGate.GuardRailBaseY + TransporterGate.GuardRailHeight - 0.05f &&
+                        minRailR >= 18.5f && minGapDeg >= (TransporterGate.GuardRailGapDeg * 0.5f - 2f);
                     GD.Print($"[Smoke] transporter guardrail: parts={railParts} grill64={grillParts} lit={railLit} topY={railTopY:0.00} rimY={TransporterGate.RimLocalY:0.00} railR={minRailR:0.00} gapDeg={minGapDeg:0.0} baseGates={gatesPaired}/{gatesTotal} ok={railOk} [{string.Join(" ", gateChecks)}]");
                     if (!railOk) GD.PrintErr("[Smoke] transporter guardrail parts/material/rim placement check failed");
                     if (!gatePlaceOk) GD.PrintErr("[Smoke] ModTransporter placement check failed");
                     gateProbeNode.Free();
                 }
+            }
+            {
+                // ModSpawn2 (the MineCo base landing pad at 0:21-0:27) is the two-lobe
+                // tech_blue stone rim.  It carries the same outer-rim grill_64 guardrail
+                // on both lobes, with the openings between the lobes kept clear.
+                var spawn2Node = WorldRoot.GetNodeOrNull<Node3D>("ModSpawn_ModSpawn2");
+                var railRoot = spawn2Node?.GetNodeOrNull<Node3D>("GuardRail");
+                int spParts = 0, spGrill = 0, rings = 0;
+                bool spLit = false, ringsOk = railRoot != null, seenA = false, seenB = false, gapsOk = true;
+                if (railRoot != null)
+                {
+                    foreach (Node rn in railRoot.GetChildren())
+                    {
+                        if (rn is not Node3D ring || !ring.HasMeta("radius")) { ringsOk = false; continue; }
+                        rings++;
+                        float rr = (float)ring.GetMeta("radius");
+                        float cg = (float)ring.GetMeta("gapDeg");
+                        float cc = (float)ring.GetMeta("gapCenterDeg");
+                        float cz = (float)ring.GetMeta("centerZ");
+                        float by = (float)ring.GetMeta("baseY");
+                        if (Mathf.Abs(cz - TransporterGate.Spawn2LobeAOffsetZ) < 0.6f && Mathf.Abs(cc - 180f) < 0.1f) seenA = true;
+                        if (Mathf.Abs(cz - TransporterGate.Spawn2LobeBOffsetZ) < 0.6f && Mathf.Abs(cc) < 0.1f) seenB = true;
+                        int rp = 0, rg = 0;
+                        float minGapDist = 180f, minR = float.MaxValue, maxY = 0f;
+                        foreach (Node pn in ring.GetChildren())
+                        {
+                            if (pn is not MeshInstance3D mi) continue;
+                            spParts++; rp++;
+                            if (mi.MaterialOverride is StandardMaterial3D sm && sm.AlbedoTexture == Assets.Texture("models/grill_64"))
+                            {
+                                spGrill++; rg++;
+                                if (sm.EmissionEnabled && sm.EmissionEnergyMultiplier >= 0.25f) spLit = true;
+                            }
+                            Vector3 p = mi.Position;
+                            float dx = p.X, dz = p.Z - cz;
+                            minR = Mathf.Min(minR, Mathf.Sqrt(dx * dx + dz * dz));
+                            maxY = Mathf.Max(maxY, p.Y);
+                            float ang = Mathf.RadToDeg(Mathf.Atan2(dx, dz));
+                            minGapDist = Mathf.Min(minGapDist, Mathf.Abs(Mathf.Wrap(ang - cc, -180f, 180f)));
+                        }
+                        // No rail mesh inside the opening, an opening really exists at the
+                        // expected bearing, and the ring sits on the outer stone rim.
+                        bool ringGapOk = minGapDist >= cg * 0.5f - 2f && minGapDist <= cg * 0.5f + 8f;
+                        bool ringGeomOk = minR >= 18.5f && maxY >= by + TransporterGate.GuardRailHeight - 0.05f;
+                        if (rp < 120 || rg < 60 || rr < 18.5f || cg < TransporterGate.GuardRailGapDeg - 0.1f || !ringGapOk || !ringGeomOk)
+                        {
+                            ringsOk = false;
+                            gapsOk &= ringGapOk;
+                        }
+                    }
+                }
+                bool spawnRailOk = spawn2Node != null && railRoot != null && rings == 2 && seenA && seenB &&
+                    spParts >= 240 && spGrill >= 120 && spLit && ringsOk;
+                GD.Print($"[Smoke] spawn pad guardrail: node={spawn2Node != null} rings={rings} lobeA={seenA} lobeB={seenB} parts={spParts} grill64={spGrill} lit={spLit} gapsOk={gapsOk} ringsOk={ringsOk} ok={spawnRailOk}");
+                if (!spawnRailOk) GD.PrintErr("[Smoke] ModSpawn2 pad guardrail check failed");
             }
             bool colliderOk = ColliderCount > 0;
             bool baySafeOk = true;
