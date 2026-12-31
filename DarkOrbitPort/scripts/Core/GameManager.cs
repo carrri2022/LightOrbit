@@ -324,6 +324,14 @@ namespace DarkOrbitPort.Core
                         GD.Print("[Smoke] level1 special triggers: " + string.Join(" | ", ex0));
                     }
                     GD.Print($"[Smoke] player pos={Player.Pos} heading={Player.Heading:0} hull={Player.Hull}/{Player.MaxHull} shield={Player.Shield}/{Player.MaxShield} mana={Player.Mana}/{Player.MaxMana} gunSlots={Player.GunSlots} maxVel={Player.MaxVel}");
+                    {
+                        bool hullFull = Player.MaxHull > 0f && Mathf.Abs(Player.Hull - Player.MaxHull) < 0.01f;
+                        bool shieldFull = Player.Shield >= Player.MaxShield - 0.01f;
+                        bool manaFull = Player.Mana >= Player.MaxMana - 0.01f;
+                        bool newGameFull = hullFull && shieldFull && manaFull;
+                        GD.Print($"[Smoke] new game start: hull={Player.Hull:0.0}/{Player.MaxHull:0.0} shield={Player.Shield:0.0}/{Player.MaxShield:0.0} mana={Player.Mana:0.0}/{Player.MaxMana:0.0} full={newGameFull} ok={newGameFull}");
+                        if (!newGameFull) GD.PrintErr("[Smoke] new game hull start check failed");
+                    }
                     SpawnEnemyDrop("EnergyPower1", Player.Pos + new Vector3(2f, 0f, 0f));
                     SpawnEnemyDrop("DroppedRes", Player.Pos + new Vector3(7f, 0f, 0f));
                     GD.Print($"[Smoke] enemy drops: pickups={DroppedPickups.Count} first={(DroppedPickups.Count > 0 ? DroppedPickups[0].Name : "none")} resources={Resources.Count} bayRadius={(Bays.Count > 0 ? Bays[0].Radius : 0f):0.00}");
@@ -1066,6 +1074,11 @@ namespace DarkOrbitPort.Core
             Player.CargoBonus = 0;
             Player.Cargo = 0f;
             Player.RecomputeStats(this, true);
+            // New games always start with full hull/shield/energy bars, matching
+            // player.java's fresh ship (h_hp = h_maxHp); the HUD fills Hull/MaxHull.
+            Player.Hull = Player.MaxHull;
+            Player.Shield = Player.MaxShield;
+            Player.Mana = Player.MaxMana;
         }
 
         public void StartNewGame(int difficulty, bool skipLoadScreen = false)
@@ -1246,17 +1259,18 @@ namespace DarkOrbitPort.Core
             env.FogDensity = 1f;
             env.FogLightEnergy = 1f;
             env.FogSunScatter = 0f;
-            // Original 2001 mood, lifted ~18% from the old 0.11 / 0.12 fill so canyon
-            // snow slopes, craters and station walkways read slightly easier while deep
-            // shadows stay dark.  Local ship lights, weapon effects and station bay lamps
-            // still reveal nearby terrain and structures.
+            // Original 2001 mood, lifted another ~18% (ambient 0.13 -> 0.156 and
+            // key fill 0.142 -> 0.168) so canyon snow slopes, craters and station
+            // walkways read slightly easier while deep shadows stay dark.  Local
+            // ship lights, weapon effects and station bay lamps still reveal nearby
+            // terrain and structures.
             bool bossFog = LevelIndex == 5;
             env.AmbientLightColor = new Color(0.38f, 0.46f, 0.68f);
-            env.AmbientLightEnergy = bossFog ? 0.236f : 0.13f;
+            env.AmbientLightEnergy = bossFog ? 0.278f : 0.156f;
             if (KeyLight != null)
             {
                 KeyLight.LightColor = new Color(0.8f, 0.86f, 1f);
-                KeyLight.LightEnergy = bossFog ? 0.236f : 0.142f;
+                KeyLight.LightEnergy = bossFog ? 0.278f : 0.168f;
                 KeyLight.RotationDegrees = new Vector3(-52f, 38f, 0f);
             }
         }
@@ -2492,10 +2506,10 @@ namespace DarkOrbitPort.Core
             LogSectorAudit(1);
             State = GameState.Playing;
             {
-                // Slight global fill lift (+18% over the old 0.11 / 0.12 values).
+                // Slight global fill lift (+18% over the 208cc6a 0.13 / 0.142 values).
                 float ambE = WorldEnv?.Environment != null ? WorldEnv.Environment.AmbientLightEnergy : 0f;
                 float keyE = KeyLight != null ? KeyLight.LightEnergy : 0f;
-                bool lightOk = ambE >= 0.128f && ambE <= 0.16f && keyE >= 0.14f && keyE <= 0.17f;
+                bool lightOk = ambE >= 0.150f && ambE <= 0.165f && keyE >= 0.160f && keyE <= 0.175f;
                 GD.Print($"[Smoke] ambient lift: ambient={ambE:0.000} key={keyE:0.000} ok={lightOk}");
                 if (!lightOk) GD.PrintErr("[Smoke] ambient light lift check failed");
                 // Sector 1 repair bay uses the compact ModBay pad assembly on the canyon
@@ -3077,6 +3091,7 @@ namespace DarkOrbitPort.Core
                     bool closedLegsHidden = !hider.HiderOpenModelVisible;
                     bool sawOpenModel = false, openLit = false, legsDuringWindup = false, openDuringWaking = false;
                     float maxLegSpan = 0f, shockLegSpan = 0f;
+                    int maxOpenMeshes = 0;
                     for (int f = 0; f < 480 && hider.Alive; f++)
                     {
                         hider.UpdateEnemy(this, 1f / 60f);
@@ -3088,6 +3103,7 @@ namespace DarkOrbitPort.Core
                         {
                             sawOpenModel = true;
                             maxLegSpan = Mathf.Max(maxLegSpan, hider.HiderLegSpan);
+                            maxOpenMeshes = Mathf.Max(maxOpenMeshes, hider.HiderOpenMeshCount);
                             if (hider.HiderLegCount >= 4 && hider.HiderOpenLit) openLit = true;
                             if (hider.HiderWindup) legsDuringWindup = true;
                             if (hider.HiderShocking && shockLegSpan <= 0f) shockLegSpan = hider.HiderLegSpan;
@@ -3152,10 +3168,10 @@ namespace DarkOrbitPort.Core
                     float closedShellAgain = hider.HiderShellAngle;
                     bool legsHiddenAgain = !hider.HiderOpenModelVisible;
                     bool legsOk = closedLegsHidden && sawOpenModel && legsHiddenAgain && openLit && legsDuringWindup && !openDuringWaking &&
-                        hider.HiderLegCount >= 4 && maxLegSpan >= 5.5f && shockLegSpan >= 5.5f;
+                        hider.HiderLegCount >= 4 && maxOpenMeshes >= 8 && maxLegSpan >= 5.5f && shockLegSpan >= 5.5f;
                     bool stanceOk = closedW <= 0.72f && openW >= 0.96f && closedWAgain <= 0.72f && openUniform
                         && closedShell <= 2f && openShell >= 24f && closedShellAgain <= 2f && legsOk;
-                    GD.Print($"[Smoke] hider shock: open={sawOpen} windup={sawWindup} shock={sawShock} lightning={sawLightning} arcAtShip={arcAtShip} dmg={dmg:0.0} firstDmgFrame={firstDmgFrame} shockFrame={firstShockFrame} shockOpen={openAtShock:0.00} windupOpen={windupMin:0.00}->{windupMax:0.00} unfoldedBeforeShock={unfoldedBeforeShock} stanceScale={closedW:0.00}->{openW:0.00}->{closedWAgain:0.00} uniform={openUniform} shellAngle={closedShell:0.0}->{openShell:0.0}->{closedShellAgain:0.0} legsClosed={closedLegsHidden} legsOpen={sawOpenModel} openDuringWaking={openDuringWaking} legsClosedAgain={legsHiddenAgain} legCount={hider.HiderLegCount} legSpan={maxLegSpan:0.00} shockLegSpan={shockLegSpan:0.00} legsWindup={legsDuringWindup} lit={openLit} stanceOk={stanceOk} dormant={returnedDormant} closeOpen={closedOpen:0.00} closedAgain={closedAgain} closeFrames={closeFrames} motion={hider.WsadMotion} state={hider.HiderState}");
+                    GD.Print($"[Smoke] hider shock: open={sawOpen} windup={sawWindup} shock={sawShock} lightning={sawLightning} arcAtShip={arcAtShip} dmg={dmg:0.0} firstDmgFrame={firstDmgFrame} shockFrame={firstShockFrame} shockOpen={openAtShock:0.00} windupOpen={windupMin:0.00}->{windupMax:0.00} unfoldedBeforeShock={unfoldedBeforeShock} stanceScale={closedW:0.00}->{openW:0.00}->{closedWAgain:0.00} uniform={openUniform} shellAngle={closedShell:0.0}->{openShell:0.0}->{closedShellAgain:0.0} legsClosed={closedLegsHidden} legsOpen={sawOpenModel} openDuringWaking={openDuringWaking} legsClosedAgain={legsHiddenAgain} legCount={hider.HiderLegCount} openMeshes={maxOpenMeshes} legSpan={maxLegSpan:0.00} shockLegSpan={shockLegSpan:0.00} legsWindup={legsDuringWindup} lit={openLit} stanceOk={stanceOk} dormant={returnedDormant} closeOpen={closedOpen:0.00} closedAgain={closedAgain} closeFrames={closeFrames} motion={hider.WsadMotion} state={hider.HiderState}");
                     if (!sawOpen || !sawWindup || !sawShock || !sawLightning || !arcAtShip || dmg <= 0f || firstDmgFrame < 0 || !unfoldedBeforeShock || !closedAgain || !stanceOk)
                         GD.PrintErr("[Smoke] hider shock probe failed");
                     Player.Pos = oldPos;

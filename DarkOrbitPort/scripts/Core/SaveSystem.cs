@@ -41,7 +41,9 @@ namespace DarkOrbitPort.Core
 
         public int Stash { get; set; }
         public float HullResources { get; set; }
-        public float HullHp { get; set; }
+        // -1 means "not recorded" (fresh save or new game): ApplySave starts the ship
+        // at MaxHull, matching player.java's fresh ship (h_hp = h_maxHp).
+        public float HullHp { get; set; } = -1f;
         public float ShieldHp { get; set; }
         public float Mana { get; set; }
         public int Flags { get; set; }
