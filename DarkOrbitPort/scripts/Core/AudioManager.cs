@@ -29,9 +29,27 @@ namespace DarkOrbitPort.Core
         private string _musicKey = "";
         private float _engineLevel, _engineTarget;
         // Original cSoundManager plays effects, ambience and music at full 127/127 volume.
+        // The port lifts the background music and ambient beds +6 dB relative to SFX
+        // (a linear x2 gain); at the default 80% music slider that still lands about
+        // +4 dB above full-scale SFX so the soundtrack and sector ambience sit clearly
+        // in the mix without touching weapon/engine levels.
+        public const float BackgroundBoostDb = 6f;
+        public const float BackgroundBoostLinear = 2f;
+        private const float MaxBackgroundLinear = 4f;
         public float SfxVolume = 1f;
         public float AmbientVolume = 1f;
         public float MusicVolume = 1f;
+        public float MusicGainDb => BackgroundBoostDb;
+        public float AmbientGainDb => BackgroundBoostDb;
+        public float MusicPlayerDb => _music != null ? _music.VolumeDb : -80f;
+        public float AmbientPlayerDb => _ambient != null && _ambient.Stream != null ? _ambient.VolumeDb : -80f;
+        public float BgLoopPlayerDb => _bgLoop != null && _bgLoop.Stream != null ? _bgLoop.VolumeDb : -80f;
+        /// <summary>Linear gain used for the last /Sounds/World random ambient cue (0 = none yet).</summary>
+        public float LastWorldCueLinear { get; private set; }
+        /// <summary>Linear music gain for a 0..1 slider value including the +6 dB bus lift.</summary>
+        public float EffectiveMusicLinear(float slider) => Mathf.Clamp(slider * BackgroundBoostLinear, 0.0001f, MaxBackgroundLinear);
+        /// <summary>Linear ambient-bed gain for a 0..1 SFX slider value including the +6 dB bus lift.</summary>
+        public float EffectiveAmbientLinear(float slider) => Mathf.Clamp(slider * BackgroundBoostLinear, 0.0001f, MaxBackgroundLinear);
         // Listener position for continuously updated positional sounds (cSoundManager.soundNode).
         public Vector3 ListenerPos;
         private readonly bool[] _posTracked = new bool[PoolSize];
@@ -80,7 +98,7 @@ namespace DarkOrbitPort.Core
             if (string.IsNullOrEmpty(key)) { StopMusic(); return; }
             if (key == _musicKey && _music.Playing)
             {
-                _music.VolumeDb = Mathf.LinearToDb(Mathf.Clamp(MusicVolume * volume, 0.0001f, 1.2f));
+                _music.VolumeDb = Mathf.LinearToDb(EffectiveMusicLinear(MusicVolume * volume));
                 return;
             }
             _musicKey = key;
@@ -90,7 +108,7 @@ namespace DarkOrbitPort.Core
             var st = Assets.SoundLoop("music/" + key);
             if (st == null) return;
             _music.Stream = st;
-            _music.VolumeDb = Mathf.LinearToDb(Mathf.Clamp(MusicVolume * volume, 0.0001f, 1.2f));
+            _music.VolumeDb = Mathf.LinearToDb(EffectiveMusicLinear(MusicVolume * volume));
             _music.Play();
         }
 
@@ -104,20 +122,20 @@ namespace DarkOrbitPort.Core
             {
                 if (MusicVolume > 0.001f)
                 {
-                    _music.VolumeDb = Mathf.LinearToDb(Mathf.Clamp(MusicVolume, 0.0001f, 1.2f));
+                    _music.VolumeDb = Mathf.LinearToDb(EffectiveMusicLinear(MusicVolume));
                     if (!_music.Playing) _music.Play();
                 }
                 else _music.Stop();
             }
             if (_ambient.Stream != null)
             {
-                _ambient.VolumeDb = Mathf.LinearToDb(Mathf.Max(0.0001f, AmbientVolume));
+                _ambient.VolumeDb = Mathf.LinearToDb(EffectiveAmbientLinear(AmbientVolume));
                 if (SfxVolume > 0.001f && !_ambient.Playing) _ambient.Play();
                 else if (SfxVolume <= 0.001f) _ambient.Stop();
             }
             if (_bgLoop.Stream != null)
             {
-                _bgLoop.VolumeDb = Mathf.LinearToDb(Mathf.Max(0.0001f, AmbientVolume));
+                _bgLoop.VolumeDb = Mathf.LinearToDb(EffectiveAmbientLinear(AmbientVolume));
                 if (SfxVolume > 0.001f && !_bgLoop.Playing) _bgLoop.Play();
                 else if (SfxVolume <= 0.001f) _bgLoop.Stop();
             }
@@ -276,7 +294,7 @@ namespace DarkOrbitPort.Core
             PlayRaw(rel, 1f, pitchJitter);
         }
 
-        private void PlayRaw(string rel, float linearVolume, float pitchJitter = 0f)
+        private void PlayRaw(string rel, float linearVolume, float pitchJitter = 0f, float maxLinear = 1.2f)
         {
             _lastPoolIndex = -1;
             if (string.IsNullOrEmpty(rel) || SfxVolume <= 0.001f) return;
@@ -292,7 +310,7 @@ namespace DarkOrbitPort.Core
             _lastPoolIndex = _pool.IndexOf(player);
             if (_lastPoolIndex >= 0) _posTracked[_lastPoolIndex] = false;
             player.Stream = stream;
-            player.VolumeDb = Mathf.LinearToDb(Mathf.Clamp(linearVolume * SfxVolume, 0.0001f, 1.2f));
+            player.VolumeDb = Mathf.LinearToDb(Mathf.Clamp(linearVolume * SfxVolume, 0.0001f, maxLinear));
             player.PitchScale = 1f + ((float)GD.Randf() * 2f - 1f) * pitchJitter;
             player.Play();
         }
@@ -323,7 +341,7 @@ namespace DarkOrbitPort.Core
             var st = Assets.SoundLoop(rel);
             if (st == null) return;
             _ambient.Stream = st;
-            _ambient.VolumeDb = Mathf.LinearToDb(Mathf.Max(0.001f, AmbientVolume));
+            _ambient.VolumeDb = Mathf.LinearToDb(EffectiveAmbientLinear(AmbientVolume));
             _ambient.Play();
         }
 
@@ -365,7 +383,7 @@ namespace DarkOrbitPort.Core
                 if (st != null)
                 {
                     _bgLoop.Stream = st;
-                    _bgLoop.VolumeDb = Mathf.LinearToDb(Mathf.Max(0.001f, AmbientVolume));
+                    _bgLoop.VolumeDb = Mathf.LinearToDb(EffectiveAmbientLinear(AmbientVolume));
                     _bgLoop.Play();
                 }
             }
@@ -404,7 +422,11 @@ namespace DarkOrbitPort.Core
                 {
                     _worldTimer = _worldDelay * (1f + (float)GD.Randf() * 0.5f);
                     var pick = _worldSounds[(int)(GD.Randf() * _worldSounds.Count) % _worldSounds.Count];
-                    if (!string.IsNullOrEmpty(pick.Sound)) Play(pick.Sound, 1f, 0f);
+                    if (!string.IsNullOrEmpty(pick.Sound))
+                    {
+                        LastWorldCueLinear = Mathf.Clamp(BackgroundBoostLinear * SfxVolume, 0.0001f, MaxBackgroundLinear);
+                        PlayRaw(pick.Sound, BackgroundBoostLinear, 0f, MaxBackgroundLinear);
+                    }
                     WorldShake = pick.Shake;
                     _worldShakeLeft = pick.ShakeTime;
                 }

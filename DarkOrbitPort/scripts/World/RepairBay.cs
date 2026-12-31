@@ -42,18 +42,10 @@ namespace DarkOrbitPort.World
             Node.Position = Pos;
             Node.RotationDegrees = src.Rotation;
 
-            // Crisp RepairbayFloor plate: the texture keeps its own contrast (the old
-            // flat emission washed it out to a plain grey octagon).
+            // Crisp RepairbayFloor plate shared with the ModBay shell pad: the texture
+            // keeps its own teal/yellow border contrast instead of clipping to grey.
             var floorTex = Assets.Texture("models/RepairbayFloor");
-            var floorMat = Models.Mat(floorTex, new Color(1f, 0.99f, 0.96f), 0.58f);
-            floorMat.Metallic = 0.08f;
-            if (floorTex != null)
-            {
-                floorMat.EmissionEnabled = true;
-                floorMat.Emission = Colors.White;
-                floorMat.EmissionTexture = floorTex;
-                floorMat.EmissionEnergyMultiplier = 0.28f;
-            }
+            var floorMat = Models.RepairbayFloorMat(floorTex);
 
             // When a ModBay shell object is near this repair bay (boss, maze, ravines),
             // snap the octagonal landing pad flush on the ModBay.wssc pad plane
@@ -127,7 +119,7 @@ namespace DarkOrbitPort.World
                 Name = "BayLight",
                 Position = new Vector3(0f, 20f, 0f),
                 LightColor = new Color(1f, 0.86f, 0.66f),
-                LightEnergy = 2.1f,
+                LightEnergy = 1.25f,
                 OmniRange = 64f,
                 OmniAttenuation = 1.0f,
                 ShadowEnabled = false,

@@ -196,7 +196,9 @@ namespace DarkOrbitPort.Entities
                 Position = new Vector3(0f, 5f, 4f),
                 RotationDegrees = new Vector3(-14f, 180f, 0f),
                 LightColor = new Color(0.80f, 0.92f, 1f),
-                LightEnergy = 7.5f,
+                // Original player.java light is a gentle forward pool, not a floodlight;
+                // 7.5 here blew nearby enemy skins out to flat white under Linear tonemap.
+                LightEnergy = 2.4f,
                 SpotRange = 150f,
                 SpotAngle = 62f,
                 SpotAngleAttenuation = 0.42f,
@@ -209,7 +211,7 @@ namespace DarkOrbitPort.Entities
                 Name = "ShipPointLight",
                 Position = new Vector3(0f, 4f, 0f),
                 LightColor = new Color(0.80f, 0.92f, 1f),
-                LightEnergy = 3.4f,
+                LightEnergy = 1.05f,
                 OmniRange = 64f,
                 OmniAttenuation = 1.0f,
                 ShadowEnabled = false,

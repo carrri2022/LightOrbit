@@ -120,6 +120,7 @@ namespace DarkOrbitPort.Core
         private bool _returnArmed;
         private TriggerZone _warpLocalZone;
         public TriggerZone LastFieldTeleporter => _lastFieldTp;
+        public string LastActivatedTransporterId => _lastFieldTp?.Name ?? "";
         public TriggerZone ReturnPadZone => _returnPad;
         public bool ReturnArmed => _returnArmed;
         private Vector3 _camBase = new Vector3(-18.9f, 49f, -28f);
@@ -1246,13 +1247,13 @@ namespace DarkOrbitPort.Core
                     var lampA = new OmniLight3D
                     {
                         Name = "BayLampCeiling", Position = new Vector3(0f, 26f, 0f),
-                        LightColor = new Color(0.9f, 0.95f, 1f), LightEnergy = 1.8f, OmniRange = 95f, OmniAttenuation = 0.7f,
+                        LightColor = new Color(0.9f, 0.95f, 1f), LightEnergy = 1.15f, OmniRange = 95f, OmniAttenuation = 0.7f,
                     };
                     bayNode.AddChild(lampA);
                     var padLamp = new SpotLight3D
                     {
                         Name = "BayPadLight", Position = new Vector3(0f, 46f, -16f),
-                        LightColor = new Color(1f, 0.95f, 0.85f), LightEnergy = 2.6f,
+                        LightColor = new Color(1f, 0.95f, 0.85f), LightEnergy = 1.35f,
                         SpotRange = 110f, SpotAngle = 52f, SpotAngleAttenuation = 0.45f, SpotAttenuation = 0.8f,
                     };
                     bayNode.AddChild(padLamp);
@@ -1264,7 +1265,7 @@ namespace DarkOrbitPort.Core
                         var sideLamp = new OmniLight3D
                         {
                             Name = "BaySideLamp", Position = lp,
-                            LightColor = new Color(0.95f, 0.9f, 0.8f), LightEnergy = 1.0f,
+                            LightColor = new Color(0.95f, 0.9f, 0.8f), LightEnergy = 0.65f,
                             OmniRange = 58f, OmniAttenuation = 1.0f, ShadowEnabled = false,
                         };
                         bayNode.AddChild(sideLamp);
@@ -1274,7 +1275,7 @@ namespace DarkOrbitPort.Core
                     bayNode.AddChild(new OmniLight3D
                     {
                         Name = "BayPadPool", Position = new Vector3(0f, 9f, 0f),
-                        LightColor = new Color(1f, 0.84f, 0.62f), LightEnergy = 2.0f,
+                        LightColor = new Color(1f, 0.84f, 0.62f), LightEnergy = 0.65f,
                         OmniRange = 38f, OmniAttenuation = 1.15f, ShadowEnabled = false,
                     });
                     // Original RepairBayArm actors stored in the ModBay.wssc manifest
@@ -1347,11 +1348,13 @@ namespace DarkOrbitPort.Core
                 // Original ModSpawn.wssc room with three original energy gate rings
                 // (ModSpawn2.wssc is the larger entrance building on the ice level).
                 var spawnScene = Assets.ModelScene(desc == "ModSpawn" ? "modspawn" : "modspawn2");
-                // ModSpawn2 is authored with its two pads along local -Z, but the map
-                // player start and Baseport trigger sit on the +Z side (one pad is at
-                // z=130, the other at the player start z=165).  Turn the scene 180
-                // degrees so both pads lie side by side on the flat south-west shelf
-                // instead of burying the far pad in the hillside.
+                // TMAPOBJECT ice.wdat places ModSpawn2 at (105.24, 16.1, 130.37) with
+                // rotation 0; the Baseport action-13 trigger (105.3, 130.5) and the
+                // Player map object (105.32, 163.44) are the two 2001 base pads.  The
+                // .wssc model is authored with its pads along local -Z, so apply the
+                // engine's 180-degree model-front turn: pad A lands on the Baseport
+                // trigger (105.24, 131.69) and pad B on the Player start (104.58,
+                // 164.24), matching the original base layout without overlap.
                 Vector3 spawnRot = o.Rotation;
                 if (desc == "ModSpawn2") spawnRot = new Vector3(o.Rotation.X, o.Rotation.Y + 180f, o.Rotation.Z);
                 var spawnNode = new Node3D { Name = "ModSpawn_" + desc, Position = o.Position, RotationDegrees = spawnRot };
@@ -1779,7 +1782,8 @@ namespace DarkOrbitPort.Core
             // walls and buildings still block.  Clear zones keep the ship gliding over
             // and off a transporter rim from any approach angle.
             if (InBayClearZone(from) || InBayClearZone(to) ||
-                InTransporterClearZone(from) || InTransporterClearZone(to)) return p;
+                InTransporterClearZone(from) || InTransporterClearZone(to) ||
+                InTeleportPadClearZone(from) || InTeleportPadClearZone(to)) return p;
             Vector3 delta = to - from;
             int steps = Mathf.Clamp(Mathf.CeilToInt(delta.Length() / 2.5f), 1, 12);
             p = from;
@@ -1929,44 +1933,70 @@ namespace DarkOrbitPort.Core
         }
 
         /// <summary>
-        /// Computes the safe arrival point for an action 13 teleport destination trigger.
-        /// Trigger.doAction() is not decompiled in darkorbit_src and TMAPOBJECT.java is
-        /// absent, so the destination is the action 13 trigger's map position plus its
-        /// TMAPOBJECT miscVec (horizontal exit offset: ice base1 miscVec=(24,0,0); the
-        /// other base1 triggers use (0,16,0), which is vertical only).  The ship is moved
-        /// out along the exit offset until its 4.6 m hull sphere clears every building
-        /// clip collider and the terrain heightmap; when the trigger lies on a
-        /// ModTransporter pad it also floats HoverClearance above the stone rim.  This
-        /// keeps base returns out of the ModSpawn2 figure-8 rim / clip walls.
+        /// Base return pads (action 13 triggers on ModSpawn/ModSpawn2, away from a
+        /// ModTransporter) are open landing pads: their surrounding ModSpawn clip
+        /// walls are invisible room shells, so open a landing clear zone around them.
+        /// This lets the ship fly off the pad and back onto it from any direction.
+        /// </summary>
+        public const float BasePadClearRadius = 30f;
+
+        public float TeleportPadClearRadius(TriggerZone t)
+        {
+            float baseR = t.Range > 0.01f ? Mathf.Clamp(t.Range + 2f, 10f, 16f) : 12f;
+            if (t.Action == TriggerZone.ActTeleportStart)
+            {
+                // Field transporters already have their own 22 m pad clear zone.
+                return NearestTransporter(t.Pos.X, t.Pos.Z, TransporterGate.PadZoneRadius, out _) != null
+                    ? TransporterGate.PadZoneRadius : baseR;
+            }
+            // Action 13 pads inside a ModTransporter gate keep the transporter zone;
+            // the base spawn pad opens wide enough to clear the ModSpawn2 clip shell.
+            return NearestTransporter(t.Pos.X, t.Pos.Z, TransporterGate.PadZoneRadius, out _) != null
+                ? TransporterGate.PadZoneRadius : BasePadClearRadius;
+        }
+
+        /// <summary>True inside the open landing/return clear zone around a teleport pad.</summary>
+        public bool InTeleportPadClearZone(Vector3 p, float margin = 0f)
+        {
+            if (Triggers == null) return false;
+            for (int i = 0; i < Triggers.Count; i++)
+            {
+                var t = Triggers[i];
+                if (t.Action != TriggerZone.ActTeleportStart && t.Action != TriggerZone.ActTeleportEnd) continue;
+                float r = TeleportPadClearRadius(t) + margin;
+                float dx = p.X - t.Pos.X, dz = p.Z - t.Pos.Z;
+                if (dx * dx + dz * dz <= r * r) return true;
+            }
+            return false;
+        }
+
+        /// <summary>
+        /// Arrival point for an action 13 teleport destination trigger.  Original
+        /// Trigger.doAction (decoded from Trigger.class) teleports the ship directly to
+        /// the destination trigger's position (telePos = target.position); it does not
+        /// add TMAPOBJECT miscVec.  When the destination is a ModTransporter pad the
+        /// arrival floats HoverClearance above its rim; base return pads land centred on
+        /// the ModSpawn ring and are latched via Trigger.pressed until the ship leaves.
         /// </summary>
         public Vector3 LocalTeleportArrival(TriggerZone dest)
         {
+            if (dest == null) return Player != null ? Player.Pos : Vector3.Zero;
             Vector3 src = dest.Pos;
-            Vector2 exit = dest.ExitOffsetXZ;
-            float exitLen = exit.Length();
-            if (exitLen > 0.1f) exit /= exitLen;
-            if (exitLen > 0.1f)
+            Vector3 center = new Vector3(src.X, LocalTeleportArrivalY(src.X, src.Z), src.Z);
+            if (ArrivalClear(center)) return center;
+            // Tiny in-pad fallback only: never leave the pad/trigger disc.
+            float maxR = Mathf.Clamp(dest.Range > 0.01f ? dest.Range * 0.65f : 7f, 4f, 10f);
+            for (float rad = 2f; rad <= maxR + 0.01f; rad += 1.5f)
             {
-                for (float d = exitLen; d <= exitLen + 56f; d += 2f)
+                for (int i = 0; i < 12; i++)
                 {
-                    float cx = src.X + exit.X * d, cz = src.Z + exit.Y * d;
-                    if (cx < 6f || cx > Map.WorldWidth - 6f || cz < 6f || cz > Map.WorldHeight - 6f) break;
-                    Vector3 cand = new Vector3(cx, LocalTeleportArrivalY(cx, cz), cz);
-                    if (ArrivalClear(cand)) return cand;
-                }
-            }
-            for (float rad = 10f; rad <= 84f; rad += 4f)
-            {
-                for (int i = 0; i < 16; i++)
-                {
-                    float a = i * Mathf.Tau / 16f;
+                    float a = i * Mathf.Tau / 12f;
                     float cx = src.X + Mathf.Sin(a) * rad, cz = src.Z + Mathf.Cos(a) * rad;
-                    if (cx < 6f || cx > Map.WorldWidth - 6f || cz < 6f || cz > Map.WorldHeight - 6f) continue;
                     Vector3 cand = new Vector3(cx, LocalTeleportArrivalY(cx, cz), cz);
                     if (ArrivalClear(cand)) return cand;
                 }
             }
-            return new Vector3(src.X, LocalTeleportArrivalY(src.X, src.Z), src.Z);
+            return center;
         }
 
         private float LocalTeleportArrivalY(float x, float z)
@@ -1984,7 +2014,7 @@ namespace DarkOrbitPort.Core
         private bool ArrivalClear(Vector3 p)
         {
             if (Map == null) return true;
-            if (InTransporterClearZone(p)) return true; // gate pads glide over their own rim
+            if (InTransporterClearZone(p) || InTeleportPadClearZone(p)) return true;
             return !PointBlockedForShip(p, 4.6f);
         }
 
@@ -2228,7 +2258,7 @@ namespace DarkOrbitPort.Core
                 bool paired = t.TrigLink != 0 && Triggers.Exists(o => o != t && o.Action == TriggerZone.ActTeleportStart && o.TrigLink == t.TrigLink);
                 if (!paired) continue;
                 Vector3 arr = LocalTeleportArrival(t);
-                bool clear = InTransporterClearZone(arr) || !PointBlockedForShip(arr, 4.0f);
+                bool clear = InTransporterClearZone(arr) || InTeleportPadClearZone(arr) || !PointBlockedForShip(arr, 4.0f);
                 tpNotes.Add($"{t.Name}:exit({t.VecX:0},{t.VecZ:0})->({arr.X:0.0},{arr.Y:0.0},{arr.Z:0.0}):clear={clear}");
                 if (!clear) GD.PrintErr("[Smoke] teleport arrival blocked: " + t.Name);
             }
@@ -2287,8 +2317,11 @@ namespace DarkOrbitPort.Core
                 probeSpawn != null && probeSpawn.GetChildCount() >= 8 &&
                 probeBase != null && probeBase.GetChildCount() >= 12;
             bool bayRoofSplit = probeBay != null && probeBay.GetNodeOrNull<Node3D>("BayRoofCanopy") != null;
+            bool bayWalls = probeBay?.GetNodeOrNull<MeshInstance3D>("Default_Catwalk") != null;
             var probePad = probeBay?.GetNodeOrNull<MeshInstance3D>("Pad_RepairbayFloor");
-            bool padTexOk = probePad?.MaterialOverride is StandardMaterial3D psm && psm.AlbedoTexture != null && psm.AlbedoTexture == Assets.Texture("models/RepairbayFloor");
+            bool padTexOk = probePad?.MaterialOverride is StandardMaterial3D psm && psm.AlbedoTexture != null && psm.AlbedoTexture == Assets.Texture("models/RepairbayFloor")
+                && psm.EmissionEnergyMultiplier <= 0.2f && psm.Metallic <= 0.05f;
+            float padEmission = probePad?.MaterialOverride is StandardMaterial3D psmE ? psmE.EmissionEnergyMultiplier : -1f;
             int bayAddLights = 0;
             bool bayRailing = false;
             if (probeBay != null)
@@ -2304,8 +2337,8 @@ namespace DarkOrbitPort.Core
                 }
             }
             GD.Print($"[Smoke] architecture parts: basealpha={probeBase?.GetChildCount() ?? 0} modbay={probeBay?.GetChildCount() ?? 0} bayRoof={bayRoofSplit} modtransporter={probeGate?.GetChildCount() ?? 0} arms={_repairArms.Count} fog={Level.FogStart:0}-{Level.FogEnd:0}/{Level.FogColor} topSpeed={Player.TopSpeed:0} topStrafe={Player.TopStrafe:0}");
-            GD.Print($"[Smoke] modbay scene: pad={probePad != null} padTex={padTexOk} additiveLightParts={bayAddLights} railing={bayRailing} roofCanopy={bayRoofSplit} sceneMotions={Models.WsadMotionsFor("EHider").Length}");
-            if (probePad == null || !padTexOk || bayAddLights == 0 || !bayRailing || !bayRoofSplit) GD.PrintErr("[Smoke] modbay pad/light/railing scene check failed");
+            GD.Print($"[Smoke] modbay scene: pad={probePad != null} padTex={padTexOk} padEmission={padEmission:0.00} walls={bayWalls} additiveLightParts={bayAddLights} railing={bayRailing} roofCanopy={bayRoofSplit} sceneMotions={Models.WsadMotionsFor("EHider").Length}");
+            if (probePad == null || !padTexOk || !bayWalls || bayAddLights == 0 || !bayRailing || !bayRoofSplit) GD.PrintErr("[Smoke] modbay pad/light/railing scene check failed");
             probeBay?.Free(); probeGate?.Free(); probeSpawn?.Free(); probeBase?.Free();
             if (!scenesOk) GD.PrintErr("[Smoke] decoded scene parts missing");
             {
@@ -2322,7 +2355,19 @@ namespace DarkOrbitPort.Core
                     float hoverY = TransporterGate.HoverY(gateProbe);
                     GD.Print($"[Smoke] transporter altitude: gate={gateProbe.Desc} y={gateProbe.Position.Y:0.0} rim={topY:0.00} hover={hoverY:0.00} clearance={hoverY - topY:0.00} flightAtGate={TransporterFlightYAt(gateProbe.Position.X, gateProbe.Position.Z):0.00}");
                     var gateProbeNode = new TransporterGate(this, gateProbe, TransporterGate.PlacedY(gateProbe));
-                    int railParts = gateProbeNode.GetNodeOrNull<Node3D>("GuardRail")?.GetChildCount() ?? 0;
+                    var guardRoot = gateProbeNode.GetNodeOrNull<Node3D>("GuardRail");
+                    int railParts = guardRoot?.GetChildCount() ?? 0;
+                    int grillParts = 0;
+                    float railTopY = 0f;
+                    if (guardRoot != null)
+                    {
+                        foreach (Node rc in guardRoot.GetChildren())
+                        {
+                            if (rc is not MeshInstance3D rmi) continue;
+                            if (rmi.MaterialOverride is StandardMaterial3D rsm && rsm.AlbedoTexture == Assets.Texture("models/grill_64")) grillParts++;
+                            railTopY = Mathf.Max(railTopY, rmi.Position.Y);
+                        }
+                    }
                     // Base teleporter placement audit: every ModTransporter on ice must sit on
                     // an action 12 gate trigger at the exact map X,Z from TMAPOBJECT.
                     var gateChecks = new List<string>();
@@ -2345,8 +2390,8 @@ namespace DarkOrbitPort.Core
                     foreach (var o in Map.GlobalObjects) CheckGatePair(o);
                     foreach (var o in Map.Objects) CheckGatePair(o);
                     bool gatePlaceOk = gatesTotal > 0 && gatesPaired == gatesTotal;
-                    GD.Print($"[Smoke] transporter guardrail: parts={railParts} paints=Catwalk/DAM2/paintB3 baseGates={gatesPaired}/{gatesTotal} [{string.Join(" ", gateChecks)}]");
-                    if (railParts < 50) GD.PrintErr("[Smoke] transporter guardrail parts missing");
+                    GD.Print($"[Smoke] transporter guardrail: parts={railParts} grill64={grillParts} topY={railTopY:0.00} rimY={TransporterGate.RimLocalY:0.00} baseGates={gatesPaired}/{gatesTotal} [{string.Join(" ", gateChecks)}]");
+                    if (railParts < 50 || grillParts < 30 || railTopY < TransporterGate.RimLocalY + 0.5f) GD.PrintErr("[Smoke] transporter guardrail parts/material/rim placement check failed");
                     if (!gatePlaceOk) GD.PrintErr("[Smoke] ModTransporter placement check failed");
                     gateProbeNode.Free();
                 }
@@ -2380,6 +2425,19 @@ namespace DarkOrbitPort.Core
             var mtr = Triggers.Find(t => t.Action == TriggerZone.ActPlayMusic && !t.Fired);
             if (mtr != null) FireTrigger(mtr);
             string musicAfter = Audio.MusicKey;
+            float musicDb = Audio.MusicPlayerDb;
+            float bgLoopDb = Audio.BgLoopPlayerDb;
+            float music80 = Audio.EffectiveMusicLinear(0.8f);
+            // Force one /Sounds/World random ambient cue so its linear gain is checked
+            // through the same pool path that plays them in game (not just the constant).
+            Audio.UpdateWorldAmbient(1000f);
+            float cueLinear = Audio.LastWorldCueLinear;
+            bool cueOk = cueLinear <= 0f || cueLinear >= 1.58f;
+            bool audioMixOk = Audio.MusicGainDb >= 4f && Audio.MusicGainDb <= 6.5f && Audio.AmbientGainDb >= 4f &&
+                Audio.EffectiveAmbientLinear(1f) >= 1.58f && music80 >= 1.5f && cueOk &&
+                (musicAfter == "" || (musicDb >= 3.5f && musicDb <= 6.5f)) && (bgLoopDb < -70f || bgLoopDb >= 3.5f);
+            GD.Print($"[Smoke] audio mix: musicBoostDb={Audio.MusicGainDb:0.0} ambientBoostDb={Audio.AmbientGainDb:0.0} musicPlayerDb={musicDb:0.00} ambientPlayerDb={Audio.AmbientPlayerDb:0.00} bgLoopDb={bgLoopDb:0.00} worldCueLinear={cueLinear:0.00} music80Linear={music80:0.00} sfxLinear={Audio.SfxVolume:0.00} ok={audioMixOk}");
+            if (!audioMixOk) GD.PrintErr("[Smoke] background music/ambient boost check failed");
             var lt = Triggers.Find(t => t.Action == TriggerZone.ActTeleportStart && t.TrigLink != 0);
             TriggerZone ltDest = lt != null ? Triggers.Find(o => o != lt && o.Action == TriggerZone.ActTeleportEnd && o.TrigLink == lt.TrigLink) : null;
             bool localTp = false;
@@ -2394,7 +2452,8 @@ namespace DarkOrbitPort.Core
                 float dx = Player.Pos.X - want.X, dz = Player.Pos.Z - want.Z;
                 localDist = Mathf.Sqrt(dx * dx + dz * dz);
                 bool exact = State == GameState.Playing && localDist < 0.6f && MathF.Abs(Player.Pos.Y - want.Y) < 0.6f;
-                localClear = InTransporterClearZone(Player.Pos) || !PointBlockedForShip(Player.Pos, 4.0f);
+                bool padClear = InTeleportPadClearZone(Player.Pos);
+                localClear = InTransporterClearZone(Player.Pos) || padClear || !PointBlockedForShip(Player.Pos, 4.0f);
                 // Exit path: at least one heading 26-40 units off the pad must be open so
                 // the ship can fly straight out instead of staying inside the rim bowl.
                 bool canLeave = false;
@@ -2404,16 +2463,46 @@ namespace DarkOrbitPort.Core
                     foreach (float rad in new[] { 26f, 36f })
                     {
                         Vector3 cand = new Vector3(Player.Pos.X + Mathf.Sin(la) * rad, Player.Pos.Y, Player.Pos.Z + Mathf.Cos(la) * rad);
-                        if (!PointBlockedForShip(cand, 4.5f)) { canLeave = true; break; }
+                        if (InTeleportPadClearZone(cand) || InTransporterClearZone(cand) || !PointBlockedForShip(cand, 4.5f)) { canLeave = true; break; }
                     }
                 }
-                localTp = exact && localClear && canLeave;
-                GD.Print($"[Smoke] local teleport arrival: trigger={ltDest.Name} exit=({ltDest.VecX:0},{ltDest.VecZ:0}) want=({want.X:0.0},{want.Y:0.0},{want.Z:0.0}) got=({Player.Pos.X:0.0},{Player.Pos.Y:0.0},{Player.Pos.Z:0.0}) clear={localClear} exact={exact} canLeave={canLeave} terrainBlocked={Map.TerrainBlocks(Player.Pos.X, Player.Pos.Z, Player.Pos.Y)}");
+                bool exitPathClear = true;
+                Vector3 esc = Player.Pos;
+                Vector3 escTarget = new Vector3(Player.Pos.X + 36f, Player.Pos.Y, Player.Pos.Z);
+                for (int k = 1; k <= 18; k++)
+                {
+                    Vector3 np = ResolveBuildingCollision(esc, Player.Pos.Lerp(escTarget, k / 18f), 4.2f, out bool escHit);
+                    if (escHit) exitPathClear = false;
+                    esc = np;
+                }
+                localTp = exact && localClear && canLeave && exitPathClear;
+                GD.Print($"[Smoke] local teleport arrival: trigger={ltDest.Name} miscVec=({ltDest.VecX:0},{ltDest.VecZ:0}) triggerPos=({ltDest.Pos.X:0.0},{ltDest.Pos.Z:0.0}) want=({want.X:0.0},{want.Y:0.0},{want.Z:0.0}) got=({Player.Pos.X:0.0},{Player.Pos.Y:0.0},{Player.Pos.Z:0.0}) clear={localClear} padClear={padClear} exact={exact} canLeave={canLeave} exitPathClear={exitPathClear} terrainBlocked={Map.TerrainBlocks(Player.Pos.X, Player.Pos.Z, Player.Pos.Y)}");
                 if (!localTp) GD.PrintErr("[Smoke] local teleport arrival probe failed");
             }
+            // Base ring placement audit: TMAPOBJECT ice.wdat places ModSpawn2 at
+            // (105.24,16.1,130.37) rotation 0, Baseport at (105.3,130.5) and Player at
+            // (105.32,163.44).  The ModSpawn2 180-degree model-front turn puts its two
+            // pads on those two 2001 base positions without overlap.
+            {
+                MapObject spawn2 = null;
+                foreach (var o in Map.GlobalObjects) if (o != null && o.Desc == "ModSpawn2") { spawn2 = o; break; }
+                if (spawn2 == null) foreach (var o in Map.Objects) if (o != null && o.Desc == "ModSpawn2") { spawn2 = o; break; }
+                TriggerZone baseTp = Triggers.Find(t => t.Action == TriggerZone.ActTeleportEnd && t.Name == "Baseport");
+                if (spawn2 != null && baseTp != null)
+                {
+                    float trigDist = new Vector2(spawn2.Position.X - baseTp.Pos.X, spawn2.Position.Z - baseTp.Pos.Z).Length();
+                    float startDist = Map.PlayerStart != null
+                        ? new Vector2(spawn2.Position.X - Map.PlayerStart.Position.X, spawn2.Position.Z - Map.PlayerStart.Position.Z).Length() : -1f;
+                    float startZ = Map.PlayerStart != null ? Map.PlayerStart.Position.Z : 0f;
+                    bool basePadsOk = trigDist >= 0f && trigDist <= 2.5f && startDist >= 28f && startDist <= 38f;
+                    GD.Print($"[Smoke] base return pad: spawn2=({spawn2.Position.X:0.00},{spawn2.Position.Z:0.00}) rotY={spawn2.Rotation.Y:0.0} trigger={baseTp.Name}@({baseTp.Pos.X:0.0},{baseTp.Pos.Z:0.0}) padToTrigger={trigDist:0.00} playerStartZ={startZ:0.0} padToStart={startDist:0.00} modelYaw=180 clearRadius={BasePadClearRadius} ok={basePadsOk}");
+                    if (!basePadsOk) GD.PrintErr("[Smoke] base pad TMAPOBJECT placement check failed");
+                }
+            }
             // Bidirectional return teleporter probe: action 12 gate -> action 13 base pad;
-            // fly off and back onto the base pad -> warps back to the field gate; the field
-            // gate latches on arrival and fires again after leaving and re-entering it.
+            // fly out of the pad radius with collision and fly back onto the ring -> warps
+            // back to the field gate; the field gate latches on arrival and fires again
+            // after leaving and re-entering it.
             if (lt != null && ltDest != null)
             {
                 foreach (var tt in Triggers) { tt.Pressed = false; tt.Fired = false; }
@@ -2426,15 +2515,35 @@ namespace DarkOrbitPort.Core
                 while (State == GameState.Warp && bs++ < 240) UpdateWarp(1f / 60f);
                 Vector3 baseArr = LocalTeleportArrival(ltDest);
                 bool arrivedBase = State == GameState.Playing && new Vector2(Player.Pos.X - baseArr.X, Player.Pos.Z - baseArr.Z).Length() < 1.5f;
-                bool linked = ReferenceEquals(_lastFieldTp, lt) && ReferenceEquals(_returnPad, ltDest);
+                bool arrivedOnPad = arrivedBase && new Vector2(Player.Pos.X - ltDest.Pos.X, Player.Pos.Z - ltDest.Pos.Z).Length() < 0.6f;
+                bool linked = ReferenceEquals(_lastFieldTp, lt) && ReferenceEquals(_returnPad, ltDest) && LastActivatedTransporterId == lt.Name;
                 UpdateTriggers(1f / 60f);
                 bool noInstant = State == GameState.Playing;
-                // Leave the base pad radius, then fly back onto its centre.
-                Player.Pos = new Vector3(ltDest.Pos.X + 80f, Map.PlayHeight, ltDest.Pos.Z + 40f);
-                UpdateTriggers(1f / 60f);
-                bool armed = _returnArmed && !ltDest.Pressed;
-                Player.Pos = new Vector3(ltDest.Pos.X, Map.PlayHeight, ltDest.Pos.Z);
-                UpdateTriggers(1f / 60f);
+                // Fly straight off the pad (+X) 36 m with normal building collision and
+                // watch the pad re-arm as soon as the ship leaves its trigger radius.
+                bool flightClear = true;
+                for (int k = 1; k <= 36 && State == GameState.Playing; k++)
+                {
+                    Vector3 target = baseArr + new Vector3(k, 0f, 0f);
+                    Vector3 np = ResolveBuildingCollision(Player.Pos, target, 4.2f, out bool fh);
+                    if (fh) flightClear = false;
+                    Player.Pos = np;
+                    UpdateTriggers(1f / 60f);
+                }
+                bool leftPad = new Vector2(Player.Pos.X - ltDest.Pos.X, Player.Pos.Z - ltDest.Pos.Z).Length() > ltDest.Range + 4f;
+                bool armed = _returnArmed && !ltDest.Pressed && leftPad && State == GameState.Playing;
+                // Fly back step-by-step onto the pad centre with collision; entering the
+                // action 13 radius must warp back to the field gate.
+                bool returnedToPad = false;
+                for (int k = 35; k >= 0 && State == GameState.Playing; k--)
+                {
+                    Vector3 target = baseArr + new Vector3(k, 0f, 0f);
+                    Vector3 np = ResolveBuildingCollision(Player.Pos, target, 4.2f, out bool fh);
+                    if (fh) flightClear = false;
+                    Player.Pos = np;
+                    UpdateTriggers(1f / 60f);
+                    if (State == GameState.Warp) { returnedToPad = true; break; }
+                }
                 bs = 0;
                 while (State == GameState.Warp && bs++ < 240) UpdateWarp(1f / 60f);
                 Vector3 fieldArr = LocalTeleportArrival(lt);
@@ -2449,8 +2558,8 @@ namespace DarkOrbitPort.Core
                 bs = 0;
                 while (State == GameState.Warp && bs++ < 240) UpdateWarp(1f / 60f);
                 bool baseAgain = State == GameState.Playing && new Vector2(Player.Pos.X - baseArr.X, Player.Pos.Z - baseArr.Z).Length() < 1.5f;
-                bool biOk = arrivedBase && linked && noInstant && armed && backAtField && fieldLatched && gateRearmed && baseAgain;
-                GD.Print($"[Smoke] bidirectional teleport: gate={lt.Name} base={ltDest.Name} arrivedBase={arrivedBase} linked={linked} noInstant={noInstant} armed={armed} backAtField={backAtField} fieldLatched={fieldLatched} gateRearmed={gateRearmed} baseAgain={baseAgain} ok={biOk}");
+                bool biOk = arrivedBase && arrivedOnPad && linked && noInstant && flightClear && armed && returnedToPad && backAtField && fieldLatched && gateRearmed && baseAgain;
+                GD.Print($"[Smoke] bidirectional teleport: gate={lt.Name} base={ltDest.Name} arrivedBase={arrivedBase} onPad={arrivedOnPad} linked={linked} id={LastActivatedTransporterId} noInstant={noInstant} flightClear={flightClear} armed={armed} returnedToPad={returnedToPad} backAtField={backAtField} fieldLatched={fieldLatched} gateRearmed={gateRearmed} baseAgain={baseAgain} ok={biOk}");
                 if (!biOk) GD.PrintErr("[Smoke] bidirectional teleport probe failed");
                 foreach (var tt in Triggers) tt.Pressed = false;
                 _lastFieldTp = null; _returnPad = null; _returnArmed = false; _warpLocalZone = null;
@@ -2509,11 +2618,16 @@ namespace DarkOrbitPort.Core
                     int firstShockFrame = -1;
                     bool sawClosing = false;
                     float closedW = hider.HiderVisualWidth;
+                    float closedShell = hider.HiderShellAngle;
                     float openW = 0f;
+                    float openShell = 0f;
+                    bool openUniform = false;
                     for (int f = 0; f < 480 && hider.Alive; f++)
                     {
                         hider.UpdateEnemy(this, 1f / 60f);
-                        openW = Mathf.Max(openW, hider.HiderVisualWidth);
+                        float hw = hider.HiderVisualWidth;
+                        if (hw > openW) { openW = hw; openUniform = Mathf.Abs(hw - hider.HiderVisualHeight) < 0.01f; }
+                        openShell = Mathf.Max(openShell, hider.HiderShellAngle);
                         if (hider.HiderOpen > 0.6f) sawOpen = true;
                         if (hider.HiderWindup)
                         {
@@ -2571,8 +2685,10 @@ namespace DarkOrbitPort.Core
                     bool unfoldedBeforeShock = sawWindup && firstShockFrame > 0 && openAtShock >= 0.99f;
                     bool closedAgain = returnedDormant && closedOpen < 0.25f && sawClosing;
                     float closedWAgain = hider.HiderVisualWidth;
-                    bool stanceOk = closedW <= 0.72f && openW >= 1.22f && closedWAgain <= 0.72f;
-                    GD.Print($"[Smoke] hider shock: open={sawOpen} windup={sawWindup} shock={sawShock} lightning={sawLightning} arcAtShip={arcAtShip} dmg={dmg:0.0} firstDmgFrame={firstDmgFrame} shockFrame={firstShockFrame} shockOpen={openAtShock:0.00} windupOpen={windupMin:0.00}->{windupMax:0.00} unfoldedBeforeShock={unfoldedBeforeShock} stanceWidth={closedW:0.00}->{openW:0.00}->{closedWAgain:0.00} stanceOk={stanceOk} dormant={returnedDormant} closeOpen={closedOpen:0.00} closedAgain={closedAgain} closeFrames={closeFrames} motion={hider.WsadMotion} state={hider.HiderState}");
+                    float closedShellAgain = hider.HiderShellAngle;
+                    bool stanceOk = closedW <= 0.72f && openW >= 0.96f && closedWAgain <= 0.72f && openUniform
+                        && closedShell <= 2f && openShell >= 24f && closedShellAgain <= 2f;
+                    GD.Print($"[Smoke] hider shock: open={sawOpen} windup={sawWindup} shock={sawShock} lightning={sawLightning} arcAtShip={arcAtShip} dmg={dmg:0.0} firstDmgFrame={firstDmgFrame} shockFrame={firstShockFrame} shockOpen={openAtShock:0.00} windupOpen={windupMin:0.00}->{windupMax:0.00} unfoldedBeforeShock={unfoldedBeforeShock} stanceScale={closedW:0.00}->{openW:0.00}->{closedWAgain:0.00} uniform={openUniform} shellAngle={closedShell:0.0}->{openShell:0.0}->{closedShellAgain:0.0} stanceOk={stanceOk} dormant={returnedDormant} closeOpen={closedOpen:0.00} closedAgain={closedAgain} closeFrames={closeFrames} motion={hider.WsadMotion} state={hider.HiderState}");
                     if (!sawOpen || !sawWindup || !sawShock || !sawLightning || !arcAtShip || dmg <= 0f || firstDmgFrame < 0 || !unfoldedBeforeShock || !closedAgain || !stanceOk)
                         GD.PrintErr("[Smoke] hider shock probe failed");
                     Player.Pos = oldPos;

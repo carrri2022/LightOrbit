@@ -78,16 +78,44 @@ namespace DarkOrbitPort.Core
             => Mat(null, c, 1f, unshaded, transparent);
 
         /// <summary>
-        /// Enemy ship material: the original dark chitin/armour skin rendered as-is, with
-        /// no rim light and no self-glow override (the 2001 models were lit only by the
-        /// scene lights and read as dark metallic insects against the snow).
+        /// Enemy ship material: the original dark chitin/armour skin with the bright
+        /// 2001-model shine removed.  The source skins include near-white silver and
+        /// pink variants which clipped to white under the ship's headlight; the warm,
+        /// sub-unit tint keeps the red/amber edge highlights while the low metallic /
+        /// specular and high roughness stop the light from blowing the meshes out.
         /// </summary>
         public static StandardMaterial3D EnemyMat(Texture2D tex, Color tint)
         {
-            var m = Mat(tex, tint, 0.62f, false, false, true);
+            var dark = new Color(
+                Mathf.Min(1f, tint.R * 0.72f),
+                Mathf.Min(1f, tint.G * 0.62f),
+                Mathf.Min(1f, tint.B * 0.56f),
+                tint.A);
+            var m = Mat(tex, dark, 0.86f, false, false, true);
             m.CullMode = BaseMaterial3D.CullModeEnum.Disabled;
-            m.Metallic = 0.35f;
-            m.MetallicSpecular = 0.45f;
+            m.Metallic = 0.08f;
+            m.MetallicSpecular = 0.14f;
+            return m;
+        }
+
+        /// <summary>
+        /// Crisp RepairbayFloor plate shared by the ModBay shell pad and the
+        /// landing pad.wsgo overlay.  Only a small self-textured emission lifts the
+        /// artwork in the dark hangar: the old flat white emission + strong local
+        /// lights clipped the grey plate into an untextured-looking light octagon.
+        /// </summary>
+        public static StandardMaterial3D RepairbayFloorMat(Texture2D tex)
+        {
+            var m = Mat(tex, new Color(1f, 0.99f, 0.97f), 0.82f, false, false, true);
+            m.Metallic = 0.02f;
+            m.MetallicSpecular = 0.10f;
+            if (tex != null)
+            {
+                m.EmissionEnabled = true;
+                m.Emission = Colors.White;
+                m.EmissionTexture = tex;
+                m.EmissionEnergyMultiplier = 0.12f;
+            }
             return m;
         }
 
@@ -105,16 +133,7 @@ namespace DarkOrbitPort.Core
                 // tiled pad.jpg and reads as a flat grey octagon.  Use the crisp
                 // RepairbayFloor plate (Assets remaps the octagon UVs 0..1) instead.
                 var floorTex = Assets.Texture("models/RepairbayFloor");
-                if (floorTex != null)
-                {
-                    var fm = Mat(floorTex, new Color(1f, 0.99f, 0.96f), 0.58f, false, false, true);
-                    fm.Metallic = 0.08f;
-                    fm.EmissionEnabled = true;
-                    fm.Emission = Colors.White;
-                    fm.EmissionTexture = floorTex;
-                    fm.EmissionEnergyMultiplier = 0.28f;
-                    return fm;
-                }
+                if (floorTex != null) return RepairbayFloorMat(floorTex);
             }
             if (low == "light_64" || low == "lightb_64" || low == "lightg_64" || low == "lightr_64")
             {

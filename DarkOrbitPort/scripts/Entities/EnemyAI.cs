@@ -107,6 +107,8 @@ namespace DarkOrbitPort.Entities
         public bool ShowHealthBar => Alive && Targetable && Hp < MaxHp - 0.01f;
         public float HiderVisualWidth => _vis != null ? _vis.Scale.X : 0f;
         public float HiderVisualHeight => _vis != null ? _vis.Scale.Y : 0f;
+        /// <summary>Current opening angle of the EHider shell halves (0 = closed egg, &gt;0 = open stance).</summary>
+        public float HiderShellAngle => _shellL != null ? Mathf.Abs(_shellL.RotationDegrees.Z) : 0f;
 
         /// <summary>
         /// Original fx_hpBar fill colour: red = min((1-pct)*511,255), green = min(pct*511,255),
@@ -1425,12 +1427,13 @@ namespace DarkOrbitPort.Entities
                 // Egg tremor while dormant/waking, then pop open as the shell unfolds.
                 float shake = _st == St.Waking ? Mathf.Sin(_animTime * 40f) * 4f : 0f;
                 _vis.Rotation = new Vector3(Mathf.DegToRad(_pitch + shake), 0f, Mathf.DegToRad(_bank + shake * 0.6f));
-                // Compact curled egg shell when dormant (0.60 wide, 0.50 tall) opens
-                // into the full wide-legged stance (1.32 wide, 1.06 tall) before the shock.
+                // Compact dormant egg (uniform 0.60) opens to the authentic unmorphed
+                // EHider proportions at uniform 1.0.  The two axes stay equal so the
+                // expanded creature is never stretched wider than it is tall; the
+                // shell halves supply the open-stance silhouette.
                 float openK = Mathf.Clamp(_hiderOpen, 0f, 1f);
-                float sxz = Mathf.Lerp(0.60f, 1.32f, openK) * hs;
-                float sy = Mathf.Lerp(0.50f, 1.06f, openK) * hs;
-                _vis.Scale = new Vector3(sxz, sy, sxz);
+                float s = Mathf.Lerp(0.60f, 1.0f, openK) * hs;
+                _vis.Scale = new Vector3(s, s, s);
             }
             float speedRatio = MaxVel > 0.01f ? Mathf.Clamp(Mathf.Abs(CurSpeed) / MaxVel, 0f, 1f) : 0f;
 
@@ -1462,9 +1465,9 @@ namespace DarkOrbitPort.Entities
             if (_shellL != null && _shellR != null)
             {
                 float windup = _st == St.Hover && _attackMotionTimer > 0f
-                    ? 10f * (1f - Mathf.Clamp(_attackMotionTimer / 0.6f, 0f, 1f)) : 0f;
-                float firing = _zapFiring ? 6f + Mathf.Sin(_animTime * 46f) * 3f : 0f;
-                float open = 32f * _hiderOpen + (_st == St.Waking ? Mathf.Sin(_animTime * 36f) * 2f : 0f) + windup + firing;
+                    ? 8f * (1f - Mathf.Clamp(_attackMotionTimer / 0.6f, 0f, 1f)) : 0f;
+                float firing = _zapFiring ? 5f + Mathf.Sin(_animTime * 46f) * 2.5f : 0f;
+                float open = 28f * _hiderOpen + (_st == St.Waking ? Mathf.Sin(_animTime * 36f) * 2f : 0f) + windup + firing;
                 _shellL.RotationDegrees = new Vector3(0f, 0f, open);
                 _shellR.RotationDegrees = new Vector3(0f, 0f, -open);
             }
@@ -1622,12 +1625,13 @@ namespace DarkOrbitPort.Entities
             }
             else if (key == "enemies/ehider")
             {
-                // EHider is an egg/shell creature: split the original mesh into left
-                // and right shell halves around the vertical seam so the shell can
-                // unfold open (EHider_OPEN) and close again (EHider_CLOSED).
+                // EHider (Demonseed) is an egg-shaped shell: the original bind mesh
+                // is split down its vertical seam into two shell halves hinged at
+                // the buried base, so the shell unfolds like the EHider_OPEN wsad
+                // motion (petals splaying outward) without stretching the mesh.
                 sp.IsShell = true;
-                sp.PivotL = new Vector3(0f, 0.35f, 0f);
-                sp.PivotR = new Vector3(0f, 0.35f, 0f);
+                sp.PivotL = new Vector3(0f, -1.25f, 0f);
+                sp.PivotR = new Vector3(0f, -1.25f, 0f);
                 sp.Left = Assets.FilterMesh(mesh, (a, b, c) => (a.X + b.X + c.X) / 3f < 0f, sp.PivotL);
                 sp.Right = Assets.FilterMesh(mesh, (a, b, c) => (a.X + b.X + c.X) / 3f >= 0f, sp.PivotR);
             }
